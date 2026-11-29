@@ -1,4 +1,7 @@
-# Cloudflare Telegram Edge Bridge — observed state
+# Historical Cloudflare Telegram Edge Bridge — observed state
+
+> [!WARNING]
+> **Historical read-only evidence only.** This document records an earlier Worker inspection and is not the active four-product production architecture, deployment guidance, or proof of current Worker/webhook state. The current canonical Telegram runtime is EL_AI local polling; the legacy bridge path must remain isolated from the production bot unless a new architecture decision and acceptance gate explicitly re-authorize it.
 
 **Verification date:** 2026-11-20  
 **Repository main inspected:** `edc1b6bc9048fa0843e0623d8177efcd88c8f33f`  
