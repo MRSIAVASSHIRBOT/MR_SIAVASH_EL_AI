@@ -228,3 +228,14 @@ Capability #18 has a secure ZIP creation/extraction core, but is **not yet a Tel
 - Cross-platform path checks reject traversal segments, absolute paths, Windows separators/device names and unsafe components.
 - The core has no network access and reads no arbitrary source filesystem paths.
 - Telegram document intake/download, user-facing ZIP commands, archive retention and production acceptance remain unimplemented; therefore capability #18 remains **partial**.
+
+
+## Fourteenth executable slice — PDF processing core (partial)
+
+Capability #16 has an in-memory processing core:
+- Merge 2–10 PDF documents, split using zero-based half-open page ranges, and re-encode page content streams for compression.
+- Enforce input/output byte limits and per-document/aggregate page limits.
+- Reject encrypted documents, malformed PDF structures, root-level automatic actions, JavaScript name trees and embedded-file name trees.
+- The module accepts bytes only and does not access local filesystem paths.
+- Automated tests cover merge, split, compression, encrypted PDFs, active actions, invalid signatures, and size/page boundaries.
+- Telegram document ingress, user-facing commands, and real device/production file E2E remain pending; #16 therefore remains partial.
