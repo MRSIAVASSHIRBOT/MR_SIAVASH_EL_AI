@@ -55,6 +55,7 @@ class TaskPlanStep:
     verification: str | None = None
     dispatch_attempts: int = 0
     next_dispatch_at: int | None = None
+    binding_synced: bool = False
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,8 @@ class TaskPlanStore:
                         expected_keys.update({"step_id", "verifies_criteria", "verification"})
                     if payload["version"] >= 5:
                         expected_keys.update({"dispatch_attempts", "next_dispatch_at"})
+                    if payload["version"] >= 6:
+                        expected_keys.add("binding_synced")
                     if not isinstance(raw_step, dict) or set(raw_step) != expected_keys:
                         raise TaskPlanError("Stored Telegram task-plan step is invalid")
                     description = self._validate_description(raw_step.get("description"))
@@ -195,6 +198,11 @@ class TaskPlanStore:
                     verification = raw_step.get("verification") if payload["version"] >= 4 else None
                     dispatch_attempts = raw_step.get("dispatch_attempts", 0) if payload["version"] >= 5 else 0
                     next_dispatch_at = raw_step.get("next_dispatch_at") if payload["version"] >= 5 else None
+                    binding_synced = raw_step.get("binding_synced", False) if payload["version"] >= 6 else False
+                    if not isinstance(binding_synced, bool):
+                        raise TaskPlanError("Stored task-plan binding checkpoint is invalid")
+                    if binding_synced and (task_id is None or hub_plan_id is None):
+                        raise TaskPlanError("Stored task-plan binding checkpoint has no HUB task link")
                     if (
                         type(dispatch_attempts) is not int
                         or not 0 <= dispatch_attempts <= MAX_TASK_PLAN_STEP_DISPATCH_ATTEMPTS
@@ -235,7 +243,7 @@ class TaskPlanStore:
                     steps.append(TaskPlanStep(
                         description, task_id, dependencies, blocked_by, blocked_reason,
                         normalized_step_id, normalized_coverage, normalized_verification,
-                        dispatch_attempts, next_dispatch_at,
+                        dispatch_attempts, next_dispatch_at, binding_synced,
                     ))
             except ValueError as exc:
                 raise TaskPlanError("Stored Telegram task-plan entry is invalid") from exc
@@ -593,6 +601,48 @@ class TaskPlanStore:
             self._replace(updated)
         return changed
 
+    def mark_binding_synced(
+        self,
+        plan_id: str,
+        telegram_user_id: int,
+        step_index: int,
+        task_id: str,
+    ) -> bool:
+        """Checkpoint a confirmed HUB step binding without inferring task success."""
+        canonical_plan_id = self._canonical_uuid(plan_id, "plan ID")
+        canonical_task_id = self._canonical_uuid(task_id, "task ID")
+        self._validate_user_id(telegram_user_id)
+        if isinstance(step_index, bool) or not isinstance(step_index, int):
+            raise ValueError("Task-plan step index is invalid")
+        plans = self._ensure_loaded()
+        updated: list[TaskPlan] = []
+        changed = False
+        found = False
+        for plan in plans:
+            if plan.plan_id != canonical_plan_id or plan.telegram_user_id != telegram_user_id:
+                updated.append(plan)
+                continue
+            found = True
+            if plan.hub_plan_id is None:
+                raise TaskPlanError("Task plan is not linked to a durable HUB plan")
+            if not 0 <= step_index < len(plan.steps):
+                raise ValueError("Task-plan step index is out of range")
+            steps = list(plan.steps)
+            step = steps[step_index]
+            if step.task_id != canonical_task_id:
+                raise TaskPlanError("Binding task ID does not match the submitted plan step")
+            if step.binding_synced:
+                updated.append(plan)
+                continue
+            steps[step_index] = replace(step, binding_synced=True)
+            updated.append(replace(plan, steps=tuple(steps)))
+            changed = True
+        if not found:
+            raise TaskPlanError("Task plan is unavailable")
+        if changed:
+            self._replace(updated)
+        return changed
+
     def mark_blocked(
         self,
         plan_id: str,
@@ -778,6 +828,10 @@ class TaskPlanStore:
                                         "next_dispatch_at": step.next_dispatch_at,
                                     }
                                     if schema_version >= 5 else {}
+                                ),
+                                **(
+                                    {"binding_synced": step.binding_synced}
+                                    if schema_version >= 6 else {}
                                 ),
                             }
                             for step in plan.steps
