@@ -1349,14 +1349,30 @@ class HubClient:
                 raise HubClientError("Hub returned an invalid task-plan binding item")
             step = binding.get("step_id")
             task = _canonical_request_id(binding.get("task_id"))
+            capabilities = binding.get("required_capabilities")
+            criteria = binding.get("verifies_criteria")
             if (
                 not isinstance(step, str)
                 or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", step)
                 or task is None
                 or step in seen_steps
                 or task in seen_tasks
-                or not isinstance(binding.get("required_capabilities"), list)
-                or not isinstance(binding.get("verifies_criteria"), list)
+                or not isinstance(capabilities, list)
+                or len(capabilities) > 12
+                or any(
+                    not isinstance(item, str)
+                    or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}", item)
+                    for item in capabilities
+                )
+                or capabilities != sorted(set(capabilities))
+                or not isinstance(criteria, list)
+                or not 1 <= len(criteria) <= 12
+                or any(
+                    not isinstance(item, str)
+                    or not re.fullmatch(r"ac_[0-9]{3}", item)
+                    for item in criteria
+                )
+                or criteria != sorted(set(criteria))
                 or not isinstance(binding.get("step_digest"), str)
                 or not re.fullmatch(r"[0-9a-f]{64}", binding["step_digest"])
                 or not isinstance(binding.get("task_description_digest"), str)
