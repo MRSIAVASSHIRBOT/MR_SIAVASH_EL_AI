@@ -245,6 +245,8 @@ class ReminderStore:
                 or isinstance(created_at, bool)
                 or not isinstance(created_at, int)
                 or not 1 <= created_at <= MAX_TIMESTAMP
+                or due_at <= created_at
+                or due_at - created_at > MAX_HORIZON_SECONDS
                 or isinstance(notification_id, bool)
                 or not isinstance(notification_id, int)
                 or not 1 <= notification_id <= 9_223_372_036_854_775_807
