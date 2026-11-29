@@ -409,8 +409,12 @@ class PomodoroStore:
 
     @staticmethod
     def _validate_user_id(value: int) -> None:
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise ValueError("Telegram user ID must be a positive integer")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 1 <= value <= MAX_SQLITE_INTEGER
+        ):
+            raise ValueError("Telegram user ID must be a positive integer within the supported range")
 
     @staticmethod
     def _validate_timestamp(value: int) -> None:
