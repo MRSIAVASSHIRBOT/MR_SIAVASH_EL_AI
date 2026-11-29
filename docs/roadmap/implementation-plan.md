@@ -122,3 +122,12 @@ no automatic replay after ambiguity rather than exactly-once delivery. This firs
 increment covers inbound-update replies in local polling; background task-watch
 and plan notifications remain on their separate best-effort path. The Cloudflare
 Bridge transport is separate and is not covered by the local polling outbox.
+
+
+## Owner-requested Telegram capability programme — 2026-11-29
+
+The owner requested the complete 58-item catalogue spanning media, monitoring, files, productivity, language, gamification, group administration, Agent workflows, Iranian integrations, data, quotas, public API and web dashboard. The source inventory and phased acceptance criteria are recorded in docs/roadmap/TELEGRAM_CAPABILITY_CATALOGUE_2026-11-29.md.
+
+P0 implementation on this branch adds a truthful, owner-aware /capabilities catalogue. Every entry is explicitly marked planned; items #46 and #50 are aliases of #13 and #14, so the catalogue contains 58 requested rows and 56 unique implementations. This registry is not evidence that media, integrations, storage or external side effects are already operational.
+
+EL_AI remains the canonical Telegram runtime. HUB remains authoritative for private memory, task policy, approvals and audit. EL_IR_BOT is maintained as a supporting compatibility repository under proposed ADR-0052. Never request or store Telegram login codes, passwords, 2FA codes or user session strings. Public users receive only the public catalogue view.
