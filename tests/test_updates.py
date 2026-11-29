@@ -45,8 +45,8 @@ def test_parser_preserves_acknowledgeable_unsupported_update_ids():
     parsed = parse_telegram_update({"update_id": 13, "callback_query": {"id": "opaque"}})
     assert parsed.update_id == 13
     assert parsed.message is None
-    assert parsed.ignored_reason == "unsupported_update"
-    assert parsed.event_type == "unsupported"
+    assert parsed.ignored_reason == "invalid_callback_query"
+    assert parsed.event_type == "callback_query"
 
 
 def test_explicit_null_regular_message_keeps_legacy_unsupported_behavior():
