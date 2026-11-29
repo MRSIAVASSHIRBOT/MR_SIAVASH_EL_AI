@@ -604,7 +604,7 @@ async def _owner_hub_command(
                         return "Hub ورودی Todo را نپذیرفت؛ عنوان و زمان سررسید را بررسی کن."
                     raise
                 task_id = result.get("task_id", "نامشخص")
-                state = "Todo در فهرست شخصی قرار دارد؛ ارسال تکراری ایجاد نشد."
+                state = (\n                    "Todo قبلاً ثبت شده بود؛ مورد تکراری ساخته نشد."\n                    if result.get("created") is False\n                    else "Todo در فهرست شخصی ثبت شد."\n                )
                 return (
                     f"{state}\n"
                     f"شناسه: {task_id}\n"
