@@ -32,6 +32,7 @@ from el_ai.telegram.business_processor import BusinessEventProcessor, BusinessEv
 from el_ai.telegram.api import TelegramAPIError, TelegramBotAPI, split_telegram_message
 from el_ai.telegram.bookmarks import BookmarkError, BookmarkStore, handle_bookmark_command
 from el_ai.telegram.habits import HabitError, HabitStore, handle_habit_command
+from el_ai.telegram.gamification import GamificationError, GamificationStore, handle_gamification_command
 from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
@@ -2038,6 +2039,9 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "quiz", "description": "ساخت آزمون"},
     {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
     {"command": "wordle", "description": "بازی روزانهٔ واژه فارسی"},
+    {"command": "profile", "description": "پروفایل و سطح کاربری"},
+    {"command": "achievements", "description": "دستاوردهای بازشده"},
+    {"command": "leaderboard", "description": "جدول رتبه‌بندی ناشناس"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2329,6 +2333,12 @@ async def run(settings: Settings) -> None:
     except WordleError as exc:
         raise SystemExit("Stored Wordle state is invalid or inaccessible") from exc
 
+    gamification_store = GamificationStore(settings.state_dir / "gamification.json")
+    try:
+        gamification_store.load()
+    except GamificationError as exc:
+        raise SystemExit("Stored gamification state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2454,13 +2464,27 @@ async def run(settings: Settings) -> None:
 
                     sender = message.get("from") or {}
                     user_id = sender.get("id") if isinstance(sender.get("id"), int) else None
+                    if user_id is not None:
+                        try:
+                            gamification_store.record_activity(user_id, update_id)
+                        except (GamificationError, ValueError):
+                            LOGGER.warning("Gamification activity could not be recorded")
                     text = message.get("text", "")
                     normalized_text = text.strip() if isinstance(text, str) else ""
                     command_name = (
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if command_name == "/wordle":
+                    if command_name in {"/profile", "/achievements", "/leaderboard"}:
+                        if user_id is None:
+                            response = "شناسه کاربر معتبر نیست."
+                        else:
+                            response = handle_gamification_command(
+                                gamification_store,
+                                user_id,
+                                normalized_text,
+                            ) or "فرمان بازی‌وارسازی شناخته نشد."
+                    elif command_name == "/wordle":
                         if user_id is None:
                             response = "شناسه کاربر معتبر نیست."
                         else:
