@@ -183,7 +183,7 @@ Capability #26 now has a local, owner-only implementation in EL_AI:
 - \`/bookmark delete BOOKMARK_ID\` removes only a bookmark owned by the requesting account.
 - State is versioned, bounded, schema-validated and stored with restrictive file permissions, symlink-safe reads and atomic replacement.
 - Only absolute HTTP(S) URLs are accepted; embedded URL credentials, malformed authorities and control characters are rejected.
-- Stored URLs are never fetched, crawled, previewed or opened by this feature. It introduces no URL-monitoring or network-fetch behavior.
+- The bookmark module performs no HTTP request, crawl or preview lookup; it only returns the saved URL in a bot message. Telegram may apply its normal platform link-preview behavior. No URL-monitoring or network-fetch worker is introduced.
 - Public users and group chats do not receive the private bookmark commands.
 - Tests cover persistence, owner isolation, duplicate prevention, search, deletion, malformed URLs and command-menu privacy.
 - This slice runs in EL_AI's canonical local polling runtime and does not modify production deployment or the Bridge.
