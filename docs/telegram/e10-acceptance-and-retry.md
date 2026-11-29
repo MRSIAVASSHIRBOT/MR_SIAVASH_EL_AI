@@ -36,3 +36,14 @@ A separate test bot is required to avoid affecting production users. No live Tel
 - Production activation or webhook changes.
 
 These are not marked complete by unit tests or source CI. E10 remains partial until the applicable adapter-state-machine cases, isolated test-bot E2E and operational runbook evidence are accepted.
+
+
+## Callback-query intake hardening (source implementation)
+
+- Callback queries are now a recognized, separately typed update variant.
+- The parser validates callback IDs, sender IDs, UTF-8 callback-data size (1–64 bytes), and either a bounded message reference or inline-message reference.
+- Only a privacy-minimized projection reaches application code; raw Telegram user fields, chat titles, source message text and chat-instance metadata are discarded.
+- The polling runtime acknowledges callbacks and advances the update cursor. Callback data is deliberately **not** interpreted as a command or authority-bearing action.
+- The Bot API adapter validates callback acknowledgement parameters and sanitizes provider failures.
+
+This is transport-level callback support, not a complete inline-keyboard UX or durable callback action state machine. Owner authorization and explicit confirmation remain mandatory for any future state-changing callback action. The test bot and production acceptance gates above remain outstanding.
