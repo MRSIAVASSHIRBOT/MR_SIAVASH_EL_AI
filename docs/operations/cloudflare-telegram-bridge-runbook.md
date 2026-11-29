@@ -1,13 +1,16 @@
-# Cloudflare Telegram Bridge Operations Runbook
+# Legacy Cloudflare Telegram Bridge Compatibility Runbook
 
-This runbook covers the Cloudflare webhook ingress and the Python EL_AI bridge consumer. It intentionally keeps all credential values out of Git, chat, command output, and logs.
+> [!WARNING]
+> **Historical compatibility procedure — not the current production architecture or recommended setup.** The canonical Telegram runtime is EL_AI local polling. The Worker/D1/Bridge path is retained in source for isolated migration and parity testing only; `MR_SIAVASH_EL_IR_BOT` is outside the active four-product production scope. Do not execute these procedures against the production bot token, register a production webhook, deploy Worker changes, or alter live D1/secrets. Any isolated test must use a separate test bot, separate development D1, separate secrets, and an explicit owner-approved acceptance plan.
+
+This historical runbook records the legacy Cloudflare webhook ingress and Python EL_AI bridge consumer. It intentionally keeps all credential values out of Git, chat, command output, and logs.
 
 ## Architecture and operating modes
 
-- **Local polling**: the Python runtime calls Telegram `getUpdates`. Use this for local development and only when the webhook is not active.
-- **Cloudflare bridge**: Telegram sends webhook updates to the edge Worker. The Python consumer pulls signed, encrypted jobs from Cloudflare and sends completion acknowledgements. In bridge mode, EL_AI does not start `getUpdates`.
-- Run exactly one Telegram update transport at a time. Do not run local polling while webhook ingress is active.
-- The Worker is not the complete bot runtime. The bridge consumer needs a trusted machine with EL_AI installed, Hub connectivity, owner allowlist configuration, and protected credential storage.
+- **Canonical local polling**: the current EL_AI runtime calls Telegram `getUpdates`; this is the supported development path described in the main README.
+- **Legacy Cloudflare bridge**: historical alternative retained only for isolated compatibility and migration tests. The Python consumer pulls signed, encrypted jobs from a Worker and sends completion acknowledgements; bridge mode does not start `getUpdates`.
+- Never run two Telegram update transports against the same bot token. An isolated bridge test must use a separate test bot, separate Worker/D1 development resources, and non-production secrets.
+- The Worker is not the current production target. The procedures below are reference material only and do not establish deployment or end-to-end acceptance.
 
 ## Preflight (read-only)
 
@@ -67,9 +70,9 @@ The Worker currently uses the plain-text binding `ALLOWED_TELEGRAM_USER_ID` (sin
 
 Start the consumer only after the local preflight passes and the configured credential backend is confirmed. The encrypted-file backend is POSIX-only and uses AES-256-GCM; Windows hosts must use the OS keyring. No plaintext fallback is supported. Stop it with a normal SIGINT/SIGTERM so the worker cancels active handlers without acknowledging their lease; the lease can then expire and allow redelivery.
 
-## Zero-cost local Hub operating profile
+## Historical bridge-based local profile (isolated tests only)
 
-For a USD 0/month setup, run the Hub API, Hub pull worker, and EL_AI bridge consumer on the **same owner-controlled Windows PC**. Keep the Hub API bound to loopback. The Cloudflare Worker is only an optional Telegram edge inbox; it does not call into the private PC and the PC does not need a public inbound port or tunnel.
+> Do not treat this as the current zero-cost profile. The current profile uses EL_AI local polling, as described in the main README. The commands below are preserved only for a separately approved compatibility test using a dedicated Telegram test bot, isolated development Worker/D1, and test-only secrets.
 
 Start the Hub first from its repository root:
 
@@ -99,7 +102,7 @@ Run `el-ai doctor` and then `python -m el_ai` from the EL_AI repository root. Th
 
 When the PC is asleep, powered off, or disconnected, Hub processing and local inference stop. Edge ingress may accept and queue updates while available, but this is not a 24/7 processing guarantee or a substitute for a tested backup. After restart, verify Hub `/ready`, run `el-ai doctor`, start the consumer, and test one harmless owner command before relying on the integration.
 
-**Production compatibility gate:** the live Worker settings last inspected on 2026-11-22 did not contain `TELEGRAM_WEBHOOK_URL`. The versioned Worker source in EL_AI PR #106 requires that explicit non-secret setting. Do not deploy that source to the production Worker until the correct current production webhook URL is configured and read back. No production Worker, webhook, D1, or secret change is part of this local profile.
+**Historical compatibility gate:** the Worker settings described in this dated record are not a current production configuration baseline. No production Worker deployment, webhook registration, D1 migration, or secret change is authorized by this runbook. Re-check the approved architecture and create a separately reviewed release plan before any future reactivation.
 
 ## Command support boundary
 
