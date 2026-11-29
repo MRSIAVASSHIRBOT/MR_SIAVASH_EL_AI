@@ -24,6 +24,7 @@ from el_ai.main import (
     OWNER_HUB_COMMANDS,
     OWNER_BOT_COMMANDS,
     _poll_task_watches,
+    _run_pomodoro_scheduler,
     _process_business_update,
     _send_response,
     _telegram_retry_delay,
@@ -33,6 +34,8 @@ from el_ai.telegram.task_watch import TaskWatchStore
 from el_ai.telegram.task_plan import TaskPlanStore
 from el_ai.telegram.bridge import BridgeJob
 from el_ai.telegram.api import TelegramAPIError
+from el_ai.telegram.delivery import DeliveryStore
+from el_ai.telegram.pomodoro import PomodoroStore
 
 
 def _settings(
@@ -2556,3 +2559,45 @@ def test_personal_todo_commands_validate_and_report_missing_scopes():
     assert "/todo" in OWNER_HUB_COMMANDS
     assert "/todo" not in BRIDGE_OWNER_COMMANDS
     assert "todo" in {item["command"] for item in OWNER_BOT_COMMANDS}
+
+
+def test_pomodoro_scheduler_sends_one_durable_completion_notification(tmp_path):
+    class FakeAPI:
+        def __init__(self, stop):
+            self.sent = []
+            self.stop = stop
+
+        async def send_message(self, chat_id, text):
+            self.sent.append((chat_id, text))
+            self.stop.set()
+            return {"message_id": 777}
+
+    state_path = tmp_path / "pomodoro.json"
+    delivery = DeliveryStore(tmp_path / "delivery.sqlite3")
+    delivery.initialize()
+    pomodoro = PomodoroStore(state_path)
+    pomodoro.load()
+    now = int(time.time())
+    session = pomodoro.start(123, 1, now=now - 120)
+    stop = asyncio.Event()
+    api = FakeAPI(stop)
+
+    asyncio.run(
+        _run_pomodoro_scheduler(
+            api,
+            delivery,
+            pomodoro,
+            stop,
+            interval_seconds=1,
+        )
+    )
+
+    assert len(api.sent) == 1
+    assert api.sent[0][0] == 123
+    assert "زمان تمرکز" in api.sent[0][1]
+    persisted = PomodoroStore(state_path)
+    completed = persisted.get_for_user(123, now=now)
+    assert completed is not None
+    assert completed.session_id == session.session_id
+    assert completed.status == "completed"
+    assert completed.notification_state == "sent"

@@ -36,6 +36,7 @@ from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
 from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
+from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
 from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
@@ -401,6 +402,65 @@ async def _poll_task_watches(
         except TaskWatchError:
             LOGGER.warning("Telegram task-watch checkpoint could not be persisted")
             _defer_task_watch(store, watch, current_time)
+
+
+
+
+async def _run_pomodoro_scheduler(
+    api: TelegramBotAPI,
+    delivery_store: DeliveryStore,
+    pomodoro_store: PomodoroStore,
+    stop: asyncio.Event,
+    *,
+    interval_seconds: int = 5,
+) -> None:
+    """Complete due timers and send one idempotent, private completion notification."""
+    while not stop.is_set():
+        delay = interval_seconds
+        try:
+            due_sessions = pomodoro_store.complete_due(int(time.time()))
+        except PomodoroError:
+            LOGGER.error("Pomodoro state could not be read; completion checks will retry")
+            due_sessions = ()
+            delay = 15
+
+        for session in due_sessions:
+            try:
+                outcome = await send_update_response(
+                    api,
+                    delivery_store,
+                    update_id=session.notification_update_id,
+                    chat_id=session.telegram_user_id,
+                    response=(
+                        f"🍅 زمان تمرکز {session.duration_minutes} دقیقه‌ای تمام شد. "
+                        "می‌توانی کمی استراحت کنی یا یک دور تازه شروع کنی."
+                    ),
+                )
+            except TelegramAPIError as exc:
+                LOGGER.warning("Pomodoro completion notification was rejected; retry scheduled")
+                delay = max(delay, exc.retry_after_seconds or 5)
+                break
+            except (DeliveryStoreError, PomodoroError):
+                LOGGER.error("Pomodoro completion delivery state could not be persisted")
+                delay = max(delay, 15)
+                break
+
+            target_state = (
+                "sent"
+                if outcome in {"delivered", "already_delivered"}
+                else "quarantined"
+            )
+            try:
+                pomodoro_store.set_notification_state(session.session_id, target_state)
+            except PomodoroError:
+                LOGGER.error("Pomodoro notification checkpoint could not be persisted")
+                delay = max(delay, 15)
+                break
+
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=delay)
+        except TimeoutError:
+            pass
 
 
 async def _owner_hub_command(
@@ -1929,6 +1989,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
     {"command": "tasks", "description": "فهرست وظایف"},
     {"command": "todo", "description": "مدیریت فهرست کارهای شخصی"},
+    {"command": "pomodoro", "description": "تایمر تمرکز پومودورو"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
     {"command": "note", "description": "ذخیره یادداشت در حافظه خصوصی"},
     {"command": "notes", "description": "فهرست یادداشت‌های خصوصی"},
@@ -2174,6 +2235,12 @@ async def run(settings: Settings) -> None:
     except TaskPlanError as exc:
         raise SystemExit("Stored Telegram task-plan state is invalid or inaccessible") from exc
 
+    pomodoro_store = PomodoroStore(settings.state_dir / "pomodoro.json")
+    try:
+        pomodoro_store.load()
+    except PomodoroError as exc:
+        raise SystemExit("Stored Pomodoro state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2210,6 +2277,9 @@ async def run(settings: Settings) -> None:
         LOGGER.warning("Pollinations image configuration is invalid; image generation remains disabled")
         image_generator = None
     stop = asyncio.Event()
+    pomodoro_scheduler = asyncio.create_task(
+        _run_pomodoro_scheduler(api, delivery_store, pomodoro_store, stop)
+    )
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -2356,6 +2426,12 @@ async def run(settings: Settings) -> None:
                             )
                             if command_response is not None:
                                 response = command_response
+                        elif command_name == "/pomodoro":
+                            response = handle_pomodoro_command(
+                                pomodoro_store,
+                                user_id,
+                                text,
+                            )
                         elif command_name == "/site":
                             query = normalized_text.partition(" ")[2].strip()
                             if not query:
@@ -2470,6 +2546,9 @@ async def run(settings: Settings) -> None:
                     pass
                 backoff = min(backoff * 2, 30)
     finally:
+        stop.set()
+        pomodoro_scheduler.cancel()
+        await asyncio.gather(pomodoro_scheduler, return_exceptions=True)
         if hub is not None:
             await hub.close()
         await site.close()
