@@ -87,3 +87,69 @@ def test_session_database_has_private_permissions(tmp_path):
         row = db.execute("SELECT scope_digest, encrypted_messages FROM sessions").fetchone()
     assert len(row[0]) == 64
     assert b"secret" not in bytes(row[1])
+
+
+def test_session_rejects_updated_at_tampering_and_prunes_corrupted_row(tmp_path):
+    now = [10_000.0]
+    store = _store(tmp_path, ttl_seconds=60, clock=lambda: now[0])
+    store.append(1, 2, "user", "authenticated timestamp")
+
+    with sqlite3.connect(tmp_path / "sessions.sqlite3") as db:
+        db.execute(
+            "UPDATE sessions SET updated_at = ?",
+            (now[0] + 30 * 24 * 60 * 60,),
+        )
+
+    with pytest.raises(SessionStoreError, match="authentication"):
+        store.get(1, 2)
+    with pytest.raises(SessionStoreError, match="authentication"):
+        store.append(1, 2, "assistant", "must not append to tampered session")
+
+    assert store.prune_expired() == 1
+    assert store.get(1, 2) == []
+
+
+def test_session_upgrade_discards_legacy_rows_without_authenticated_ttl(tmp_path):
+    path = tmp_path / "sessions.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            """
+            CREATE TABLE sessions (
+                scope_digest TEXT PRIMARY KEY,
+                nonce BLOB NOT NULL,
+                encrypted_messages BLOB NOT NULL,
+                message_count INTEGER NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
+        db.execute(
+            "INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
+            ("a" * 64, b"n" * 12, b"legacy-ciphertext", 1, 1000.0),
+        )
+        db.execute("PRAGMA user_version = 1")
+
+    store = SessionStore(path, b"k" * 32)
+    store.initialize()
+
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+
+    store.append(1, 2, "user", "new authenticated record")
+    assert store.get(1, 2)[0]["content"] == "new authenticated record"
+
+
+@pytest.mark.parametrize(
+    "clock_value",
+    [float("nan"), float("inf"), float("-inf"), "not-a-timestamp", None],
+)
+def test_session_rejects_non_finite_or_invalid_clock(tmp_path, clock_value):
+    store = _store(tmp_path, clock=lambda: clock_value)
+
+    with pytest.raises(SessionStoreError, match="clock returned an invalid timestamp"):
+        store.append(1, 2, "user", "must not be stored")
+    with pytest.raises(SessionStoreError, match="clock returned an invalid timestamp"):
+        store.get(1, 2)
+    with pytest.raises(SessionStoreError, match="clock returned an invalid timestamp"):
+        store.prune_expired()
