@@ -297,6 +297,11 @@ class TriviaStore:
                 raise TriviaError("Stored trivia date is invalid") from exc
             if game_date.isoformat() != date_text:
                 raise TriviaError("Stored trivia date is not canonical")
+            if (
+                answered_at is not None
+                and datetime.fromtimestamp(answered_at, tz=timezone.utc).date() != game_date
+            ):
+                raise TriviaError("Stored trivia answer time does not match its game date")
             expected_question = question_for_day(game_date)
             if question_id != expected_question.question_id:
                 raise TriviaError("Stored trivia question does not match the daily seed")
