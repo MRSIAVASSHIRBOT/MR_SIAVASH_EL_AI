@@ -239,3 +239,15 @@ Capability #16 has an in-memory processing core:
 - The module accepts bytes only and does not access local filesystem paths.
 - Automated tests cover merge, split, compression, encrypted PDFs, active actions, invalid signatures, and size/page boundaries.
 - Telegram document ingress, user-facing commands, and real device/production file E2E remain pending; #16 therefore remains partial.
+
+
+## Fifteenth executable slice — Image editing, GIF, QR and OCR cores (partial)
+
+Capabilities #4, #5, #8 and #20 now have bounded local processing primitives:
+- Image editing supports crop, 90/180/270-degree rotation, grayscale/blur/sharpen/autocontrast filters and a simple watermark.
+- GIF conversion emits animated WebP with a 100-frame limit, cumulative pixel budget and total duration limit.
+- QR and barcode decoding uses a local ZXing binding; decoded values are returned as text only and are not opened or fetched.
+- OCR uses pytesseract with an explicit Persian/English language allow-list, a 12-second timeout and a 10,000-character output cap. It fails closed when Tesseract or the required language data is absent.
+- All inputs are bytes-only, bounded by input size and decoded pixel count; the module performs no network requests.
+- Dependencies: Pillow, zxing-cpp and pytesseract; the QR test uses qrcode. A Tesseract executable and Persian fas trained data are operating-system deployment prerequisites, not Python packages.
+- These are processing cores only; incoming Telegram document/photo ingestion, user-facing routing, sticker registration, OCR confidence UI and production file acceptance remain outstanding. The four capabilities therefore stay partial.
