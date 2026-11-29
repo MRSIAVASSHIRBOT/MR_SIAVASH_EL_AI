@@ -1463,12 +1463,14 @@ async def test_persisted_agent_plan_and_task_binding_use_versioned_owner_scoped_
             return httpx.Response(200, json={
                 "contract_version": "telegram_task_plan_bindings.v1",
                 "hub_plan_id": hub_plan_id,
+                "hub_plan_digest": "c" * 64,
                 "el_ai_plan_id": el_plan_id,
                 "bindings": [{
                     "binding_id": binding_id,
                     "step_id": "collect",
                     "task_id": task_id,
                     "step_digest": step_digest,
+                    "task_description_digest": "d" * 64,
                     "required_capabilities": ["text.echo"],
                     "verifies_criteria": ["ac_001"],
                     "created_at": datetime.now(UTC).isoformat(),
