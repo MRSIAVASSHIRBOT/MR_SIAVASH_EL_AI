@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from el_ai.telegram.api import TelegramAPIError
 from el_ai.integrations.pollinations_images import GeneratedImage, PollinationsImageError
 from el_ai.telegram.delivery import DeliveryStore
 from el_ai.telegram.media import generate_and_send_image
@@ -93,7 +94,7 @@ def test_generate_and_send_image_quarantines_ambiguous_telegram_delivery(tmp_pat
 
         async def send_photo(self, *args, **kwargs):
             self.calls += 1
-            raise RuntimeError("network outcome unknown")
+            raise TelegramAPIError("network outcome unknown")
 
     generator, api, store = FakeGenerator(), FakeAPI(), _store(tmp_path)
     first = asyncio.run(generate_and_send_image(
