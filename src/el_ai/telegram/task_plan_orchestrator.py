@@ -68,8 +68,8 @@ async def ensure_task_plan_binding(
     normalized_task_id = task_id or step.task_id
     if normalized_task_id is None or step.step_id is None:
         return "unknown"
-    if step.binding_synced and task_id is None:
-        return "bound"
+    # Local sync flags are checkpoints, not remote evidence. Verify with HUB on
+    # every scheduler cycle so deletion, expiry, or revocation cannot be hidden.
     try:
         await hub.bind_agent_plan_task(
             telegram_user_id,
