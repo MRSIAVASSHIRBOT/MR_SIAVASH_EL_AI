@@ -1383,6 +1383,113 @@ class HubClient:
             seen_tasks.add(task)
         return result
 
+
+    async def get_agent_plan_execution_evidence(
+        self,
+        telegram_user_id: int,
+        *,
+        hub_plan_id: str,
+        el_ai_plan_id: str,
+    ) -> dict[str, object]:
+        """Read server-verified, digest-only execution evidence for one exact plan pair."""
+        normalized_hub_plan = _canonical_request_id(hub_plan_id)
+        normalized_local_plan = _canonical_request_id(el_ai_plan_id)
+        if normalized_hub_plan is None or normalized_local_plan is None:
+            raise ValueError("Task-plan identifiers are invalid")
+        path = (
+            f"/integrations/telegram/agent/plans/{normalized_hub_plan}/evidence?"
+            + urlencode({"el_ai_plan_id": normalized_local_plan})
+        )
+        result = await self._authorized("GET", path, telegram_user_id)
+        steps = result.get("steps")
+        if (
+            result.get("contract_version") != "telegram_task_execution_evidence.v1"
+            or result.get("hub_plan_id") != normalized_hub_plan
+            or result.get("el_ai_plan_id") != normalized_local_plan
+            or not isinstance(result.get("hub_plan_digest"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", result["hub_plan_digest"])
+            or not isinstance(steps, list)
+            or not 1 <= len(steps) <= 8
+            or result.get("count") != len(steps)
+            or result.get("goal_satisfaction") != "not_evaluated"
+            or result.get("read_only") is not True
+            or result.get("execution_started") is not False
+            or result.get("permissions_changed") is not False
+        ):
+            raise HubClientError("Hub returned an invalid Telegram execution-evidence response")
+        seen_steps: set[str] = set()
+        seen_tasks: set[str] = set()
+        allowed_binding_states = {"verified", "unknown", "conflicting"}
+        allowed_execution_states = {
+            "succeeded", "failed", "unknown", "not_observed", "not_trusted"
+        }
+        allowed_task_states = {
+            "queued", "running", "waiting_approval", "succeeded",
+            "failed", "cancelled", "rejected", "not_submitted",
+        }
+        for item in steps:
+            if not isinstance(item, dict):
+                raise HubClientError("Hub returned an invalid Telegram execution-evidence step")
+            step_id = item.get("step_id")
+            state = item.get("status")
+            execution_state = item.get("execution_status")
+            task_id = item.get("task_id")
+            if (
+                not isinstance(step_id, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", step_id)
+                or step_id in seen_steps
+                or state not in allowed_binding_states
+                or execution_state not in allowed_execution_states
+            ):
+                raise HubClientError("Hub returned duplicate or malformed execution-evidence steps")
+            seen_steps.add(step_id)
+            if task_id is not None:
+                normalized_task = _canonical_request_id(task_id)
+                if normalized_task is None or normalized_task in seen_tasks:
+                    raise HubClientError("Hub returned an invalid execution-evidence task identity")
+                seen_tasks.add(normalized_task)
+            task_status = item.get("task_status")
+            if task_status is not None and task_status not in allowed_task_states:
+                raise HubClientError("Hub returned an invalid execution-evidence task status")
+            attempts = item.get("attempt_count")
+            if attempts is not None and (
+                isinstance(attempts, bool)
+                or not isinstance(attempts, int)
+                or not 1 <= attempts <= 100
+            ):
+                raise HubClientError("Hub returned an invalid execution-evidence attempt count")
+            description_digest = item.get("task_description_digest")
+            if description_digest is not None and (
+                not isinstance(description_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", description_digest)
+            ):
+                raise HubClientError("Hub returned an invalid task-description digest")
+            result_digest = item.get("result_digest")
+            if result_digest is not None and (
+                not isinstance(result_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", result_digest)
+            ):
+                raise HubClientError("Hub returned an invalid worker-result digest")
+            if execution_state in {"succeeded", "failed"} and (
+                state != "verified" or result_digest is None or attempts is None
+                or task_status not in {"succeeded", "failed", "cancelled", "rejected"}
+            ):
+                raise HubClientError("Hub returned incomplete terminal execution evidence")
+            criteria = item.get("verifies_criteria")
+            if criteria is not None and (
+                not isinstance(criteria, list)
+                or len(criteria) > 12
+                or any(
+                    not isinstance(value, str)
+                    or not re.fullmatch(r"ac_[0-9]{3}", value)
+                    for value in criteria
+                )
+                or criteria != sorted(set(criteria))
+            ):
+                raise HubClientError("Hub returned invalid execution-evidence criterion metadata")
+        return result
+
+
     async def create_task(
         self, telegram_user_id: int, task_type: str, description: str, idempotency_key: str
     ) -> dict[str, object]:
