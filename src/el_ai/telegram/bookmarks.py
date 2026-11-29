@@ -291,7 +291,7 @@ class BookmarkStore:
                     os.close(directory_fd)
         except BookmarkError:
             raise
-        except OSError as exc:
+        except (OSError, UnicodeError) as exc:
             raise BookmarkError("Could not persist bookmark state") from exc
         finally:
             if temporary_path is not None:
@@ -432,6 +432,8 @@ def handle_bookmark_command(
             items = store.search_for_user(telegram_user_id, argument)
         except ValueError:
             return "عبارت جست‌وجو معتبر نیست."
+        except BookmarkError:
+            return "جست‌وجوی نشانک‌ها به دلیل خطای ذخیره‌سازی در دسترس نیست."
         return _format_bookmarks(items)
     if action == "delete":
         if not argument:
@@ -440,6 +442,8 @@ def handle_bookmark_command(
             removed = store.delete(telegram_user_id, argument)
         except ValueError:
             return "شناسه نشانک معتبر نیست."
+        except BookmarkError:
+            return "حذف نشانک ذخیره نشد؛ وضعیت تغییری نکرد."
         return "نشانک حذف شد." if removed else "نشانک پیدا نشد یا متعلق به این حساب نیست."
     return "عملیات نامعتبر است؛ از add، list، search یا delete استفاده کن."
 
