@@ -38,13 +38,13 @@ def test_create_inspect_and_extract_round_trip(tmp_path: Path):
         assert (tmp_path / "out" / name).stat().st_mode & 0o777 == 0o600
 
 
-def test_create_zip_stores_highly_compressible_content_to_avoid_zip_bomb_ratio():
+def test_create_zip_stores_highly_compressible_content_to_avoid_zip_bomb_ratio(tmp_path: Path):
     content = b"\x00" * 500_000
     payload = create_zip({"zeros.bin": content})
     entries = inspect_zip(payload)
     assert entries[0].uncompressed_bytes == len(content)
     assert entries[0].compressed_bytes == len(content)
-    assert extract_zip(payload, Path("/tmp/trivia-does-not-exist"))[0].path == "zeros.bin"
+    assert extract_zip(payload, tmp_path / "out")[0].path == "zeros.bin"
 
 
 @pytest.mark.parametrize(
@@ -130,7 +130,7 @@ def test_per_file_total_file_count_and_archive_size_limits():
     limits = ArchiveLimits(
         max_archive_bytes=400,
         max_entries=2,
-        max_total_uncompressed_bytes=16,
+        max_total_uncompressed_bytes=15,
         max_file_bytes=8,
         max_compression_ratio=20,
     )
@@ -138,8 +138,13 @@ def test_per_file_total_file_count_and_archive_size_limits():
         create_zip({"large.txt": b"x" * 9}, limits=limits)
     with pytest.raises(ArchiveToolError, match="total ZIP"):
         create_zip({"a.txt": b"12345678", "b.txt": b"abcdefgh"}, limits=limits)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("a", b"a")
+        archive.writestr("b", b"b")
+        archive.writestr("c", b"c")
     with pytest.raises(ArchiveToolError, match="number of entries"):
-        inspect_zip(_zip_with_member("a") + _zip_with_member("b") + _zip_with_member("c"), limits=limits)
+        inspect_zip(buffer.getvalue(), limits=limits)
     with pytest.raises(ArchiveToolError, match="archive size"):
         inspect_zip(b"Z" * 401, limits=limits)
 
