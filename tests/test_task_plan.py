@@ -742,5 +742,5 @@ def test_task_plan_store_rejects_noncanonical_hub_plan_id(tmp_path):
     payload["plans"][0]["hub_plan_id"] = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
-    with pytest.raises(TaskPlanError, match="Hub plan ID"):
+    with pytest.raises(TaskPlanError, match="entry is invalid"):
         TaskPlanStore(path).load()
