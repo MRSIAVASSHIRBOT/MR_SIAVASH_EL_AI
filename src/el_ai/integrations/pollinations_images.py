@@ -78,15 +78,45 @@ class PollinationsImageClient:
             raise ValueError("Image prompt contains invalid Unicode") from exc
 
         path = "/image/" + quote(prompt.strip(), safe="")
+        path = "/image/" + quote(prompt.strip(), safe="")
         try:
-            response = await self._client.get(
+            async with self._client.stream(
+                "GET",
                 path,
                 params={
                     "model": self._model,
                     "width": 1024,
                     "height": 1024,
                 },
-            )
+            ) as response:
+                if response.status_code != 200:
+                    unknown = response.status_code >= 500
+                    raise PollinationsImageError(
+                        "Image provider rejected the request or is temporarily unavailable.",
+                        outcome_unknown=unknown,
+                    )
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+                declared_length = response.headers.get("content-length")
+                if declared_length:
+                    try:
+                        if int(declared_length) > MAX_IMAGE_BYTES:
+                            raise PollinationsImageError(
+                                "Generated image exceeds the upload limit."
+                            )
+                    except ValueError:
+                        raise PollinationsImageError(
+                            "Image provider returned an invalid content length."
+                        ) from None
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > MAX_IMAGE_BYTES:
+                        raise PollinationsImageError(
+                            "Generated image exceeds the upload limit."
+                        )
+                content = bytes(body)
+        except PollinationsImageError:
+            raise
         except httpx.HTTPError:
             # The provider may have completed generation before a network timeout.
             raise PollinationsImageError(
@@ -94,20 +124,11 @@ class PollinationsImageClient:
                 outcome_unknown=True,
             ) from None
 
-        if response.status_code != 200:
-            unknown = response.status_code >= 500
-            raise PollinationsImageError(
-                "Image provider rejected the request or is temporarily unavailable.",
-                outcome_unknown=unknown,
-            )
-
-        content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
-        content = response.content
         if not 1 <= len(content) <= MAX_IMAGE_BYTES:
-            raise PollinationsImageError("Generated image is empty or exceeds the upload limit.")
-        if content_type == "image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise PollinationsImageError("Image provider returned an empty image.")
+        if content_type == "image/png" and content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
             return GeneratedImage(content, "generated-image.png", "image/png")
-        if content_type in {"image/jpeg", "image/jpg"} and content.startswith(b"\xff\xd8\xff"):
+        if content_type in {"image/jpeg", "image/jpg"} and content.startswith(b"\\xff\\xd8\\xff"):
             return GeneratedImage(content, "generated-image.jpg", "image/jpeg")
         raise PollinationsImageError("Image provider returned an unsupported or invalid image.")
 
