@@ -2141,13 +2141,16 @@ async def run(settings: Settings) -> None:
                             if image_outcome == "already_delivered":
                                 offset = _advance_update_cursor(cursor, offset, update_id)
                                 continue
-                            await _send_response(
+                            if image_outcome == "invalid_input":
+                                response = "توضیح تصویر باید بین ۱ تا ۶۰۰ نویسه باشد."
+                            else:
+                                await _send_response(
                                 api,
                                 chat_id,
                                 "تولید یا ارسال تصویر با نتیجه قابل‌تأیید کامل نشد. برای جلوگیری از تولید یا ارسال تکراری، این درخواست خودکار تکرار نمی‌شود؛ یک دستور جدید بفرست.",
-                            )
-                            offset = _advance_update_cursor(cursor, offset, update_id)
-                            continue
+                                )
+                                offset = _advance_update_cursor(cursor, offset, update_id)
+                                continue
                     elif command_name == "/irnid":
                         national_id = normalized_text.partition(" ")[2].strip()
                         if not national_id:
