@@ -34,6 +34,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/tools",
     "/integrations/telegram/agent/plan-preview",
     "/integrations/telegram/tasks",
+    "/integrations/telegram/memory",
     "/integrations/telegram/memory/search",
     "/integrations/telegram/memory/dream/preview",
     "/integrations/telegram/memory/validate/preview",
@@ -962,6 +963,66 @@ class HubClient:
             f"/integrations/telegram/video/scene-jobs/{canonical_id}/cancel",
             telegram_user_id,
         )
+
+    async def create_memory(
+        self,
+        telegram_user_id: int,
+        *,
+        category: str,
+        content: str,
+        idempotency_key: str,
+        memory_type: str = "unspecified",
+        memory_stage: str = "retained",
+        provenance: str = "telegram-owner-authored",
+        confidence: float = 0.7,
+    ) -> dict[str, object]:
+        """Create one owner-private note through HUB with update-level idempotency."""
+        if not isinstance(category, str) or not 1 <= len(category.strip()) <= 80:
+            raise ValueError("Memory category must contain 1 to 80 characters")
+        if not isinstance(content, str) or not 1 <= len(content.strip()) <= 2000:
+            raise ValueError("Memory content must contain 1 to 2000 characters")
+        if (
+            not isinstance(idempotency_key, str)
+            or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key)
+        ):
+            raise ValueError("Memory idempotency key is invalid")
+        if memory_type not in {"unspecified", "episodic", "semantic", "procedural"}:
+            raise ValueError("Memory type is invalid")
+        if memory_stage not in {"working", "lesson_candidate", "retained"}:
+            raise ValueError("Memory lifecycle stage is invalid")
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not math.isfinite(float(confidence))
+            or not 0.0 <= float(confidence) <= 1.0
+        ):
+            raise ValueError("Memory confidence must be between 0 and 1")
+        return await self._authorized(
+            "POST",
+            "/integrations/telegram/memory",
+            telegram_user_id,
+            {
+                "memory_type": memory_type,
+                "memory_stage": memory_stage,
+                "category": category.strip(),
+                "content": content.strip(),
+                "provenance": provenance,
+                "confidence": float(confidence),
+            },
+            idempotency_key=idempotency_key,
+        )
+
+    async def list_memory(
+        self,
+        telegram_user_id: int,
+        *,
+        limit: int = 20,
+    ) -> dict[str, object]:
+        """List bounded private memory entries through the paired HUB route."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("Memory list limit must be between 1 and 50")
+        path = "/integrations/telegram/memory?" + urlencode({"limit": limit})
+        return await self._authorized("GET", path, telegram_user_id)
 
     async def search_memory(self, telegram_user_id: int, query: str) -> dict[str, object]:
         return await self._authorized(

@@ -467,7 +467,8 @@ def test_tools_command_rejects_arguments_and_is_owner_bridge_allowlisted():
 
 
 def test_owner_hub_dispatch_allowlist_covers_all_implemented_task_commands():
-    assert {"/tasks", "/taskstatus", "/taskhistory", "/taskresult", "/taskcancel", "/memoryentry", "/memoryapprove"} <= OWNER_HUB_COMMANDS
+    assert {"/tasks", "/taskstatus", "/taskhistory", "/taskresult", "/taskcancel", "/memoryentry", "/memoryapprove", "/note", "/notes"} <= OWNER_HUB_COMMANDS
+    assert {"/note", "/notes"} <= BRIDGE_OWNER_COMMANDS
 
 
 
@@ -2334,3 +2335,86 @@ def test_polling_prefers_valid_telegram_retry_after_and_keeps_bounded_fallback()
         4,
     ) == 13
     assert _telegram_retry_delay(TelegramAPIError("temporary failure"), 4) == 4
+
+
+
+def test_private_note_commands_use_hub_and_update_idempotency():
+    calls = []
+
+    class FakeHub:
+        async def create_memory(self, telegram_user_id, **payload):
+            calls.append(("create", telegram_user_id, payload))
+            return {
+                "memory_id": "12345678-1234-4234-8234-123456789abc",
+                "category": payload["category"],
+                "created": True,
+                "replayed": False,
+            }
+
+        async def list_memory(self, telegram_user_id, *, limit=20):
+            calls.append(("list", telegram_user_id, limit))
+            return {
+                "entries": [
+                    {
+                        "memory_id": "12345678-1234-4234-8234-123456789abc",
+                        "category": "work ai",
+                        "content": "review architecture",
+                    }
+                ],
+                "count": 1,
+            }
+
+    hub = FakeHub()
+    created = asyncio.run(_owner_hub_command(
+        "/note work ai | review architecture",
+        telegram_user_id=123,
+        update_id=501,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "یادداشت در حافظهٔ خصوصی Hub ذخیره شد" in created
+    assert "12345678-1234-4234-8234-123456789abc" in created
+    assert calls[0][0:2] == ("create", 123)
+    assert calls[0][2]["category"] == "work ai"
+    assert calls[0][2]["content"] == "review architecture"
+    assert calls[0][2]["idempotency_key"] == "telegram-update-501"
+
+    listed = asyncio.run(_owner_hub_command(
+        "/notes 10",
+        telegram_user_id=123,
+        update_id=502,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "یادداشت‌های اخیر (1 مورد)" in listed
+    assert "review architecture" in listed
+    assert calls[-1] == ("list", 123, 10)
+
+
+def test_private_note_commands_validate_inputs_and_handle_missing_scopes():
+    from el_ai.integrations.hub import HubClientError
+
+    class FakeHub:
+        async def create_memory(self, *_args, **_kwargs):
+            raise HubClientError("scope denied", status_code=403)
+
+    invalid = asyncio.run(_owner_hub_command(
+        "/note missing separator",
+        telegram_user_id=123,
+        update_id=503,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "روش استفاده" in invalid
+
+    denied = asyncio.run(_owner_hub_command(
+        "/note work | private note",
+        telegram_user_id=123,
+        update_id=504,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "memory:write" in denied
+
+    assert {"/note", "/notes"} <= OWNER_HUB_COMMANDS
+    assert {"note", "notes"} <= {item["command"] for item in OWNER_BOT_COMMANDS}

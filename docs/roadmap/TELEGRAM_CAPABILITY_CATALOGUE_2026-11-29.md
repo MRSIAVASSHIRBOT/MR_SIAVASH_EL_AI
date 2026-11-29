@@ -132,3 +132,14 @@ Capability #2 has an implementation path in EL_AI, but remains **configuration-g
 - The adapter accepts only bounded JPEG/PNG output and uploads it through Telegram's multipart `sendPhoto`.
 - Outbox state is keyed by Telegram update ID; uncertain generation or delivery outcomes are quarantined rather than automatically repeated.
 - Current provider documentation requires a secret key for generation and the model catalog publishes per-model pricing/capability information. This integration does not claim anonymous or free generation. Select/configure a model only after checking its current pricing and key budget.
+
+
+## Fourth executable slice — private Notes and tagged memory
+
+Capability #22 is implemented across EL_AI and HUB:
+- Owner command: `/note tags | note content` creates a private owner-authored memory entry.
+- Owner command: `/notes [1-50]` lists recent non-expired private notes.
+- Notes use the canonical HUB MemoryRepository. EL_AI does not create a second local notes database.
+- Creation requires the paired client's explicit `memory:write` scope; listing/search requires `memory:search`.
+- Telegram update IDs are used as idempotency keys. Replaying an identical update returns the same memory record; reusing the key with different content is rejected.
+- Notes are private, owner-scoped and audit-recorded. Content cannot be submitted as already approved.

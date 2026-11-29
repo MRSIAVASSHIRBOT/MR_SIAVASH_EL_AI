@@ -448,7 +448,7 @@ test("queues allowlisted owner Hub commands and rejects bridge-only unsupported 
     message: {
       from: { id: 123456789 },
       chat: { id: 123456789, type: "private" },
-      text: "/memory بررسی طرح‌های قبلی",
+      text: "/note work ai | review architecture",
     },
   };
   const allowedResponse = await worker.fetch(
@@ -475,7 +475,7 @@ test("queues allowlisted owner Hub commands and rejects bridge-only unsupported 
   const pulled = await pullResponse.json();
   assert.deepEqual(pulled.job.payload, {
     command: "dispatch",
-    text: "/memory بررسی طرح‌های قبلی",
+    text: "/note work ai | review architecture",
   });
 
   const unsupportedUpdate = {
@@ -595,7 +595,7 @@ test("help advertises supported owner commands and excludes unavailable bridge f
 
   assert.equal(telegramRequests.length, 1);
   const help = telegramRequests[0].payload.text;
-  for (const command of ["/doctor", "/memory", "/task", "/agentplan", "/taskplanrun", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/videoproviders"]) {
+  for (const command of ["/doctor", "/memory", "/note", "/notes", "/task", "/agentplan", "/taskplanrun", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/videoproviders"]) {
     assert.ok(help.includes(command), `help should advertise ${command}`);
   }
   for (const command of ["/taskwatch", "/taskplanwatch", "/videorenderdownload"]) {

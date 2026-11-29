@@ -55,7 +55,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/memory", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
+    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -67,7 +67,7 @@ OWNER_HUB_COMMANDS = frozenset({
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
 BRIDGE_OWNER_COMMANDS = frozenset({
-    "/doctor", "/hub", "/tools", "/tasks", "/memory", "/memoryentry", "/memoryapprove",
+    "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
     "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -444,7 +444,7 @@ async def _owner_hub_command(
             return "اتصال انجام نشد؛ کد ممکن است نامعتبر یا منقضی شده باشد. هیچ اطلاعات محرمانه‌ای ثبت نشده است."
 
     if command not in {
-        "/hub", "/tools", "/tasks", "/memory", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult", "/taskcancel",
+        "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult", "/taskcancel",
         "/taskhistory", "/taskwatch", "/taskunwatch", "/taskwatches",
         "/videoproviders", "/videoroute", "/videohistory", "/videostatus", "/videocancel",
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
@@ -557,6 +557,66 @@ async def _owner_hub_command(
                 next_command = "/tasks" + (f" {status_filter}" if status_filter else "") + f" {next_cursor}"
                 return rendered + f"\n\nصفحه بعد: {next_command}"
             return rendered
+        if command == "/note":
+            if "|" not in argument:
+                return "روش استفاده: /note برچسب‌ها | متن یادداشت"
+            category, content = (part.strip() for part in argument.split("|", 1))
+            if not category or len(category) > 80:
+                return "برچسب‌ها باید بین ۱ تا ۸۰ نویسه باشند."
+            if not content or len(content) > 2000:
+                return "متن یادداشت باید بین ۱ تا ۲۰۰۰ نویسه باشد."
+            try:
+                result = await hub.create_memory(
+                    telegram_user_id,
+                    category=category,
+                    content=content,
+                    idempotency_key=f"telegram-update-{update_id}",
+                )
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز memory:write برای این اتصال فعال نیست؛ آن را در تنظیمات pairing مجاز کن."
+                if exc.status_code == 409:
+                    return "کلید این به‌روزرسانی قبلاً برای محتوای دیگری استفاده شده؛ یادداشت جدیدی ساخته نشد."
+                if exc.status_code == 422:
+                    return "Hub متن یا دسته‌بندی یادداشت را نپذیرفت؛ ورودی را کوتاه‌تر و بدون اطلاعات محرمانه بفرست."
+                raise
+            state = "قبلاً ذخیره شده بود؛ نسخهٔ تکراری ساخته نشد." if result.get("replayed") is True else "یادداشت در حافظهٔ خصوصی Hub ذخیره شد."
+            return (
+                f"{state}\n"
+                f"شناسه: {result.get('memory_id', 'نامشخص')}\n"
+                f"دسته: {result.get('category', category)}"
+            )
+        if command == "/notes":
+            if not argument:
+                limit = 20
+            else:
+                try:
+                    limit = int(argument)
+                except ValueError:
+                    return "روش استفاده: /notes [1 تا ۵۰]"
+                if not 1 <= limit <= 50:
+                    return "تعداد باید بین ۱ تا ۵۰ باشد."
+            try:
+                result = await hub.list_memory(telegram_user_id, limit=limit)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز memory:search برای این اتصال فعال نیست."
+                raise
+            entries = result.get("entries")
+            if not isinstance(entries, list):
+                return "پاسخ فهرست یادداشت‌ها از Hub معتبر نیست."
+            if not entries:
+                return "هنوز یادداشتی در حافظهٔ خصوصی ذخیره نشده است."
+            lines = [f"یادداشت‌های اخیر ({len(entries)} مورد):"]
+            for item in entries:
+                if not isinstance(item, dict):
+                    continue
+                lines.append(
+                    f"• {item.get('memory_id', 'بدون شناسه')} | "
+                    f"{item.get('category', 'بدون برچسب')} | "
+                    f"{str(item.get('content', ''))[:220]}"
+                )
+            return "\n".join(lines)
         if command == "/memory":
             if not argument:
                 return "روش استفاده: /memory عبارت جست‌وجو"
@@ -1752,6 +1812,8 @@ OWNER_BOT_COMMANDS = (
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
     {"command": "tasks", "description": "فهرست وظایف"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
+    {"command": "note", "description": "ذخیره یادداشت در حافظه خصوصی"},
+    {"command": "notes", "description": "فهرست یادداشت‌های خصوصی"},
     {"command": "memoryentry", "description": "مشاهده یک یادداشت حافظه"},
     {"command": "memoryapprove", "description": "تأیید صریح یک یادداشت حافظه"},
     {"command": "memorydream", "description": "بازبینی تکراری‌های حافظه"},
