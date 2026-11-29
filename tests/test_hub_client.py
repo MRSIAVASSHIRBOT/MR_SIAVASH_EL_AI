@@ -1833,12 +1833,14 @@ async def test_hub_agent_plan_binding_post_and_get_reconciliation_routes():
         return httpx.Response(200, json={
             "contract_version": "telegram_task_plan_bindings.v1",
             "hub_plan_id": hub_plan_id,
+            "hub_plan_digest": "f" * 64,
             "el_ai_plan_id": el_ai_plan_id,
             "bindings": [{
                 "binding_id": binding_id,
                 "step_id": "prepare",
                 "task_id": task_id,
                 "step_digest": "e" * 64,
+                "task_description_digest": "d" * 64,
                 "required_capabilities": ["file.read"],
                 "verifies_criteria": ["ac_001"],
                 "created_at": datetime.now(UTC).isoformat(),
