@@ -111,3 +111,13 @@ Capability #7 is implemented on the EL_AI feature branch:
 - Delivery uses the durable Telegram outbox keyed by update ID. Confirmed sends are not repeated; changed payloads or ambiguous network outcomes are quarantined.
 - The feature is currently available through EL_AI local polling in private chats. Group targeting, inline mode and the webhook/bridge transport are not claimed by this slice.
 - Tests cover parsing, option limits, Bot API payloads, successful idempotent delivery, changed-payload quarantine and ambiguous-send quarantine.
+
+
+## Second executable slice — Iranian national ID checksum validation
+
+Capability #48 is implemented as an offline format/checksum validator in EL_AI:
+- `/irnid 10-digit-number` accepts ASCII, Persian and Arabic-Indic digits.
+- It checks exactly ten digits, rejects repeated-digit placeholders and verifies the checksum digit.
+- It does not query any identity registry, infer a person's identity, or store the submitted value.
+- The response says only whether the format/checksum is valid; this does not establish that the identifier was issued or belongs to a person.
+- Tests cover known checksum vectors, malformed values and Persian/Arabic digit normalization.
