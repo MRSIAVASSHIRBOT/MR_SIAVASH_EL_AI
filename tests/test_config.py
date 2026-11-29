@@ -259,3 +259,19 @@ def test_telegram_business_updates_reject_invalid_boolean(monkeypatch):
 
     with pytest.raises(ConfigurationError, match="TELEGRAM_BUSINESS_UPDATES_ENABLED"):
         Settings.from_env()
+
+
+
+def test_cloudflare_bridge_mode_is_rejected_in_production(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_SHARED_SECRET", "x" * 40)
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("HUB_INTEGRATION_ENABLED", "true")
+    monkeypatch.setenv("HUB_API_BASE_URL", "https://hub.example.test")
+    monkeypatch.setenv("HUB_ALLOW_REMOTE", "true")
+    monkeypatch.setenv("EL_AI_ENVIRONMENT", "production")
+
+    with pytest.raises(ConfigurationError, match="cloudflare_bridge is disabled in production"):
+        Settings.from_env()
