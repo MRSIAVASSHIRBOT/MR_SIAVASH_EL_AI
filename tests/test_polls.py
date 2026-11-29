@@ -113,4 +113,8 @@ def test_send_update_poll_quarantines_ambiguous_remote_outcome(tmp_path):
 
     api = FakeAPI()
     spec = parse_poll_command("/poll question? | alpha ; beta")
-    assert asyncio.run(send_update_poll(api, store, update_id=53, chat_id=123, spec=spec)) == "not-run"
+    with pytest.raises(TelegramAPIError, match="ambiguous"):
+        asyncio.run(send_update_poll(api, store, update_id=53, chat_id=123, spec=spec))
+    assert asyncio.run(send_update_poll(api, store, update_id=53, chat_id=123, spec=spec)) == "quarantined"
+    assert api.calls == 1
+    assert store.batch_state(53) == "quarantined"
