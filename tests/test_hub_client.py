@@ -1704,3 +1704,193 @@ async def test_todo_client_rejects_invalid_input_before_network_io():
         await client.complete_todo(123, "not-a-uuid")
     assert calls == []
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_persisted_agent_plan_uses_scoped_route_and_validates_durable_contract():
+    hub_plan_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    store = MemoryStore()
+    store.save("client-persisted-plan", {
+        "access_token": "persisted-plan-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        "refresh_token": "persisted-plan-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["tasks:create"],
+    })
+    requests = []
+    payload = {
+        "contract_version": "telegram_persisted_agent_plan.v1",
+        "hub_plan_id": hub_plan_id,
+        "hub_plan_digest": "a" * 64,
+        "work_order_digest": "b" * 64,
+        "work_order_revision": 1,
+        "plan_revision": 1,
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
+        "provider_mode": "local",
+        "provider": "local-test",
+        "model": "test-model",
+        "steps": [{"description": "prepare"}, {"description": "review"}],
+        "plan_contract": {"contract_version": "telegram_agent_plan.v1", "steps": []},
+        "execution_started": False,
+        "tasks_created": 0,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(201, json=payload)
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-persisted-plan",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    result = await client.create_persisted_agent_plan(
+        123456, "Build a bounded review plan", provider_mode="local"
+    )
+
+    assert result["hub_plan_id"] == hub_plan_id
+    assert requests[0].method == "POST"
+    assert requests[0].url.path == "/integrations/telegram/agent/plans"
+    assert json.loads(requests[0].content) == {
+        "goal": "Build a bounded review plan",
+        "provider_mode": "local",
+        "expires_in_seconds": 900,
+    }
+    assert HubClient._route_template(requests[0].url.path) == (
+        "/integrations/telegram/agent/plans"
+    )
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_persisted_agent_plan_rejects_malformed_digest_and_expiry():
+    store = MemoryStore()
+    store.save("client-persisted-plan-invalid", {
+        "access_token": "plan-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        "refresh_token": "plan-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["tasks:create"],
+    })
+    payload = {
+        "contract_version": "telegram_persisted_agent_plan.v1",
+        "hub_plan_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        "hub_plan_digest": "not-a-digest",
+        "work_order_digest": "b" * 64,
+        "work_order_revision": 1,
+        "plan_revision": 1,
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
+        "provider_mode": "local",
+        "provider": "local-test",
+        "model": "test-model",
+        "steps": [{"description": "prepare"}, {"description": "review"}],
+        "plan_contract": {"contract_version": "telegram_agent_plan.v1"},
+        "execution_started": False,
+        "tasks_created": 0,
+    }
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-persisted-plan-invalid",
+        store,
+        transport=httpx.MockTransport(lambda _request: httpx.Response(201, json=payload)),
+    )
+    with pytest.raises(HubClientError, match="persisted plan digest"):
+        await client.create_persisted_agent_plan(123456, "Build a plan")
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_hub_agent_plan_binding_post_and_get_reconciliation_routes():
+    hub_plan_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    el_ai_plan_id = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+    task_id = "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa"
+    binding_id = "dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb"
+    store = MemoryStore()
+    store.save("client-plan-binding", {
+        "access_token": "binding-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        "refresh_token": "binding-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["tasks:create", "tasks:result"],
+    })
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "POST":
+            return httpx.Response(201, json={
+                "contract_version": "telegram_task_plan_binding.v1",
+                "binding_id": binding_id,
+                "hub_plan_id": hub_plan_id,
+                "el_ai_plan_id": el_ai_plan_id,
+                "step_id": "prepare",
+                "task_id": task_id,
+                "step_digest": "e" * 64,
+                "created": True,
+                "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
+            })
+        return httpx.Response(200, json={
+            "contract_version": "telegram_task_plan_bindings.v1",
+            "hub_plan_id": hub_plan_id,
+            "el_ai_plan_id": el_ai_plan_id,
+            "bindings": [{
+                "binding_id": binding_id,
+                "step_id": "prepare",
+                "task_id": task_id,
+                "step_digest": "e" * 64,
+                "required_capabilities": ["file.read"],
+                "verifies_criteria": ["ac_001"],
+                "created_at": datetime.now(UTC).isoformat(),
+                "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
+            }],
+            "count": 1,
+            "execution_authorized": False,
+            "goal_satisfaction": "not_evaluated",
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-plan-binding",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    created = await client.bind_agent_plan_task(
+        123456, hub_plan_id, el_ai_plan_id, "prepare", task_id
+    )
+    reconciled = await client.list_agent_plan_bindings(
+        123456, hub_plan_id, el_ai_plan_id
+    )
+
+    assert created["created"] is True
+    assert reconciled["count"] == 1
+    assert requests[0].method == "POST"
+    assert requests[0].url.path == (
+        f"/integrations/telegram/agent/plans/{hub_plan_id}/bindings"
+    )
+    assert json.loads(requests[0].content) == {
+        "el_ai_plan_id": el_ai_plan_id,
+        "step_id": "prepare",
+        "task_id": task_id,
+    }
+    assert requests[1].method == "GET"
+    assert requests[1].url.path == requests[0].url.path
+    assert requests[1].url.params["el_ai_plan_id"] == el_ai_plan_id
+    assert HubClient._route_template(str(requests[1].url)) == (
+        "/integrations/telegram/agent/plans/{plan_id}/bindings"
+    )
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_hub_agent_plan_binding_rejects_noncanonical_identifiers_before_request():
+    client = HubClient("http://127.0.0.1:8000", "client-invalid-binding", MemoryStore())
+    with pytest.raises(HubClientError, match="non-canonical"):
+        await client.bind_agent_plan_task(
+            123456,
+            "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE",
+            "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff",
+            "prepare",
+            "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa",
+        )
+    await client.close()
