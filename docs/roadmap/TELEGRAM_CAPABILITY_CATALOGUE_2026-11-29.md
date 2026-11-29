@@ -100,3 +100,14 @@ Isolated test bot, synthetic users, non-production HUB and test providers; secur
 
 ## Definition of done
 A capability is complete only when source, configuration/schema, authorization, unit/integration/negative tests, documentation, observability, retry/error handling, privacy/retention and user-facing UX are present. A README entry, mock response, provider placeholder, branch or green CI alone is not completion.
+
+
+## First executable vertical slice — native Telegram polls and quizzes
+
+Capability #7 is implemented on the EL_AI feature branch:
+- `/poll Question? | Option A ; Option B` creates a native regular Telegram poll.
+- `/quiz Question? | Correct answer ; Wrong answer` creates a native quiz; the first option is explicitly treated as the correct answer.
+- Both commands accept 2–12 non-empty options, enforce Telegram UTF-16 length limits and use the Bot API `sendPoll` method.
+- Delivery uses the durable Telegram outbox keyed by update ID. Confirmed sends are not repeated; changed payloads or ambiguous network outcomes are quarantined.
+- The feature is currently available through EL_AI local polling in private chats. Group targeting, inline mode and the webhook/bridge transport are not claimed by this slice.
+- Tests cover parsing, option limits, Bot API payloads, successful idempotent delivery, changed-payload quarantine and ambiguous-send quarantine.
