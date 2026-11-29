@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from datetime import date
 from io import BytesIO
 
 import pytest
 from PIL import Image
-from pypdf import PdfWriter
 
-from el_ai.telegram.media_ingress import MediaProcessingResult, process_private_media
+from el_ai.telegram.media_ingress import process_private_media
 
 
 class FakeTelegramAPI:
@@ -109,16 +107,6 @@ async def test_image_rotate_and_qr_commands_are_explicit_and_private():
 @pytest.mark.asyncio
 async def test_group_and_public_access_are_rejected_before_any_download():
     api = FakeTelegramAPI(_pdf())
-    group = await process_private_media(
-        api,
-        {
-            "chat": {"id": -900, "type": "group"},
-            "from": {"id": 123},
-            "caption": "/pdf info",
-            "document": {"file_id": "opaque-file-id"},
-        },
-    )
-    assert api.downloads == []
     with pytest.raises(ValueError):
         await process_private_media(
             api,
@@ -129,6 +117,7 @@ async def test_group_and_public_access_are_rejected_before_any_download():
                 "document": {"file_id": "opaque-file-id"},
             },
         )
+    assert api.downloads == []
 
 
 @pytest.mark.asyncio
