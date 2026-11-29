@@ -646,8 +646,10 @@ async def test_persisted_plan_rejects_remote_only_step_binding(tmp_path):
         now=100,
         hub_plan_id=HUB_PLAN_ID,
     )
+    assert plans.mark_submitted(plan.plan_id, 123, 0, TASK_A) is True
     hub = FakeHub()
     hub.bindings["review"] = TASK_B
+    hub.tasks[TASK_A] = {"status": "succeeded"}
     hub.tasks[TASK_B] = {"status": "succeeded"}
 
     events = await advance_ready_plan_steps(hub, plans, None, {123}, now=101)
