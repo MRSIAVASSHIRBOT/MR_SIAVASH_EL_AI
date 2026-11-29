@@ -158,3 +158,17 @@ Capability #22 is implemented across EL_AI and HUB:
  - Personal Todo task type is explicitly excluded from Worker dispatch.
  - Scopes: `tasks:create` to add, `tasks:read` to list, and `tasks:manage` to complete/cancel.
  - The owner-only `/todo` command is available through EL_AI's canonical local Telegram polling runtime. The historical EL_IR_BOT Worker is not extended by this feature.
+
+
+## Sixth executable slice — Owner-scoped Pomodoro timer
+
+Capability #24 now has a local, owner-only implementation in EL_AI:
+- \`/pomodoro start [MINUTES]\` starts a timer (default 25 minutes; allowed range 1–120).
+- \`/pomodoro status\` shows the latest timer state and remaining time.
+- \`/pomodoro stop\` stops an active timer.
+- Timer state is stored in a bounded, versioned JSON file with restrictive permissions, symlink protection and atomic replacement. A restart recovers active timers.
+- A background scheduler checks deadlines every five seconds and sends the completion notification only to the owning private Telegram chat.
+- Completion delivery uses the existing durable Telegram outbox and a stable per-session idempotency key. Confirmed delivery is not repeated; ambiguous delivery is quarantined; explicit Telegram rate-limit rejection remains retryable.
+- There is at most one active timer per owner. Timer durations and persisted state are validated.
+- Automated tests cover start/status/stop, owner isolation, invalid durations, restart recovery, one-shot notification state and scheduler delivery.
+- This slice runs only in EL_AI's canonical local polling runtime. It does not add a second Telegram consumer, a public timer endpoint or production deployment.
