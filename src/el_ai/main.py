@@ -1310,6 +1310,43 @@ async def _owner_hub_command(
                 )
             if plan.paused:
                 return f"این طرح در حالت مکث است؛ برای ادامهٔ صریح /taskplanresume {plan.plan_id} CONFIRM را بفرست."
+            if plan.hub_plan_id:
+                if any(step.task_id is not None and not step.step_id for step in plan.steps):
+                    return "یکی از مراحل طرح ماندگار شناسهٔ پایدار ندارد؛ هیچ مرحلهٔ جدیدی ارسال نشد."
+                try:
+                    remote_bindings = await hub.list_agent_plan_bindings(
+                        telegram_user_id, plan.hub_plan_id, plan.plan_id
+                    )
+                    bound_by_step = {
+                        item["step_id"]: item["task_id"]
+                        for item in remote_bindings["bindings"]
+                    }
+                    if len(bound_by_step) != len(remote_bindings["bindings"]):
+                        return "Hub برای یک مرحله چند binding ثبت کرده است؛ اجرا متوقف شد."
+                    for existing_step in plan.steps:
+                        if existing_step.task_id is None or existing_step.step_id is None:
+                            continue
+                        bound_task_id = bound_by_step.get(existing_step.step_id)
+                        if bound_task_id is not None and bound_task_id != existing_step.task_id:
+                            return (
+                                "شناسهٔ وظیفهٔ محلی با binding ماندگار Hub ناسازگار است؛ "
+                                "برای جلوگیری از اجرای تکراری هیچ مرحلهٔ جدیدی ارسال نشد."
+                            )
+                        if bound_task_id is None:
+                            await hub.bind_agent_plan_task(
+                                telegram_user_id,
+                                plan.hub_plan_id,
+                                plan.plan_id,
+                                existing_step.step_id,
+                                existing_step.task_id,
+                            )
+                            bound_by_step[existing_step.step_id] = existing_step.task_id
+                except (HubClientError, KeyError, TypeError, ValueError):
+                    return (
+                        "پیوند ماندگار طرح با Hub قابل راستی‌آزمایی نیست؛ "
+                        "برای جلوگیری از ادامهٔ بدون ثبت شواهد، هیچ مرحلهٔ جدیدی ارسال نشد. "
+                        "مجوزهای tasks:result و tasks:create و دسترس‌پذیری Hub را بررسی کن."
+                    )
             submitted_ids = [step.task_id for step in plan.steps]
             root_indices = [
                 index for index, step in enumerate(plan.steps)
@@ -1355,6 +1392,25 @@ async def _owner_hub_command(
                         "همان دستور را دوباره بفرست؛ ثبت تکراری انجام نخواهد شد."
                     )
                 submitted_ids[index] = task_id
+                if plan.hub_plan_id and step.step_id:
+                    try:
+                        await hub.bind_agent_plan_task(
+                            telegram_user_id,
+                            plan.hub_plan_id,
+                            plan.plan_id,
+                            step.step_id,
+                            task_id,
+                        )
+                    except HubClientError:
+                        LOGGER.warning(
+                            "Hub task %s was created but its persisted plan binding needs reconciliation",
+                            task_id,
+                        )
+                        return (
+                            f"وظیفهٔ مرحله {index + 1} در Hub ثبت شد، اما پیوند ماندگار آن تأیید نشد. "
+                            "شناسه محلی ذخیره شده است؛ همان دستور را دوباره بفرست تا تطبیق "
+                            "idempotent انجام شود و مرحلهٔ بعدی آغاز نشود."
+                        )
             root_submitted = [
                 (index, submitted_ids[index])
                 for index in root_indices
