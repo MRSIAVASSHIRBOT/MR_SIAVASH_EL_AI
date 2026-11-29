@@ -111,7 +111,8 @@ async def advance_ready_plan_steps(
                         bound_task_id = remote_bindings.get(step.step_id)
                         if bound_task_id is not None and bound_task_id != step.task_id:
                             LOGGER.error(
-                                "Persisted Hub plan %s step %s conflicts with the local task checkpoint",
+                                "Persisted Hub plan %s step %s conflicts with "
+                                "the local task checkpoint",
                                 plan.hub_plan_id,
                                 step.step_id,
                             )
@@ -127,7 +128,8 @@ async def advance_ready_plan_steps(
                             )
                 except (HubClientError, KeyError, TypeError, ValueError):
                     LOGGER.warning(
-                        "Persisted Hub plan bindings are not reconciled; dependent dispatch is paused for plan %s",
+                        "Persisted Hub plan bindings are not reconciled; dependent "
+                        "dispatch is paused for plan %s",
                         plan.plan_id,
                     )
                     continue
