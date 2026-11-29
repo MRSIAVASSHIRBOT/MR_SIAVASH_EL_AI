@@ -68,6 +68,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/irnid کد ملی" in owner_help
     assert "/note TAGS | CONTENT" in owner_help
     assert "/notes [LIMIT]" in owner_help
+    assert "/todo add [priority]" in owner_help
+    assert "/todo list [all|queued|succeeded|cancelled]" in owner_help
     assert "/draw توضیح تصویر" in owner_help
     public_help = router.route(_message("/help", user_id=456))
     assert "ارسال پرسش متنی" in public_help
@@ -84,6 +86,7 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/irnid کد ملی" in public_help
     assert "/note TAGS" not in public_help
     assert "/notes" not in public_help
+    assert "/todo" not in public_help
     assert "/draw توضیح تصویر" in public_help
 
 
