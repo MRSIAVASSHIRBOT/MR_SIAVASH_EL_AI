@@ -80,20 +80,13 @@ async def ensure_task_plan_binding(
         )
     except HubClientError as exc:
         if exc.status_code in {404, 409, 410, 422}:
-            try:
-                plans.mark_blocked(
-                    plan.plan_id,
-                    telegram_user_id,
-                    step_index,
-                    reason="hub_plan_binding_rejected",
-                )
-            except (TaskPlanError, ValueError):
-                LOGGER.error(
-                    "Could not checkpoint rejected HUB binding for plan %s step %s",
-                    plan.plan_id,
-                    step_index + 1,
-                )
-            return "blocked"
+            LOGGER.error(
+                "HUB rejected the task-plan binding for plan %s step %s status=%s",
+                plan.plan_id,
+                step_index + 1,
+                exc.status_code,
+            )
+            return "unknown"
         LOGGER.warning(
             "HUB binding remains unconfirmed for plan %s step %s status=%s request_id=%s",
             plan.plan_id,
