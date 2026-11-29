@@ -157,4 +157,4 @@ Capability #22 is implemented across EL_AI and HUB:
  - Hub stores optional timezone-aware ISO-8601 deadlines, but does not yet send scheduled notifications or parse natural-language due dates.
  - Personal Todo task type is explicitly excluded from Worker dispatch.
  - Scopes: `tasks:create` to add, `tasks:read` to list, and `tasks:manage` to complete/cancel.
- - Local polling and Cloudflare Edge bridge both expose the owner-only `/todo` command.
+ - The owner-only `/todo` command is available through EL_AI's canonical local Telegram polling runtime. The historical EL_IR_BOT Worker is not extended by this feature.
