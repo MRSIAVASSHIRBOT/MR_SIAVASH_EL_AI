@@ -80,6 +80,7 @@ class PomodoroStore:
         if (
             not isinstance(payload, dict)
             or set(payload) != {"version", "sessions"}
+            or isinstance(payload.get("version"), bool)
             or payload.get("version") != 1
             or not isinstance(payload.get("sessions"), list)
             or len(payload["sessions"]) > MAX_POMODORO_SESSIONS
@@ -131,7 +132,9 @@ class PomodoroStore:
                 or isinstance(notification_id, bool)
                 or not isinstance(notification_id, int)
                 or not 1 <= notification_id <= MAX_SQLITE_INTEGER
+                or not isinstance(status, str)
                 or status not in SESSION_STATES
+                or not isinstance(notification_state, str)
                 or notification_state not in NOTIFICATION_STATES
                 or session_id in seen_ids
                 or notification_id in seen_notifications
@@ -233,10 +236,11 @@ class PomodoroStore:
             item for item in self._ensure_loaded()
             if item.telegram_user_id == telegram_user_id
         ]
-        return max(matches, key=lambda item: item.started_at) if matches else None
+        return matches[-1] if matches else None
 
     def stop(self, telegram_user_id: int) -> PomodoroSession | None:
         self._validate_user_id(telegram_user_id)
+        self.complete_due(int(time.time()))
         sessions = self._ensure_loaded()
         updated: list[PomodoroSession] = []
         stopped: PomodoroSession | None = None
@@ -290,7 +294,11 @@ class PomodoroStore:
             canonical_id = str(UUID(session_id))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ValueError("Pomodoro session ID must be a UUID") from exc
-        if canonical_id != session_id or state not in {"sent", "quarantined"}:
+        if (
+            canonical_id != session_id
+            or not isinstance(state, str)
+            or state not in {"sent", "quarantined"}
+        ):
             raise ValueError("Pomodoro notification state is invalid")
         sessions = self._ensure_loaded()
         updated: list[PomodoroSession] = []
