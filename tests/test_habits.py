@@ -139,3 +139,20 @@ def test_unsorted_or_duplicate_checkin_dates_are_rejected(tmp_path: Path):
     )
     with pytest.raises(HabitError):
         HabitStore(path).load()
+
+
+def test_unknown_timezone_in_persisted_state_fails_closed(tmp_path: Path):
+    path = tmp_path / "habits.json"
+    path.write_text(
+        json.dumps({
+            "version": 1,
+            "users": [{
+                "telegram_user_id": 123,
+                "timezone": "Not/AZone",
+                "habits": [],
+            }],
+        }),
+        encoding="utf-8",
+    )
+    with pytest.raises(HabitError):
+        HabitStore(path).load()
