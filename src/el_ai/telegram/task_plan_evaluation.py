@@ -303,8 +303,13 @@ async def _read_persisted_execution_evidence(
             else:
                 output.append(StepEvidence(index, task_status, "failed"))
         elif execution == "unknown":
-            evidence_status = "pending" if task_status in {"queued", "running", "waiting_approval"} else "unknown"
-            output.append(StepEvidence(index, task_status if evidence_status == "pending" else "unknown", evidence_status))
+            evidence_status = (
+                "pending"
+                if task_status in {"queued", "running", "waiting_approval"}
+                else "unknown"
+            )
+            reported_status = task_status if evidence_status == "pending" else "unknown"
+            output.append(StepEvidence(index, reported_status, evidence_status))
         else:
             return None
     return tuple(output)
