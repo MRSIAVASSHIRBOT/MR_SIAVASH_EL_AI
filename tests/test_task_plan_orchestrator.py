@@ -17,6 +17,60 @@ from el_ai.telegram.task_watch import TaskWatchStore
 TASK_A = "12345678-1234-4234-8234-123456789abc"
 TASK_B = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 TASK_C = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+HUB_PLAN_ID = "dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb"
+
+
+
+def _versioned_plan_contract():
+    return {
+        "contract_version": "telegram_agent_plan.v1",
+        "planning_status": "ready_for_review",
+        "evaluation_scope": "planning_only",
+        "goal_satisfaction": "not_evaluated",
+        "goal": "Prepare a reviewable proposal",
+        "intent": "Plan only",
+        "scope": "",
+        "assumptions": [],
+        "constraints": ["No tools or execution in preview"],
+        "dependencies": [],
+        "required_capabilities": [],
+        "capability_availability": "not_assessed",
+        "authorization_checked": False,
+        "estimated_complexity": "low",
+        "missing_information": [],
+        "clarification_questions": [],
+        "research_required": False,
+        "research_questions": [],
+        "risk_class": "low",
+        "risk_class_is_authoritative": False,
+        "acceptance_criteria": [
+            {"criterion_id": "ac_001", "statement": "The proposal has bounded inputs"},
+            {"criterion_id": "ac_002", "statement": "The review is verifiable"},
+        ],
+        "verification_steps": ["Inspect the input", "Review the result"],
+        "steps": [
+            {
+                "step_id": "prepare",
+                "description": "Prepare bounded inputs",
+                "depends_on": [],
+                "required_capabilities": [],
+                "verifies_criteria": ["ac_001"],
+                "verification": "Inspect the input",
+            },
+            {
+                "step_id": "review",
+                "description": "Review the proposal",
+                "depends_on": ["prepare"],
+                "required_capabilities": [],
+                "verifies_criteria": ["ac_002"],
+                "verification": "Review the result",
+            },
+        ],
+        "execution_ready": False,
+        "execution_started": False,
+        "tools_executed": False,
+        "tasks_created": 0,
+    }
 
 
 class FakeHub:
@@ -27,6 +81,34 @@ class FakeHub:
         self.get_calls = []
         self.fail_create = None
         self.on_create = None
+        self.bindings = {}
+        self.binding_calls = []
+        self.fail_binding_list = None
+        self.fail_binding_create = None
+
+    async def list_agent_plan_bindings(self, _owner_id, hub_plan_id, el_ai_plan_id):
+        if self.fail_binding_list is not None:
+            raise self.fail_binding_list
+        return {
+            "hub_plan_id": hub_plan_id,
+            "el_ai_plan_id": el_ai_plan_id,
+            "bindings": [
+                {"step_id": step_id, "task_id": task_id}
+                for step_id, task_id in self.bindings.items()
+            ],
+        }
+
+    async def bind_agent_plan_task(
+        self, _owner_id, hub_plan_id, el_ai_plan_id, step_id, task_id
+    ):
+        self.binding_calls.append((hub_plan_id, el_ai_plan_id, step_id, task_id))
+        if self.fail_binding_create is not None:
+            raise self.fail_binding_create
+        existing = self.bindings.get(step_id)
+        if existing is not None and existing != task_id:
+            raise HubClientError("binding conflict", status_code=409)
+        self.bindings[step_id] = task_id
+        return {"created": existing is None}
 
     async def get_task(self, _owner_id, task_id):
         self.get_calls.append(task_id)
@@ -483,3 +565,74 @@ async def test_restarted_dispatch_waits_for_reserved_deadline_then_reconciles_id
     assert restored.steps[1].task_id == TASK_B
     assert restored.steps[1].next_dispatch_at is None
     assert restored.steps[1].dispatch_attempts == 2
+
+
+async def test_persisted_plan_bindings_reconcile_before_dependent_dispatch(tmp_path):
+    plans = TaskPlanStore(tmp_path / "plans.json")
+    plan = plans.create_from_contract(
+        123,
+        "demo.echo",
+        _versioned_plan_contract(),
+        now=100,
+        hub_plan_id=HUB_PLAN_ID,
+    )
+    assert plans.mark_submitted(plan.plan_id, 123, 0, TASK_A) is True
+    hub = FakeHub()
+    hub.tasks[TASK_A] = {"status": "succeeded"}
+
+    first = await advance_ready_plan_steps(hub, plans, None, {123}, now=101)
+
+    assert [(event.kind, event.step_index) for event in first] == [("submitted", 1)]
+    assert hub.bindings == {"prepare": TASK_A}
+    second_task = plans.get_for_user(plan.plan_id, 123, now=102)
+    assert second_task is not None
+    task_id = second_task.steps[1].task_id
+    assert task_id is not None
+
+    await advance_ready_plan_steps(hub, plans, None, {123}, now=102)
+
+    assert hub.bindings == {"prepare": TASK_A, "review": task_id}
+    assert [call[2] for call in hub.binding_calls] == ["prepare", "review"]
+
+
+async def test_persisted_plan_binding_reconciliation_failure_fails_closed(tmp_path):
+    plans = TaskPlanStore(tmp_path / "plans.json")
+    plan = plans.create_from_contract(
+        123,
+        "demo.echo",
+        _versioned_plan_contract(),
+        now=100,
+        hub_plan_id=HUB_PLAN_ID,
+    )
+    assert plans.mark_submitted(plan.plan_id, 123, 0, TASK_A) is True
+    hub = FakeHub()
+    hub.tasks[TASK_A] = {"status": "succeeded"}
+    hub.fail_binding_list = HubClientError("tasks:result scope unavailable", status_code=403)
+
+    events = await advance_ready_plan_steps(hub, plans, None, {123}, now=101)
+
+    assert events == ()
+    assert hub.create_attempts == 0
+    assert hub.get_calls == []
+    assert hub.binding_calls == []
+
+
+async def test_persisted_plan_binding_conflict_blocks_dependent_dispatch(tmp_path):
+    plans = TaskPlanStore(tmp_path / "plans.json")
+    plan = plans.create_from_contract(
+        123,
+        "demo.echo",
+        _versioned_plan_contract(),
+        now=100,
+        hub_plan_id=HUB_PLAN_ID,
+    )
+    assert plans.mark_submitted(plan.plan_id, 123, 0, TASK_A) is True
+    hub = FakeHub()
+    hub.tasks[TASK_A] = {"status": "succeeded"}
+    hub.bindings["prepare"] = TASK_B
+
+    events = await advance_ready_plan_steps(hub, plans, None, {123}, now=101)
+
+    assert events == ()
+    assert hub.create_attempts == 0
+    assert hub.get_calls == []
