@@ -2,11 +2,13 @@
 
 Status: owner-requested backlog, not a claim that all features are implemented.
 Source: 58-item capability brief and Telegram screenshots, 2026-11-29.
-Canonical runtime: MR_SIAVASH_EL_AI. Supporting repository: MR_SIAVASH_EL_IR_BOT. Private control plane: MR_SIAVASH_HUB_AI.
+Canonical runtime: MR_SIAVASH_EL_AI. Private control plane: MR_SIAVASH_HUB_AI. The active portfolio boundary is ADR-0051; MR_SIAVASH_EL_IR_BOT is excluded from active scope.
 
 ## Architecture
+
+**Portfolio authority:** Accepted [ADR-0051](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/architecture/decisions/ADR-0051-four-product-ecosystem-scope-and-telegram-ownership.md) assigns Telegram transport and user-facing delivery to EL_AI and excludes EL_IR_BOT from active execution. HUB PR [#670](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/pull/670) is an unaccepted proposal and does not change this boundary.
 - EL_AI owns Telegram update intake, identity, conversation, commands, Inline UX, media normalization and user-facing delivery.
-- EL_IR_BOT maintains compatibility adapters, reusable media/format/provider adapters, legacy behavior fixtures and migration/parity tests. It is not a second production bot.
+- No separate EL_IR_BOT repository, Bridge service or supporting-repository dependency is part of the active portfolio. Historical references are retained only as history; a future scope change requires an explicitly accepted superseding ADR.
 - HUB owns cross-product private memory, durable tasks, orchestration, policy, approvals, tool grants and audit.
 - EL_AGENT owns device-local execution; bot requests go through versioned HUB contracts and explicit scopes.
 - MR_SIAVASH_AI exposes public knowledge only. Private memory and owner context must never be sent to its public Gateway.
@@ -81,7 +83,7 @@ Security boundary: the bot must never request or store Telegram login codes, pas
 
 ## Delivery phases
 ### P0 — Foundation
-Capability registry; versioned EL_AI/EL_IR_BOT contracts; authorization/tier/quota middleware; menu and read-only capability catalogue; SSRF-safe URL validation; file/archive limits; synthetic fixtures; negative authorization matrix.
+Capability registry; versioned EL_AI/HUB contracts; authorization/tier/quota middleware; menu and read-only capability catalogue; SSRF-safe URL validation; file/archive limits; synthetic fixtures; negative authorization matrix. No EL_IR_BOT contract or dependency is assumed.
 
 ### P1 — Local utilities and productivity
 Notes, todos, reminders, Pomodoro, habits, bookmarks/wiki; PDF/image/QR/ZIP/RTL-PDF utilities; translation/proofreading; trivia and Wordle.
