@@ -337,6 +337,27 @@
         "auth_mode": "hub_owner_session",
         "required_scope": null,
         "purpose": "Replace the scopes of one active paired client after an explicit authenticated owner action; record the change in the audit log."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/agent/plans",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:create",
+        "description": "Create an encrypted owner- and client-scoped persisted GPI/AWI WorkOrder plan without creating or executing tasks."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/agent/plans/{plan_id}/bindings",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:create",
+        "description": "Idempotently bind one submitted Telegram task to a step derived from the persisted HUB WorkOrder plan."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/agent/plans/{plan_id}/bindings",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:result",
+        "description": "Reconcile bounded task-plan binding metadata for the exact paired client and EL_AI TaskPlan."
       }
     ],
     "request_constraints": {
