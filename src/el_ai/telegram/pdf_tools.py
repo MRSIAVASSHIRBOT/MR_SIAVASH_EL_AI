@@ -65,10 +65,24 @@ def _load_pdf(payload: bytes, limits: PdfLimits) -> PdfReader:
         raise PdfToolError("PDF structure is malformed or unsupported") from exc
 
 
+class _LimitedBytesIO(BytesIO):
+    def __init__(self, maximum_bytes: int) -> None:
+        super().__init__()
+        self._maximum_bytes = maximum_bytes
+
+    def write(self, value: bytes) -> int:
+        end_position = self.tell() + len(value)
+        if max(super().__sizeof__(), end_position) > self._maximum_bytes + 1024 * 1024:
+            raise PdfToolError("Generated PDF exceeds the output size limit")
+        return super().write(value)
+
+
 def _write_pdf(writer: PdfWriter, limits: PdfLimits) -> bytes:
-    output = BytesIO()
+    output = _LimitedBytesIO(limits.max_output_bytes)
     try:
         writer.write(output)
+    except PdfToolError:
+        raise
     except Exception as exc:
         raise PdfToolError("PDF output could not be created") from exc
     result = output.getvalue()
@@ -85,8 +99,12 @@ def merge_pdfs(
     """Merge 2–10 validated PDFs in memory; source paths are never accessed."""
     if isinstance(documents, (bytes, bytearray, str)):
         raise TypeError("PDF merge expects an iterable of PDF byte payloads")
+    items: list[bytes] = []
     try:
-        items = tuple(documents)
+        for payload in documents:
+            if len(items) >= MAX_PDF_DOCUMENTS:
+                raise PdfToolError("PDF merge accepts at most 10 documents")
+            items.append(payload)
     except TypeError as exc:
         raise TypeError("PDF merge expects an iterable of PDF byte payloads") from exc
     if not 2 <= len(items) <= MAX_PDF_DOCUMENTS:
@@ -94,7 +112,13 @@ def merge_pdfs(
 
     writer = PdfWriter()
     total_pages = 0
+    total_input_bytes = 0
     for payload in items:
+        if not isinstance(payload, bytes):
+            raise TypeError("PDF document payloads must be bytes")
+        total_input_bytes += len(payload)
+        if total_input_bytes > limits.max_output_bytes:
+            raise PdfToolError("Combined PDF inputs exceed the total byte limit")
         reader = _load_pdf(payload, limits)
         total_pages += len(reader.pages)
         if total_pages > limits.max_pages:
@@ -112,14 +136,19 @@ def split_pdf(
 ) -> tuple[bytes, ...]:
     """Split a PDF into zero-based, half-open page ranges (for example (0, 3))."""
     reader = _load_pdf(payload, limits)
+    requested: list[tuple[int, int]] = []
     try:
-        requested = tuple(ranges)
+        for page_range in ranges:
+            if len(requested) >= MAX_SPLIT_RANGES:
+                raise PdfToolError("PDF split accepts at most 20 page ranges")
+            requested.append(page_range)
     except TypeError as exc:
         raise TypeError("PDF split ranges must be iterable") from exc
     if not 1 <= len(requested) <= MAX_SPLIT_RANGES:
         raise PdfToolError("PDF split requires between 1 and 20 page ranges")
 
     outputs: list[bytes] = []
+    total_output_bytes = 0
     for page_range in requested:
         if (
             not isinstance(page_range, tuple)
@@ -133,7 +162,11 @@ def split_pdf(
         writer = PdfWriter()
         for page_index in range(start, end):
             writer.add_page(reader.pages[page_index])
-        outputs.append(_write_pdf(writer, limits))
+        part = _write_pdf(writer, limits)
+        total_output_bytes += len(part)
+        if total_output_bytes > limits.max_output_bytes:
+            raise PdfToolError("Combined split outputs exceed the total byte limit")
+        outputs.append(part)
     return tuple(outputs)
 
 
