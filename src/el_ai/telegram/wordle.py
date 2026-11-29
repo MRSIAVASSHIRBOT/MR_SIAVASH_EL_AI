@@ -228,7 +228,9 @@ class WordleStore:
                 )
             ) or (
                 status == "won" and (
-                    not guesses or guesses[-1] != canonical_target
+                    not guesses
+                    or guesses[-1] != canonical_target
+                    or canonical_target in guesses[:-1]
                 )
             ) or (
                 status == "lost" and (
@@ -263,7 +265,10 @@ class WordleStore:
         for game in games:
             if game.telegram_user_id == telegram_user_id and game.game_date == today:
                 return game
-        if not any(game.telegram_user_id == telegram_user_id for game in games) and len(games) >= MAX_PLAYERS:
+        known_player = any(
+            game.telegram_user_id == telegram_user_id for game in games
+        )
+        if not known_player and len(games) >= MAX_PLAYERS:
             raise WordleError("The daily Wordle player limit has been reached")
         game = WordleGame(
             telegram_user_id=telegram_user_id,
