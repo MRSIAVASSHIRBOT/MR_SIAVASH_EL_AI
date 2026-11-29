@@ -42,6 +42,8 @@ class MessageRouter:
                 "\n/hub — وضعیت اتصال"
                 "\n/tools — کاتالوگ فقط‌خواندنی ابزارهای ثبت‌شده در Hub"
                 "\n/tasks [STATUS] [CURSOR] — فهرست صفحه‌بندی‌شده وظایف این ربات"
+                "\n/note TAGS | CONTENT — ذخیره یادداشت خصوصی در Hub"
+                "\n/notes [LIMIT] — فهرست یادداشت‌های خصوصی
                 "\n/memory QUERY — جست‌وجوی حافظه"
                 "\n/memoryentry MEMORY_ID — مشاهده یک یادداشت پیش از تأیید"
                 "\n/memoryapprove MEMORY_ID — تأیید صریح همان یادداشت با مجوز جداگانه"
