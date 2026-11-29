@@ -38,6 +38,7 @@ from el_ai.telegram.bridge import BridgeJob
 from el_ai.telegram.api import TelegramAPIError
 from el_ai.telegram.delivery import DeliveryStore
 from el_ai.telegram.pomodoro import PomodoroStore
+from el_ai.telegram.gamification import GamificationStore
 from el_ai.telegram.reminders import ReminderStore
 
 
@@ -596,7 +597,10 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
     assert [call[1]["chat_id"] for call in api.calls[1:]] == [100, 900]
     public_names = {item["command"] for item in api.calls[0][0]}
     owner_names = {item["command"] for item in api.calls[1][0]}
-    assert public_names == {"start", "help", "draw", "poll", "quiz", "irnid", "wordle"}
+    assert public_names == {
+        "start", "help", "draw", "poll", "quiz", "irnid", "wordle",
+        "profile", "achievements", "leaderboard",
+    }
     assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
 
 
@@ -2671,3 +2675,12 @@ def test_wordle_is_available_in_public_and_owner_command_menus():
     owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
     assert "wordle" in public_names
     assert "wordle" in owner_names
+
+
+def test_gamification_award_deduplicates_replayed_update_ids(tmp_path):
+    store = GamificationStore(tmp_path / "gamification.json")
+    first = store.record_activity(123, 5001, now=1_800_000_000)
+    duplicate = store.record_activity(123, 5001, now=1_800_000_000)
+    assert first.xp_awarded == 10
+    assert duplicate.duplicate is True
+    assert duplicate.progress.activity_count == 1
