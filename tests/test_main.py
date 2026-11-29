@@ -2554,5 +2554,5 @@ def test_personal_todo_commands_validate_and_report_missing_scopes():
     assert "tasks:manage" in denied_complete
 
     assert "/todo" in OWNER_HUB_COMMANDS
-    assert "/todo" in BRIDGE_OWNER_COMMANDS
+    assert "/todo" not in BRIDGE_OWNER_COMMANDS
     assert "todo" in {item["command"] for item in OWNER_BOT_COMMANDS}
