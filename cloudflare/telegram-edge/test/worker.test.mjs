@@ -448,7 +448,7 @@ test("queues allowlisted owner Hub commands and rejects bridge-only unsupported 
     message: {
       from: { id: 123456789 },
       chat: { id: 123456789, type: "private" },
-      text: "/note work ai | review architecture",
+      text: "/todo list",
     },
   };
   const allowedResponse = await worker.fetch(
@@ -475,7 +475,7 @@ test("queues allowlisted owner Hub commands and rejects bridge-only unsupported 
   const pulled = await pullResponse.json();
   assert.deepEqual(pulled.job.payload, {
     command: "dispatch",
-    text: "/note work ai | review architecture",
+    text: "/todo list",
   });
 
   const unsupportedUpdate = {
