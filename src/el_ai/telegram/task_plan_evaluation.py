@@ -298,10 +298,23 @@ async def _read_persisted_execution_evidence(
             else:
                 output.append(StepEvidence(index, "succeeded", "available", attempts, finished))
         elif execution == "failed":
-            if task_status not in {"failed", "cancelled", "rejected"}:
+            attempts = item.get("attempt_count")
+            finished = _valid_finished_at(item.get("finished_at"))
+            digest = item.get("result_digest")
+            if (
+                task_status not in {"failed", "cancelled", "rejected"}
+                or not isinstance(attempts, int)
+                or isinstance(attempts, bool)
+                or not 1 <= attempts <= _MAX_RESULT_ATTEMPTS
+                or finished is None
+                or not isinstance(digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            ):
                 output.append(StepEvidence(index, "unknown", "unknown"))
             else:
-                output.append(StepEvidence(index, task_status, "failed"))
+                output.append(
+                    StepEvidence(index, task_status, "failed", attempts, finished)
+                )
         elif execution == "unknown":
             evidence_status = (
                 "pending"
