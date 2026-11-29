@@ -173,7 +173,7 @@ def test_task_plan_store_defaults_to_sequential_dependencies_and_persists_dag(tm
     assert loaded.steps[2].blocked_reason == "dependency_failed"
     assert loaded.steps[2].task_id is None
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 5
+    assert payload["version"] == 6
     assert payload["plans"][1]["steps"][2]["depends_on"] == [0, 1]
 
 
@@ -223,7 +223,7 @@ def test_task_plan_store_migrates_v1_plans_to_v5_without_losing_checkpoints(tmp_
     assert loaded.steps[0].depends_on == ()
     assert loaded.steps[1].depends_on == (0,)
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["steps"][1]["depends_on"] == [0]
 
 
@@ -291,7 +291,7 @@ def test_task_plan_store_migrates_v2_to_v5_with_pause_disabled(tmp_path):
     assert loaded is not None
     assert loaded.paused is False
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["paused"] is False
 
 
@@ -414,7 +414,10 @@ def test_task_plan_store_persists_and_reloads_versioned_acceptance_contract(tmp_
     store = TaskPlanStore(path)
     contract = _telegram_agent_plan_contract()
 
-    plan = store.create_from_contract(123, "demo.echo", contract, now=100)
+    hub_plan_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    plan = store.create_from_contract(
+        123, "demo.echo", contract, now=100, hub_plan_id=hub_plan_id
+    )
 
     assert plan.contract_version == "telegram_agent_plan.v1"
     assert plan.evaluation_scope == "planning_only"
@@ -427,6 +430,7 @@ def test_task_plan_store_persists_and_reloads_versioned_acceptance_contract(tmp_
     assert [step.depends_on for step in plan.steps] == [(), (0,)]
     assert [step.verifies_criteria for step in plan.steps] == [("ac_001",), ("ac_002",)]
     assert plan.submitted_count == 0
+    assert plan.hub_plan_id == hub_plan_id
 
     # A normal owner-scoped state transition must not discard the contract metadata.
     assert store.mark_submitted(plan.plan_id, 123, 0, TASK_A) is True
@@ -440,10 +444,12 @@ def test_task_plan_store_persists_and_reloads_versioned_acceptance_contract(tmp_
     assert restored.acceptance_criteria == plan.acceptance_criteria
     assert restored.verification_steps == plan.verification_steps
     assert restored.goal_satisfaction == "not_evaluated"
+    assert restored.hub_plan_id == hub_plan_id
     assert "Prepare a reviewable proposal" not in path.read_text(encoding="utf-8")
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 5
+    assert payload["version"] == 6
     assert payload["plans"][0]["contract_version"] == "telegram_agent_plan.v1"
+    assert payload["plans"][0]["hub_plan_id"] == hub_plan_id
 
 
 @pytest.mark.parametrize(
@@ -533,7 +539,7 @@ def test_task_plan_store_migrates_v3_to_v5_without_losing_pause_or_checkpoint(tm
     assert plan.steps[0].task_id == TASK_B
     assert plan.steps[0].depends_on == ()
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["contract_version"] is None
     assert migrated["plans"][0]["goal_satisfaction"] == "not_evaluated"
     assert migrated["plans"][0]["authorization_checked"] is False
@@ -642,7 +648,7 @@ def test_task_plan_store_migrates_v4_steps_to_dispatch_budget_defaults(tmp_path)
     assert all(step.dispatch_attempts == 0 for step in loaded.steps)
     assert all(step.next_dispatch_at is None for step in loaded.steps)
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert all(
         step["dispatch_attempts"] == 0 and step["next_dispatch_at"] is None
         for step in migrated["plans"][0]["steps"]
@@ -704,3 +710,37 @@ def test_task_plan_store_rejects_retry_deadlines_beyond_the_bounded_window(tmp_p
         store.reserve_dispatch_attempt(
             plan.plan_id, 123, 1, now=100, retry_at=161
         )
+
+
+def test_task_plan_store_migrates_v5_to_v6_with_unlinked_defaults(tmp_path):
+    path = tmp_path / "task-plans-v5.json"
+    store = TaskPlanStore(path)
+    plan = store.create(123, "demo.echo", ["root", "follow-up"], now=100)
+    store.mark_submitted(plan.plan_id, 123, 0, TASK_A)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["version"] = 5
+    for item in payload["plans"]:
+        item.pop("hub_plan_id", None)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    restored = TaskPlanStore(path).get_for_user(plan.plan_id, 123, now=101)
+
+    assert restored is not None
+    assert restored.hub_plan_id is None
+    assert restored.steps[0].task_id == TASK_A
+    migrated = json.loads(path.read_text(encoding="utf-8"))
+    assert migrated["version"] == 6
+    assert migrated["plans"][0]["hub_plan_id"] is None
+    assert migrated["plans"][0]["steps"][0]["task_id"] == TASK_A
+
+
+def test_task_plan_store_rejects_noncanonical_hub_plan_id(tmp_path):
+    path = tmp_path / "invalid-hub-plan-id.json"
+    store = TaskPlanStore(path)
+    store.create(123, "demo.echo", ["root", "follow-up"], now=100)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["plans"][0]["hub_plan_id"] = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(TaskPlanError, match="Hub plan ID"):
+        TaskPlanStore(path).load()
