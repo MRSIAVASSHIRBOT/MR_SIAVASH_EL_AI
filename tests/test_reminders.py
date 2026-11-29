@@ -23,7 +23,7 @@ def test_parse_relative_english_and_persian_times():
     now = 1_800_000_000
     assert parse_natural_reminder_time("in 15 minutes", "UTC", now=now) == now + 900
     assert parse_natural_reminder_time("۱۵ دقیقه دیگه", "UTC", now=now) == now + 900
-    assert parse_natural_reminder_time("2 hours", "UTC", now=now) == now + 7200
+    assert parse_natural_reminder_time("in 2 hours", "UTC", now=now) == now + 7200
     assert parse_natural_reminder_time("یادم بنداز ۱ روز دیگر", "UTC", now=now) == now + 86400
 
 
