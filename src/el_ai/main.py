@@ -1323,6 +1323,16 @@ async def _owner_hub_command(
                     }
                     if len(bound_by_step) != len(remote_bindings["bindings"]):
                         return "Hub برای یک مرحله چند binding ثبت کرده است؛ اجرا متوقف شد."
+                    local_steps_by_id = {
+                        step.step_id: step for step in plan.steps if step.step_id is not None
+                    }
+                    if any(step_id not in local_steps_by_id for step_id in bound_by_step):
+                        return "Hub برای مرحله‌ای ناشناخته در طرح محلی binding دارد؛ اجرا متوقف شد."
+                    if any(
+                        local_steps_by_id[step_id].task_id != task_id
+                        for step_id, task_id in bound_by_step.items()
+                    ):
+                        return "binding ماندگار Hub با checkpoint محلی تطبیق ندارد؛ اجرا متوقف شد."
                     for existing_step in plan.steps:
                         if existing_step.task_id is None or existing_step.step_id is None:
                             continue
