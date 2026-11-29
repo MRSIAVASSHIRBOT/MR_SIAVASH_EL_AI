@@ -104,7 +104,23 @@ async def advance_ready_plan_steps(
                     }
                     if len(remote_bindings) != len(remote["bindings"]):
                         raise HubClientError("Hub returned duplicate plan-step bindings")
-                    binding_conflict = False
+                    local_steps_by_id = {
+                        step.step_id: step for step in plan.steps if step.step_id is not None
+                    }
+                    if any(step_id not in local_steps_by_id for step_id in remote_bindings):
+                        raise HubClientError("Hub returned a binding for an unknown local plan step")
+                    binding_conflict = any(
+                        local_steps_by_id[step_id].task_id != task_id
+                        for step_id, task_id in remote_bindings.items()
+                    )
+                    for step_id, task_id in remote_bindings.items():
+                        if local_steps_by_id[step_id].task_id != task_id:
+                            LOGGER.error(
+                                "Persisted Hub plan %s has a remote-only or conflicting step binding %s",
+                                plan.hub_plan_id,
+                                step_id,
+                            )
+                            break
                     for step in plan.steps:
                         if step.task_id is None or step.step_id is None:
                             continue
