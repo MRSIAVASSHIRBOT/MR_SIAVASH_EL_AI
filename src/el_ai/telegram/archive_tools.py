@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 import stat
-import tempfile
 import unicodedata
 import zlib
 import zipfile
@@ -243,10 +242,11 @@ def create_zip(
                 info.external_attr = (stat.S_IFREG | 0o600) << 16
                 info.compress_type = zipfile.ZIP_DEFLATED
                 if content:
-                    compressed_length = len(zlib.compress(content, level=6))
+                    compressor = zlib.compressobj(level=6, wbits=-15)
+                    compressed_length = len(compressor.compress(content) + compressor.flush())
                     if len(content) > compressed_length * limits.max_compression_ratio:
                         info.compress_type = zipfile.ZIP_STORED
-                archive.writestr(info, content)
+                archive.writestr(info, content, compresslevel=6)
     except (OSError, zipfile.LargeZipFile, ValueError) as exc:
         raise ArchiveToolError("ZIP archive could not be created") from exc
 
@@ -254,6 +254,26 @@ def create_zip(
     if len(result) > limits.max_archive_bytes:
         raise ArchiveToolError("Created ZIP archive exceeds the output size limit")
     return result
+
+
+def _ensure_safe_directory(root: Path, components: tuple[str, ...]) -> Path:
+    """Create/check each directory component without following pre-existing symlinks."""
+    current = root
+    for component in components:
+        current = current / component
+        if current.is_symlink():
+            raise ArchiveToolError("ZIP extraction refuses symbolic-link directories")
+        try:
+            current.mkdir(mode=0o700)
+        except FileExistsError:
+            if current.is_symlink() or not current.is_dir():
+                raise ArchiveToolError("ZIP directory conflicts with an existing path")
+        except OSError as exc:
+            raise ArchiveToolError("ZIP directory could not be created safely") from exc
+        resolved = current.resolve(strict=True)
+        if not resolved.is_relative_to(root):
+            raise ArchiveToolError("ZIP directory resolves outside the extraction root")
+    return current
 
 
 def extract_zip(
@@ -285,20 +305,14 @@ def extract_zip(
             entries = _validated_entries(archive, limits)
             for info, entry in entries:
                 target = root_resolved.joinpath(*PurePosixPath(entry.path).parts)
+                relative_parts = PurePosixPath(entry.path).parts
                 if entry.is_directory:
-                    target.mkdir(parents=True, exist_ok=True, mode=0o700)
-                    if target.is_symlink() or not target.is_dir():
-                        raise ArchiveToolError("ZIP directory conflicts with an existing path")
-                    if not target.resolve(strict=True).is_relative_to(root_resolved):
-                        raise ArchiveToolError("ZIP directory resolves outside the extraction root")
+                    _ensure_safe_directory(root_resolved, relative_parts)
                     extracted.append(entry)
                     continue
 
                 try:
-                    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                    parent_resolved = target.parent.resolve(strict=True)
-                    if not parent_resolved.is_relative_to(root_resolved):
-                        raise ArchiveToolError("ZIP member resolves outside the extraction root")
+                    _ensure_safe_directory(root_resolved, relative_parts[:-1])
                     if target.exists() or target.is_symlink():
                         raise ArchiveToolError("ZIP extraction never overwrites an existing path")
                     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
