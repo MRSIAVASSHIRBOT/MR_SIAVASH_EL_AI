@@ -38,7 +38,10 @@ from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
-from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
+from el_ai.telegram.task_plan_orchestrator import (
+    advance_ready_plan_steps,
+    ensure_task_plan_binding,
+)
 from el_ai.telegram.task_plan_evaluation import evaluate_task_plan_evidence
 from el_ai.telegram.task_watch import (
     TERMINAL_TASK_STATUSES,
@@ -813,10 +816,11 @@ async def _owner_hub_command(
                 return "هدف طرح حداکثر ۱۰۰۰ نویسه است؛ متن را کوتاه‌تر کن."
             task_type = options[0]
             try:
-                result = await hub.preview_agent_plan(
+                result = await hub.create_persisted_agent_plan(
                     telegram_user_id,
                     goal,
                     provider_mode=provider_mode,
+                    expires_in_seconds=900,
                 )
             except HubClientError as exc:
                 if exc.status_code == 403:
@@ -827,17 +831,29 @@ async def _owner_hub_command(
                     return "ارائه‌دهندهٔ انتخاب‌شده در Hub در دسترس یا پیکربندی نشده است."
                 if exc.status_code == 502:
                     return "مدل نتوانست یک طرح معتبر تولید کند؛ هدف را دقیق‌تر بنویس و دوباره تلاش کن."
+                if exc.status_code in {404, 405}:
+                    return "نسخهٔ فعلی Hub از طرح پایدار و پیوند شواهد پشتیبانی نمی‌کند؛ ابتدا ارتقای سازگار Hub لازم است."
                 raise
             steps = result.get("steps")
             if (
-                result.get("provider_mode") != provider_mode
+                result.get("contract_version") != "telegram_persisted_agent_plan.v1"
+                or result.get("provider_mode") != provider_mode
                 or result.get("execution_started") is not False
                 or type(result.get("tasks_created")) is not int
                 or result.get("tasks_created") != 0
                 or not isinstance(steps, list)
             ):
-                return "پاسخ Hub با قرارداد پیش‌نمایش امن سازگار نبود؛ هیچ طرحی ذخیره نشد."
+                return "پاسخ Hub با قرارداد طرح پایدار امن سازگار نبود؛ هیچ طرحی ذخیره نشد."
+            hub_plan_id = result.get("hub_plan_id")
+            hub_plan_digest = result.get("hub_plan_digest")
             plan_contract = result.get("plan_contract")
+            if (
+                not isinstance(hub_plan_id, str)
+                or not isinstance(hub_plan_digest, str)
+                or not isinstance(plan_contract, dict)
+                or plan_contract.get("contract_version") != "telegram_agent_plan.v1"
+            ):
+                return "شناسه، Digest یا قرارداد پایدار HUB معتبر نبود؛ هیچ طرح محلی ذخیره نشد."
             contract_note = ""
             if plan_contract is not None:
                 if (
@@ -860,6 +876,8 @@ async def _owner_hub_command(
                         telegram_user_id,
                         task_type,
                         plan_contract,
+                        hub_plan_id=hub_plan_id,
+                        hub_plan_digest=hub_plan_digest,
                     )
                 except (TaskPlanError, ValueError):
                     return "قرارداد معیارهای پذیرش یا گراف مراحل نامعتبر است؛ هیچ طرحی ذخیره نشد."
@@ -1290,6 +1308,14 @@ async def _owner_hub_command(
             for index in root_indices:
                 step = plan.steps[index]
                 if step.task_id is not None:
+                    binding_state = await ensure_task_plan_binding(
+                        hub, task_plans, telegram_user_id, plan, index
+                    )
+                    if binding_state not in {"bound", "not_required"}:
+                        return (
+                            f"مرحله {index + 1} در Hub ثبت شده، اما پیوند آن با طرح پایدار تأیید نشده است.\\n"
+                            "همان دستور /taskplanrun را دوباره بفرست تا پیوند امن تطبیق داده شود."
+                        )
                     continue
                 idempotency_key = f"telegram-plan-{plan.plan_id}-{index + 1}"
                 try:
@@ -1325,6 +1351,14 @@ async def _owner_hub_command(
                         "همان دستور را دوباره بفرست؛ ثبت تکراری انجام نخواهد شد."
                     )
                 submitted_ids[index] = task_id
+                binding_state = await ensure_task_plan_binding(
+                    hub, task_plans, telegram_user_id, plan, index, task_id
+                )
+                if binding_state not in {"bound", "not_required"}:
+                    return (
+                        f"مرحله {index + 1} در Hub ثبت شد، اما پیوند آن با طرح پایدار تأیید نشد.\\n"
+                        "همان دستور /taskplanrun را دوباره بفرست؛ کلید idempotency از ثبت تکراری جلوگیری می‌کند."
+                    )
             root_submitted = [
                 (index, submitted_ids[index])
                 for index in root_indices
