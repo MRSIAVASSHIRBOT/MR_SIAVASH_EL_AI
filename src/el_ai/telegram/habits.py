@@ -9,7 +9,7 @@ import stat
 import tempfile
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from uuid import UUID, uuid4
@@ -490,8 +490,12 @@ class HabitStore:
 
     @staticmethod
     def _validate_timestamp(value: int) -> None:
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise ValueError("Habit timestamp must be a positive integer")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 1 <= value <= 253_402_300_799
+        ):
+            raise ValueError("Habit timestamp is outside the supported date range")
 
     @staticmethod
     def _validate_timezone(value: str) -> None:
