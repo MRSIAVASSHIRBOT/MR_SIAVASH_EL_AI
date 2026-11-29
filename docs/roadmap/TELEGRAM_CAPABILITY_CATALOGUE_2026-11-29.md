@@ -172,3 +172,18 @@ Capability #24 now has a local, owner-only implementation in EL_AI:
 - There is at most one active timer per owner. Timer durations and persisted state are validated.
 - Automated tests cover start/status/stop, owner isolation, invalid durations, restart recovery, one-shot notification state and scheduler delivery.
 - This slice runs only in EL_AI's canonical local polling runtime. It does not add a second Telegram consumer, a public timer endpoint or production deployment.
+
+
+## Seventh executable slice — Private bookmark manager
+
+Capability #26 now has a local, owner-only implementation in EL_AI:
+- \`/bookmark add TAG1,TAG2 | URL | [TITLE]\` stores a link and tags.
+- \`/bookmark list [TAG]\` lists the owner's saved links, optionally filtered by tag.
+- \`/bookmark search TEXT\` searches only the owner's saved titles, URLs and tags.
+- \`/bookmark delete BOOKMARK_ID\` removes only a bookmark owned by the requesting account.
+- State is versioned, bounded, schema-validated and stored with restrictive file permissions, symlink-safe reads and atomic replacement.
+- Only absolute HTTP(S) URLs are accepted; embedded URL credentials, malformed authorities and control characters are rejected.
+- Stored URLs are never fetched, crawled, previewed or opened by this feature. It introduces no URL-monitoring or network-fetch behavior.
+- Public users and group chats do not receive the private bookmark commands.
+- Tests cover persistence, owner isolation, duplicate prevention, search, deletion, malformed URLs and command-menu privacy.
+- This slice runs in EL_AI's canonical local polling runtime and does not modify production deployment or the Bridge.
