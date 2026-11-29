@@ -2666,8 +2666,10 @@ def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
     assert persisted.list_for_user(123)[0].status == "sent"
 
 
-def test_wordle_is_available_in_public_and_owner_command_menus():
+def test_wordle_and_trivia_are_available_in_public_and_owner_command_menus():
     public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
     owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
     assert "wordle" in public_names
     assert "wordle" in owner_names
+    assert "trivia" in public_names
+    assert "trivia" in owner_names
