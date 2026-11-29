@@ -63,6 +63,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/videocancel GENERATION_ID" in owner_help
     assert "/health" in owner_help
     assert "/capabilities" in owner_help
+    assert "/poll پرسش" in owner_help
+    assert "/quiz پرسش" in owner_help
     public_help = router.route(_message("/help", user_id=456))
     assert "ارسال پرسش متنی" in public_help
     assert "/taskstatus" not in public_help
@@ -73,6 +75,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/videohistory" not in public_help
     assert "/videoroute" not in public_help
     assert "/health" not in public_help
+    assert "/poll پرسش" in public_help
+    assert "/quiz پرسش" in public_help
 
 
 def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
@@ -80,7 +84,9 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert len({item.id for item in CATALOGUE}) == 58
     assert len(list_capabilities(include_aliases=False)) == 56
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
-    assert all(item.status == "planned" for item in CATALOGUE)
+    assert sum(item.status == "implemented" for item in CATALOGUE) == 1
+    assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
+    assert all(item.status == "planned" for item in CATALOGUE if item.id != 7)
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
@@ -89,7 +95,8 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     public_view = router.route(_message("/capabilities", user_id=456))
     assert "تعداد موارد: 58" in owner_view
     assert "تعداد موارد: 56" in public_view
-    assert "فعال‌بودن هیچ قابلیت جدیدی" in owner_view
+    assert "وضعیت هر مورد جداگانه مشخص شده" in owner_view
+    assert "۷. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
     assert "جایگزین #13" in owner_view
     assert "جایگزین #" not in public_view
 
