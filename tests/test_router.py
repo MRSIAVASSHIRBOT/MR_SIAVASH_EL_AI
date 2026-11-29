@@ -1,3 +1,4 @@
+from el_ai.capabilities import CATALOGUE, format_capability_catalogue, list_capabilities
 from el_ai.telegram.access import AccessController
 from el_ai.telegram.router import MessageRouter
 
@@ -40,29 +41,28 @@ def test_pairing_identity_is_owner_only():
     assert public_info is None
 
 
-
 def test_help_documents_public_site_query_for_owner_and_public_user():
-    router = MessageRouter(
-        AccessController(frozenset({123}), public_enabled=True, rate_limit=20)
-    )
-    assert "/site QUERY" in router.route(_message("/help"))
-    assert "/taskstatus TASK_ID" in router.route(_message("/help"))
-    assert "/tools" in router.route(_message("/help"))
-    assert "/taskresult TASK_ID" in router.route(_message("/help"))
-    assert "/taskcancel TASK_ID" in router.route(_message("/help"))
-    assert "/tasks [STATUS] [CURSOR]" in router.route(_message("/help"))
-    assert "/taskhistory TASK_ID" in router.route(_message("/help"))
-    assert "/taskplanwatch PLAN_ID" in router.route(_message("/help"))
-    assert "/taskplancancel PLAN_ID CONFIRM" in router.route(_message("/help"))
-    assert "/taskplanpause PLAN_ID" in router.route(_message("/help"))
-    assert "/taskplanresume PLAN_ID CONFIRM" in router.route(_message("/help"))
-    assert "/agentplan [local|remote] TYPE | GOAL" in router.route(_message("/help"))
-    assert "/videoproviders" in router.route(_message("/help"))
-    assert "/videoroute SECONDS ASPECT" in router.route(_message("/help"))
-    assert "/videohistory [CURSOR]" in router.route(_message("/help"))
-    assert "/videostatus GENERATION_ID" in router.route(_message("/help"))
-    assert "/videocancel GENERATION_ID" in router.route(_message("/help"))
-    assert "/health" in router.route(_message("/help"))
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
+    owner_help = router.route(_message("/help"))
+    assert "/site QUERY" in owner_help
+    assert "/taskstatus TASK_ID" in owner_help
+    assert "/tools" in owner_help
+    assert "/taskresult TASK_ID" in owner_help
+    assert "/taskcancel TASK_ID" in owner_help
+    assert "/tasks [STATUS] [CURSOR]" in owner_help
+    assert "/taskhistory TASK_ID" in owner_help
+    assert "/taskplanwatch PLAN_ID" in owner_help
+    assert "/taskplancancel PLAN_ID CONFIRM" in owner_help
+    assert "/taskplanpause PLAN_ID" in owner_help
+    assert "/taskplanresume PLAN_ID CONFIRM" in owner_help
+    assert "/agentplan [local|remote] TYPE | GOAL" in owner_help
+    assert "/videoproviders" in owner_help
+    assert "/videoroute SECONDS ASPECT" in owner_help
+    assert "/videohistory [CURSOR]" in owner_help
+    assert "/videostatus GENERATION_ID" in owner_help
+    assert "/videocancel GENERATION_ID" in owner_help
+    assert "/health" in owner_help
+    assert "/capabilities" in owner_help
     public_help = router.route(_message("/help", user_id=456))
     assert "ارسال پرسش متنی" in public_help
     assert "/taskstatus" not in public_help
@@ -73,3 +73,26 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/videohistory" not in public_help
     assert "/videoroute" not in public_help
     assert "/health" not in public_help
+
+
+def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
+    assert len(CATALOGUE) == 58
+    assert len({item.id for item in CATALOGUE}) == 58
+    assert len(list_capabilities(include_aliases=False)) == 56
+    assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
+    assert all(item.status == "planned" for item in CATALOGUE)
+
+
+def test_capability_catalogue_is_owner_aware_and_truthful():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
+    owner_view = router.route(_message("/capabilities"))
+    public_view = router.route(_message("/capabilities", user_id=456))
+    assert "تعداد موارد: 58" in owner_view
+    assert "تعداد موارد: 56" in public_view
+    assert "فعال‌بودن هیچ قابلیت جدیدی" in owner_view
+    assert "جایگزین #13" in owner_view
+    assert "جایگزین #" not in public_view
+
+
+def test_catalogue_formatter_is_stable():
+    assert format_capability_catalogue().startswith("فهرست قابلیت‌های درخواستی")
