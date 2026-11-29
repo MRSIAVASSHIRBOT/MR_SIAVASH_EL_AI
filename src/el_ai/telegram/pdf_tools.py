@@ -71,8 +71,13 @@ class _LimitedBytesIO(BytesIO):
         self._maximum_bytes = maximum_bytes
 
     def write(self, value: bytes) -> int:
+        current_view = super().getbuffer()
+        try:
+            current_length = current_view.nbytes
+        finally:
+            current_view.release()
         end_position = self.tell() + len(value)
-        if max(super().__sizeof__(), end_position) > self._maximum_bytes + 1024 * 1024:
+        if max(current_length, end_position) > self._maximum_bytes:
             raise PdfToolError("Generated PDF exceeds the output size limit")
         return super().write(value)
 
