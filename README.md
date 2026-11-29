@@ -132,7 +132,7 @@ When TELEGRAM_PUBLIC_ENABLED=true, public users can send normal text in a privat
 
 Pairing is owner-initiated from the local Hub. The bot must run in a private Telegram chat. Never send the Hub owner password or access/refresh tokens to Telegram.
 
-For the Cloudflare bridge runtime, configure the bridge variables and Hub settings in the trusted Python host environment, then run the same `python -m el_ai` entrypoint. The Worker forwards a fixed allowlist of owner Hub commands (including memory, task, plan, and video metadata operations) as encrypted dispatch jobs; Python independently validates the private owner identity, exact payload shape, command allowlist, and text bounds before invoking the existing Hub handler. `/pair` remains a separate one-time-code payload and keeps its 32–128 character bound. Background-notification commands (`/taskwatch`, `/taskunwatch`, `/taskwatches`, `/taskplanwatch`) and binary `/videorenderdownload` remain unavailable in bridge mode because the bridge does not yet implement periodic notification delivery or file upload. See [Cloudflare bridge runtime configuration](docs/architecture/cloudflare-telegram-edge-bridge.md).
+The legacy Cloudflare bridge adapter remains in the source tree for isolated compatibility testing and migration only. It is not an approved production operating mode and must not be configured against the production bot token or webhook. Its historical command-forwarding boundary is documented in the [legacy Cloudflare edge reference](docs/architecture/cloudflare-telegram-edge-bridge.md); background notifications and binary `/videorenderdownload` were not implemented in that compatibility path. Use the canonical local-polling runtime for current EL_AI development.
 
 ## Safety
 
