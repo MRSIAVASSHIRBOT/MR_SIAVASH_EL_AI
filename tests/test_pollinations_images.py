@@ -170,3 +170,18 @@ async def test_generate_image_rejects_invalid_prompt_before_network_io(prompt):
         await client.generate_image(prompt)
     assert calls == []
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_generate_image_accepts_unqualified_model_id():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "image/png"}, content=PNG)
+
+    client = PollinationsImageClient(
+        "sk_test-secret-key-12345",
+        "flux",
+        transport=httpx.MockTransport(handler),
+    )
+    image = await client.generate_image("simple model name")
+    assert image.content == PNG
+    await client.close()
