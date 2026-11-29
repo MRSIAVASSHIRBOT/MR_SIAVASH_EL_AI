@@ -65,8 +65,15 @@ def _load_image(payload: bytes, *, allow_gif: bool = False) -> Image.Image:
                     raise ImageToolError("Image dimensions exceed the pixel limit")
                 source.load()
                 oriented = ImageOps.exif_transpose(source)
-                normalized = oriented.convert("RGBA" if "A" in oriented.getbands() else "RGB")
-                return normalized.copy()
+                try:
+                    normalized = oriented.convert("RGBA" if "A" in oriented.getbands() else "RGB")
+                    try:
+                        return normalized.copy()
+                    finally:
+                        normalized.close()
+                finally:
+                    if oriented is not source:
+                        oriented.close()
     except ImageToolError:
         raise
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
@@ -91,38 +98,58 @@ def _encode_image(image: Image.Image, *, output_format: str = "PNG") -> bytes:
 
 def crop_image(payload: bytes, box: tuple[int, int, int, int]) -> bytes:
     image = _load_image(payload)
-    if (
-        not isinstance(box, tuple)
-        or len(box) != 4
-        or any(isinstance(value, bool) or not isinstance(value, int) for value in box)
-    ):
-        raise ValueError("Crop box must contain four integer coordinates")
-    left, top, right, bottom = box
-    if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
-        raise ImageToolError("Crop box is outside the image")
-    return _encode_image(image.crop(box))
+    try:
+        if (
+            not isinstance(box, tuple)
+            or len(box) != 4
+            or any(isinstance(value, bool) or not isinstance(value, int) for value in box)
+        ):
+            raise ValueError("Crop box must contain four integer coordinates")
+        left, top, right, bottom = box
+        if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+            raise ImageToolError("Crop box is outside the image")
+        cropped = image.crop(box)
+        try:
+            return _encode_image(cropped)
+        finally:
+            cropped.close()
+    finally:
+        image.close()
 
 
 def rotate_image(payload: bytes, degrees: int) -> bytes:
     if isinstance(degrees, bool) or not isinstance(degrees, int) or degrees not in {90, 180, 270}:
         raise ValueError("Rotation must be 90, 180 or 270 degrees")
     image = _load_image(payload)
-    return _encode_image(image.rotate(degrees, expand=True))
+    try:
+        rotated = image.rotate(degrees, expand=True)
+        try:
+            return _encode_image(rotated)
+        finally:
+            rotated.close()
+    finally:
+        image.close()
 
 
 def apply_image_filter(payload: bytes, filter_name: str) -> bytes:
     if not isinstance(filter_name, str) or filter_name not in _FILTERS:
         raise ValueError("Image filter is not supported")
     image = _load_image(payload)
-    if filter_name == "grayscale":
-        image = ImageOps.grayscale(image)
-    elif filter_name == "blur":
-        image = image.filter(ImageFilter.GaussianBlur(radius=2))
-    elif filter_name == "sharpen":
-        image = image.filter(ImageFilter.UnsharpMask(radius=2, percent=140, threshold=3))
-    else:
-        image = ImageOps.autocontrast(image)
-    return _encode_image(image)
+    edited: Image.Image | None = None
+    try:
+        if filter_name == "grayscale":
+            edited = ImageOps.grayscale(image)
+        elif filter_name == "blur":
+            edited = image.filter(ImageFilter.GaussianBlur(radius=2))
+        elif filter_name == "sharpen":
+            edited = image.filter(ImageFilter.UnsharpMask(radius=2, percent=140, threshold=3))
+        else:
+            edited = ImageOps.autocontrast(image)
+        return _encode_image(edited)
+    finally:
+        if edited is not None:
+            edited.close()
+        image.close()
 
 
 def add_watermark(payload: bytes, text: str) -> bytes:
@@ -133,21 +160,24 @@ def add_watermark(payload: bytes, text: str) -> bytes:
     ):
         raise ValueError("Watermark text must contain 1 to 80 printable characters")
     image = _load_image(payload)
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default()
-    label = text.strip()
-    bounds = draw.textbbox((0, 0), label, font=font)
-    width = max(0, bounds[2] - bounds[0])
-    height = max(0, bounds[3] - bounds[1])
-    margin = max(4, min(image.size) // 40)
-    x = max(margin, image.width - width - margin)
-    y = max(margin, image.height - height - margin)
-    draw.rectangle(
-        (x - 3, y - 2, min(image.width, x + width + 3), min(image.height, y + height + 2)),
-        fill=(0, 0, 0, 140) if image.mode == "RGBA" else (0, 0, 0),
-    )
-    draw.text((x, y), label, fill=(255, 255, 255), font=font)
-    return _encode_image(image)
+    try:
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default()
+        label = text.strip()
+        bounds = draw.textbbox((0, 0), label, font=font)
+        width = max(0, bounds[2] - bounds[0])
+        height = max(0, bounds[3] - bounds[1])
+        margin = max(4, min(image.size) // 40)
+        x = max(margin, image.width - width - margin)
+        y = max(margin, image.height - height - margin)
+        draw.rectangle(
+            (x - 3, y - 2, min(image.width, x + width + 3), min(image.height, y + height + 2)),
+            fill=(0, 0, 0, 140) if image.mode == "RGBA" else (0, 0, 0),
+        )
+        draw.text((x, y), label, fill=(255, 255, 255), font=font)
+        return _encode_image(image)
+    finally:
+        image.close()
 
 
 def gif_to_animated_webp(payload: bytes) -> bytes:
@@ -182,15 +212,18 @@ def gif_to_animated_webp(payload: bytes) -> bytes:
                         raise ImageToolError("GIF animation exceeds the total pixel limit")
                     gif.load()
                     frame = gif.convert("RGBA")
-                    duration = gif.info.get("duration", 100)
-                    if isinstance(duration, bool) or not isinstance(duration, int):
-                        duration = 100
-                    duration = max(20, min(duration, 10_000))
-                    total_duration += duration
-                    if total_duration > MAX_GIF_TOTAL_DURATION_MS:
-                        raise ImageToolError("GIF animation duration exceeds the limit")
-                    frames.append(frame.copy())
-                    durations.append(duration)
+                    try:
+                        duration = gif.info.get("duration", 100)
+                        if isinstance(duration, bool) or not isinstance(duration, int):
+                            duration = 100
+                        duration = max(20, min(duration, 10_000))
+                        total_duration += duration
+                        if total_duration > MAX_GIF_TOTAL_DURATION_MS:
+                            raise ImageToolError("GIF animation duration exceeds the limit")
+                        frames.append(frame.copy())
+                        durations.append(duration)
+                    finally:
+                        frame.close()
     except ImageToolError:
         raise
     except (
@@ -228,17 +261,20 @@ def gif_to_animated_webp(payload: bytes) -> bytes:
 def decode_barcodes(payload: bytes) -> tuple[BarcodeResult, ...]:
     image = _load_image(payload)
     try:
-        results = zxingcpp.read_barcodes(image)
-    except Exception as exc:  # native decoder errors are intentionally sanitized
-        raise ImageToolError("QR/barcode decoder failed") from exc
-    decoded: list[BarcodeResult] = []
-    for item in results[:MAX_BARCODE_RESULTS]:
-        text = getattr(item, "text", None)
-        barcode_format = getattr(item, "format", None)
-        if not isinstance(text, str) or not text or len(text) > 4096:
-            continue
-        decoded.append(BarcodeResult(text=text, format=str(barcode_format)[:40]))
-    return tuple(decoded)
+        try:
+            results = zxingcpp.read_barcodes(image)
+        except Exception as exc:  # native decoder errors are intentionally sanitized
+            raise ImageToolError("QR/barcode decoder failed") from exc
+        decoded: list[BarcodeResult] = []
+        for item in results[:MAX_BARCODE_RESULTS]:
+            text = getattr(item, "text", None)
+            barcode_format = getattr(item, "format", None)
+            if not isinstance(text, str) or not text or len(text) > 4096:
+                continue
+            decoded.append(BarcodeResult(text=text, format=str(barcode_format)[:40]))
+        return tuple(decoded)
+    finally:
+        image.close()
 
 
 def extract_text_ocr(payload: bytes, *, languages: str = "fas+eng") -> str:
@@ -246,23 +282,24 @@ def extract_text_ocr(payload: bytes, *, languages: str = "fas+eng") -> str:
         raise ValueError("Only Persian and English OCR language combinations are supported")
     image = _load_image(payload)
     try:
-        available = set(pytesseract.get_languages(config=""))
-    except (pytesseract.TesseractNotFoundError, OSError) as exc:
-        raise OcrNotConfigured("Tesseract is not installed on this host") from exc
-    required = set(languages.split("+"))
-    if not required.issubset(available):
-        raise OcrNotConfigured("Tesseract Persian/English trained data is not installed")
-    try:
-        text = pytesseract.image_to_string(
-            image,
-            lang=languages,
-            config="--psm 6",
-            timeout=12,
-        )
-    except pytesseract.TesseractNotFoundError as exc:
-        raise OcrNotConfigured("Tesseract is not installed on this host") from exc
-    except (pytesseract.TesseractError, RuntimeError) as exc:
-        raise ImageToolError("OCR processing failed or exceeded its time limit") from exc
+        try:
+            available = set(pytesseract.get_languages(config=""))
+        except (pytesseract.TesseractNotFoundError, OSError) as exc:
+            raise OcrNotConfigured("Tesseract is not installed on this host") from exc
+        required = set(languages.split("+"))
+        if not required.issubset(available):
+            raise OcrNotConfigured("Tesseract Persian/English trained data is not installed")
+        try:
+            text = pytesseract.image_to_string(
+                image,
+                lang=languages,
+                config="--psm 6",
+                timeout=12,
+            )
+        except pytesseract.TesseractNotFoundError as exc:
+            raise OcrNotConfigured("Tesseract is not installed on this host") from exc
+        except (pytesseract.TesseractError, RuntimeError) as exc:
+            raise ImageToolError("OCR processing failed or exceeded its time limit") from exc
     finally:
         image.close()
     if not isinstance(text, str):
