@@ -132,9 +132,9 @@ class PollinationsImageClient:
 
         if not 1 <= len(content) <= MAX_IMAGE_BYTES:
             raise PollinationsImageError("Image provider returned an empty image.")
-        if content_type == "image/png" and content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if content_type == "image/png" and content.startswith(_PNG_SIGNATURE):
             return GeneratedImage(content, "generated-image.png", "image/png")
-        if content_type in {"image/jpeg", "image/jpg"} and content.startswith(b"\\xff\\xd8\\xff"):
+        if content_type in {"image/jpeg", "image/jpg"} and content.startswith(_JPEG_SIGNATURE):
             return GeneratedImage(content, "generated-image.jpg", "image/jpeg")
         raise PollinationsImageError("Image provider returned an unsupported or invalid image.")
 
