@@ -89,7 +89,11 @@ def normalize_persian_word(value: str) -> str:
     )
     if (
         len(normalized) != WORD_LENGTH
-        or any(not unicodedata.category(character).startswith("L") for character in normalized)
+        or any(
+            not ("\u0600" <= character <= "\u06FF")
+            or not unicodedata.category(character).startswith("L")
+            for character in normalized
+        )
     ):
         raise ValueError("Guess must contain exactly five Persian letters")
     return normalized
