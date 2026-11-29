@@ -2644,3 +2644,78 @@ def test_ai_agent_plan_falls_back_to_preview_when_persisted_route_is_unavailable
     assert plan is not None
     assert plan.hub_plan_id is None
     assert "پیوند ماندگار TaskPlan" in response
+
+
+def test_taskplanrun_reconciles_persisted_bindings_before_dispatch(tmp_path):
+    from el_ai.telegram.task_plan import TaskPlanStore
+
+    store = TaskPlanStore(tmp_path / "task-plans-persisted.json")
+    hub_plan_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    plan = store.create_from_contract(
+        123, "demo.build", _agent_plan_contract_v1(), hub_plan_id=hub_plan_id
+    )
+    calls = []
+
+    class FakeHub:
+        async def list_agent_plan_bindings(self, telegram_user_id, linked_hub_plan, el_ai_plan):
+            calls.append(("list", telegram_user_id, linked_hub_plan, el_ai_plan))
+            return {"bindings": []}
+
+        async def create_task(self, _owner, _task_type, _description, *, idempotency_key):
+            return {"task_id": "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa"}
+
+        async def bind_agent_plan_task(self, owner, linked_hub_plan, el_ai_plan, step_id, task_id):
+            calls.append(("bind", owner, linked_hub_plan, el_ai_plan, step_id, task_id))
+            return {"created": True}
+
+    response = asyncio.run(_owner_hub_command(
+        f"/taskplanrun {plan.plan_id}",
+        telegram_user_id=123,
+        update_id=141,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+
+    saved = store.get_for_user(plan.plan_id, 123)
+    assert saved is not None and saved.submitted_count == 1
+    assert saved.hub_plan_id == hub_plan_id
+    assert "مراحل ریشهٔ طرح به Hub ارسال شدند" in response
+    assert calls[0] == ("list", 123, hub_plan_id, plan.plan_id)
+    assert calls[1][0] == "bind"
+    assert calls[1][4:] == ("prepare", "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa")
+
+
+def test_taskplanrun_fails_closed_when_persisted_binding_reconciliation_is_unavailable(tmp_path):
+    from el_ai.integrations.hub import HubClientError
+    from el_ai.telegram.task_plan import TaskPlanStore
+
+    store = TaskPlanStore(tmp_path / "task-plans-persisted-no-scope.json")
+    plan = store.create_from_contract(
+        123,
+        "demo.build",
+        _agent_plan_contract_v1(),
+        hub_plan_id="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    )
+    created = []
+
+    class FakeHub:
+        async def list_agent_plan_bindings(self, *_args):
+            raise HubClientError("tasks:result scope unavailable", status_code=403)
+
+        async def create_task(self, *_args, **_kwargs):
+            created.append(True)
+            return {"task_id": "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa"}
+
+    response = asyncio.run(_owner_hub_command(
+        f"/taskplanrun {plan.plan_id}",
+        telegram_user_id=123,
+        update_id=142,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+
+    assert "هیچ مرحلهٔ جدیدی ارسال نشد" in response
+    assert created == []
+    assert store.get_for_user(plan.plan_id, 123).submitted_count == 0
