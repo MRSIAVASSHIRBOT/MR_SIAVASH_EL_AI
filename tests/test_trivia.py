@@ -142,3 +142,19 @@ def test_corrupt_trivia_state_fails_closed(tmp_path: Path):
     path.write_text(json.dumps({"version": True, "attempts": []}), encoding="utf-8")
     with pytest.raises(TriviaError):
         TriviaStore(path).load()
+
+
+def test_answer_timestamp_must_match_the_recorded_utc_game_date(tmp_path: Path):
+    path = tmp_path / "trivia.json"
+    store = TriviaStore(path)
+    day = date(2026, 11, 29)
+    now = _timestamp(day)
+    question = question_for_day(day)
+    store.answer(123, question.correct_option, now=now)
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["attempts"][0]["answered_at"] = _timestamp(date(2026, 11, 30))
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(TriviaError, match="answer time"):
+        TriviaStore(path).load()
