@@ -44,7 +44,7 @@ class MessageRouter:
                 "\n/tasks [STATUS] [CURSOR] — فهرست صفحه‌بندی‌شده وظایف این ربات"
                 "\n/note TAGS | CONTENT — ذخیره یادداشت خصوصی در Hub"
                 "\n/notes [LIMIT] — فهرست یادداشت‌های خصوصی"
-                "\n/todo add [priority] | TITLE | DEADLINE_ISO — افزودن کار شخصی"
+                "\n/todo add [priority] | TITLE | [DEADLINE_ISO] — افزودن کار شخصی"
                 "\n/todo list [all|queued|succeeded|cancelled] — فهرست کارها"
                 "\n/todo done TODO_ID — تکمیل کار"
                 "\n/todo cancel TODO_ID — لغو کار"
