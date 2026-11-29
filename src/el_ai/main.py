@@ -40,6 +40,7 @@ from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
+from el_ai.telegram.wordle import WordleError, WordleStore, handle_wordle_command
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
 from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
@@ -2036,6 +2037,7 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "poll", "description": "ساخت نظرسنجی"},
     {"command": "quiz", "description": "ساخت آزمون"},
     {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
+    {"command": "wordle", "description": "بازی روزانهٔ واژه فارسی"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2321,6 +2323,12 @@ async def run(settings: Settings) -> None:
     except ReminderError as exc:
         raise SystemExit("Stored reminder state is invalid or inaccessible") from exc
 
+    wordle_store = WordleStore(settings.state_dir / "wordle.json")
+    try:
+        wordle_store.load()
+    except WordleError as exc:
+        raise SystemExit("Stored Wordle state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2452,7 +2460,16 @@ async def run(settings: Settings) -> None:
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if command_name == "/draw":
+                    if command_name == "/wordle":
+                        if user_id is None:
+                            response = "شناسه کاربر معتبر نیست."
+                        else:
+                            response = handle_wordle_command(
+                                wordle_store,
+                                user_id,
+                                normalized_text,
+                            )
+                    elif command_name == "/draw":
                         prompt = normalized_text.partition(" ")[2].strip()
                         if not prompt:
                             response = "روش استفاده: /draw توضیح تصویر موردنظر"
