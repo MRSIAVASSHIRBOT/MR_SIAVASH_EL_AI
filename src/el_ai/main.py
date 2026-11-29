@@ -41,6 +41,7 @@ from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
 from el_ai.telegram.wordle import WordleError, WordleStore, handle_wordle_command
+from el_ai.telegram.trivia import TriviaError, TriviaStore, handle_trivia_command
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
 from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
@@ -2038,6 +2039,7 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "quiz", "description": "ساخت آزمون"},
     {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
     {"command": "wordle", "description": "بازی روزانهٔ واژه فارسی"},
+    {"command": "trivia", "description": "مسابقه دانستنی روزانه"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2329,6 +2331,12 @@ async def run(settings: Settings) -> None:
     except WordleError as exc:
         raise SystemExit("Stored Wordle state is invalid or inaccessible") from exc
 
+    trivia_store = TriviaStore(settings.state_dir / "trivia.json")
+    try:
+        trivia_store.load()
+    except TriviaError as exc:
+        raise SystemExit("Stored trivia state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2460,7 +2468,16 @@ async def run(settings: Settings) -> None:
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if command_name == "/wordle":
+                    if command_name == "/trivia":
+                        if user_id is None:
+                            response = "شناسه کاربر معتبر نیست."
+                        else:
+                            response = handle_trivia_command(
+                                trivia_store,
+                                user_id,
+                                normalized_text,
+                            )
+                    elif command_name == "/wordle":
                         if user_id is None:
                             response = "شناسه کاربر معتبر نیست."
                         else:
