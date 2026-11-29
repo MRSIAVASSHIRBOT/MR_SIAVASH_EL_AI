@@ -2418,3 +2418,141 @@ def test_private_note_commands_validate_inputs_and_handle_missing_scopes():
 
     assert {"/note", "/notes"} <= OWNER_HUB_COMMANDS
     assert {"note", "notes"} <= {item["command"] for item in OWNER_BOT_COMMANDS}
+
+
+def test_personal_todo_commands_create_list_complete_and_cancel():
+    calls = []
+    todo_id = "12345678-1234-4234-8234-123456789abc"
+
+    class FakeHub:
+        async def create_todo(self, telegram_user_id, **payload):
+            calls.append(("create", telegram_user_id, payload))
+            return {
+                "task_id": todo_id,
+                "task_type": "personal.todo",
+                "status": "queued",
+                "description": payload["title"],
+                "priority": payload["priority"],
+                "created": True,
+            }
+
+        async def list_todos(self, telegram_user_id, *, limit=20, status="queued"):
+            calls.append(("list", telegram_user_id, limit, status))
+            return {
+                "todos": [
+                    {
+                        "task_id": todo_id,
+                        "status": "queued",
+                        "description": "Review architecture",
+                    }
+                ],
+                "count": 1,
+            }
+
+        async def complete_todo(self, telegram_user_id, requested_id):
+            calls.append(("complete", telegram_user_id, requested_id))
+            return {"todo": {"task_id": requested_id, "status": "succeeded"}, "changed": True}
+
+        async def cancel_todo(self, telegram_user_id, requested_id):
+            calls.append(("cancel", telegram_user_id, requested_id))
+            return {"todo": {"task_id": requested_id, "status": "cancelled"}, "changed": True}
+
+    hub = FakeHub()
+    created = asyncio.run(_owner_hub_command(
+        "/todo add high | Review architecture | 2026-12-01T18:00:00+04:00",
+        telegram_user_id=123,
+        update_id=8101,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "Todo در فهرست شخصی ثبت شد" in created
+    assert todo_id in created
+    assert calls[0] == (
+        "create",
+        123,
+        {
+            "title": "Review architecture",
+            "priority": "high",
+            "deadline_at": "2026-12-01T18:00:00+04:00",
+            "idempotency_key": "telegram-update-8101",
+        },
+    )
+
+    listed = asyncio.run(_owner_hub_command(
+        "/todo list all",
+        telegram_user_id=123,
+        update_id=8102,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "Todoها (1 مورد)" in listed
+    assert "Review architecture" in listed
+    assert calls[-1] == ("list", 123, 50, None)
+
+    completed = asyncio.run(_owner_hub_command(
+        f"/todo done {todo_id}",
+        telegram_user_id=123,
+        update_id=8103,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "انجام شد" in completed
+    assert calls[-1] == ("complete", 123, todo_id)
+
+    cancelled = asyncio.run(_owner_hub_command(
+        f"/todo cancel {todo_id}",
+        telegram_user_id=123,
+        update_id=8104,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "لغو شد" in cancelled
+    assert calls[-1] == ("cancel", 123, todo_id)
+
+
+def test_personal_todo_commands_validate_and_report_missing_scopes():
+    from el_ai.integrations.hub import HubClientError
+
+    calls = []
+
+    class FakeHub:
+        async def create_todo(self, *_args, **_kwargs):
+            calls.append("create")
+            raise HubClientError("missing create scope", status_code=403)
+
+        async def complete_todo(self, *_args, **_kwargs):
+            calls.append("complete")
+            raise HubClientError("missing manage scope", status_code=403)
+
+    hub = FakeHub()
+    invalid = asyncio.run(_owner_hub_command(
+        "/todo add priority | missing title",
+        telegram_user_id=123,
+        update_id=8105,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "اولویت نامعتبر" in invalid
+    assert calls == []
+
+    denied_create = asyncio.run(_owner_hub_command(
+        "/todo add | private task",
+        telegram_user_id=123,
+        update_id=8106,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "tasks:create" in denied_create
+
+    denied_complete = asyncio.run(_owner_hub_command(
+        "/todo done 12345678-1234-4234-8234-123456789abc",
+        telegram_user_id=123,
+        update_id=8107,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    assert "tasks:manage" in denied_complete
+
+    assert "/todo" in OWNER_HUB_COMMANDS
+    assert "/todo" in BRIDGE_OWNER_COMMANDS
+    assert "todo" in {item["command"] for item in OWNER_BOT_COMMANDS}
