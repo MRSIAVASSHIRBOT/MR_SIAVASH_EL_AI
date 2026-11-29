@@ -19,6 +19,7 @@ from el_ai.config import ConfigurationError, Settings
 from el_ai.integrations.hub import HubClient, HubClientError
 from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
+from el_ai.integrations.pollinations_images import PollinationsImageClient
 from el_ai.integrations.secrets import KeyringCredentialStore, build_credential_store
 from el_ai.integrations.site_gateway import SiteGatewayClient, SiteGatewayError
 from el_ai.observability import RuntimeMetrics
@@ -33,6 +34,7 @@ from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
 from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
@@ -1735,6 +1737,7 @@ async def _owner_hub_command(
 PUBLIC_BOT_COMMANDS = (
     {"command": "start", "description": "شروع گفتگو"},
     {"command": "help", "description": "راهنمای امکانات"},
+    {"command": "draw", "description": "تولید تصویر با هوش مصنوعی"},
     {"command": "poll", "description": "ساخت نظرسنجی"},
     {"command": "quiz", "description": "ساخت آزمون"},
     {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
@@ -2021,6 +2024,11 @@ async def run(settings: Settings) -> None:
         settings.site_public_web_base_url,
         timeout_seconds=min(settings.request_timeout_seconds, 12),
     )
+    try:
+        image_generator = PollinationsImageClient.from_env()
+    except ValueError:
+        LOGGER.warning("Pollinations image configuration is invalid; image generation remains disabled")
+        image_generator = None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -2111,7 +2119,36 @@ async def run(settings: Settings) -> None:
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if command_name == "/irnid":
+                    if command_name == "/draw":
+                        prompt = normalized_text.partition(" ")[2].strip()
+                        if not prompt:
+                            response = "روش استفاده: /draw توضیح تصویر موردنظر"
+                        elif image_generator is None:
+                            response = "تولید تصویر هنوز پیکربندی نشده است؛ سرویس فقط با کلید و مدل صریح فعال می‌شود."
+                        else:
+                            image_outcome = await generate_and_send_image(
+                                image_generator,
+                                api,
+                                delivery_store,
+                                update_id=update_id,
+                                chat_id=chat_id,
+                                prompt=prompt,
+                            )
+                            if image_outcome == "delivered":
+                                metrics.record_reply()
+                                offset = _advance_update_cursor(cursor, offset, update_id)
+                                continue
+                            if image_outcome == "already_delivered":
+                                offset = _advance_update_cursor(cursor, offset, update_id)
+                                continue
+                            await _send_response(
+                                api,
+                                chat_id,
+                                "تولید یا ارسال تصویر با نتیجه قابل‌تأیید کامل نشد. برای جلوگیری از تولید یا ارسال تکراری، این درخواست خودکار تکرار نمی‌شود؛ یک دستور جدید بفرست.",
+                            )
+                            offset = _advance_update_cursor(cursor, offset, update_id)
+                            continue
+                    elif command_name == "/irnid":
                         national_id = normalized_text.partition(" ")[2].strip()
                         if not national_id:
                             response = "روش استفاده: /irnid ۱۰ رقم کد ملی\\nفقط قالب و رقم کنترلی بررسی می‌شود؛ هویت شخص استعلام نمی‌شود."
@@ -2253,6 +2290,8 @@ async def run(settings: Settings) -> None:
         if hub is not None:
             await hub.close()
         await site.close()
+        if image_generator is not None:
+            await image_generator.close()
         await api.close()
         metrics.emit(LOGGER)
         LOGGER.info("Telegram polling stopped")
