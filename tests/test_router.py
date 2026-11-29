@@ -65,6 +65,7 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/capabilities" in owner_help
     assert "/poll پرسش" in owner_help
     assert "/quiz پرسش" in owner_help
+    assert "/irnid کد ملی" in owner_help
     public_help = router.route(_message("/help", user_id=456))
     assert "ارسال پرسش متنی" in public_help
     assert "/taskstatus" not in public_help
@@ -77,6 +78,7 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/health" not in public_help
     assert "/poll پرسش" in public_help
     assert "/quiz پرسش" in public_help
+    assert "/irnid کد ملی" in public_help
 
 
 def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
