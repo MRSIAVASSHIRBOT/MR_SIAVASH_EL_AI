@@ -631,6 +631,8 @@ def test_task_plan_store_migrates_v4_steps_to_dispatch_budget_defaults(tmp_path)
     plan = store.create(123, "demo.echo", ["root", "follow-up"], now=100)
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["version"] = 4
+    payload["plans"][0].pop("hub_plan_id")
+    payload["plans"][0].pop("hub_plan_digest")
     for step in payload["plans"][0]["steps"]:
         step.pop("dispatch_attempts")
         step.pop("next_dispatch_at")
