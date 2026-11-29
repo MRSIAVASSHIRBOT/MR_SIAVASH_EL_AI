@@ -19,7 +19,7 @@ const TELEGRAM_WEBHOOK_PATH = "/telegram/webhook";
 const CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const BRIDGE_OWNER_COMMANDS = new Set([
-  "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+  "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
   "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
   "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
   "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -326,7 +326,7 @@ async function handleTelegramMessage(env, update) {
     return;
   }
   if (command === "/help") {
-    await sendMessage(env, chatId, "فرمان‌ها:\n/start — شروع\n/help — راهنما\n/id — شناسه تلگرام\n/queue — وضعیت صف و درخواست‌های قرنطینه\n/doctor — بررسی امن تنظیمات و آمادگی اجرا\n/pairinfo — اطلاعات اتصال\n/pair CODE — اتصال امن به HUB\n/status و /tasks — وضعیت و فهرست کارها\n/memory QUERY — جست‌وجوی حافظه\n/note TAGS | CONTENT — ذخیره یادداشت خصوصی در Hub\n/notes [LIMIT] — فهرست یادداشت‌های خصوصی\n/todo add [priority] | TITLE | [DEADLINE_ISO] — افزودن کار شخصی\n/todo list [all|queued|succeeded|cancelled] — فهرست کارها\n/todo done ID و /todo cancel ID — تکمیل یا لغو کار\n/task TYPE | DESCRIPTION — ثبت وظیفه\n/taskstatus ID و /taskresult ID — وضعیت و نتیجه\n/taskplan TYPE | STEPS — ساخت طرح\n/agentplan local TYPE | GOAL — پیشنهاد طرح AI\n/taskplanrun ID و /taskplanstatus ID — اجرای تأییدشده و بررسی طرح\n/taskplanspauseall CONFIRM و /taskplansresumeall CONFIRM — توقف و ادامهٔ همهٔ طرح‌ها\n/taskplanevaluate ID — ارزیابی فقط‌خواندنی شواهد نتایج\n/videoproviders و /videoroute — قابلیت‌ها و مسیر ویدئو\n/videohistory و /videostatus ID — تاریخچه و وضعیت تولید\nدسترسی هر فرمان به مجوزهای HUB وابسته است. اعلان پس‌زمینه و ارسال فایل در Bridge فعلاً فعال نیست.");
+    await sendMessage(env, chatId, "فرمان‌ها:\n/start — شروع\n/help — راهنما\n/id — شناسه تلگرام\n/queue — وضعیت صف و درخواست‌های قرنطینه\n/doctor — بررسی امن تنظیمات و آمادگی اجرا\n/pairinfo — اطلاعات اتصال\n/pair CODE — اتصال امن به HUB\n/status و /tasks — وضعیت و فهرست کارها\n/memory QUERY — جست‌وجوی حافظه\n/note TAGS | CONTENT — ذخیره یادداشت خصوصی در Hub\n/notes [LIMIT] — فهرست یادداشت‌های خصوصی\n/task TYPE | DESCRIPTION — ثبت وظیفه\n/taskstatus ID و /taskresult ID — وضعیت و نتیجه\n/taskplan TYPE | STEPS — ساخت طرح\n/agentplan local TYPE | GOAL — پیشنهاد طرح AI\n/taskplanrun ID و /taskplanstatus ID — اجرای تأییدشده و بررسی طرح\n/taskplanspauseall CONFIRM و /taskplansresumeall CONFIRM — توقف و ادامهٔ همهٔ طرح‌ها\n/taskplanevaluate ID — ارزیابی فقط‌خواندنی شواهد نتایج\n/videoproviders و /videoroute — قابلیت‌ها و مسیر ویدئو\n/videohistory و /videostatus ID — تاریخچه و وضعیت تولید\nدسترسی هر فرمان به مجوزهای HUB وابسته است. اعلان پس‌زمینه و ارسال فایل در Bridge فعلاً فعال نیست.");
     return;
   }
   if (command === "/queue") {
