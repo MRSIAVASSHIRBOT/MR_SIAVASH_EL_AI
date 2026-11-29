@@ -26,6 +26,7 @@ from el_ai.main import (
     PUBLIC_BOT_COMMANDS,
     _poll_task_watches,
     _run_pomodoro_scheduler,
+    _run_reminder_scheduler,
     _process_business_update,
     _send_response,
     _telegram_retry_delay,
@@ -37,6 +38,7 @@ from el_ai.telegram.bridge import BridgeJob
 from el_ai.telegram.api import TelegramAPIError
 from el_ai.telegram.delivery import DeliveryStore
 from el_ai.telegram.pomodoro import PomodoroStore
+from el_ai.telegram.reminders import ReminderStore
 
 
 def _settings(
@@ -2604,12 +2606,61 @@ def test_pomodoro_scheduler_sends_one_durable_completion_notification(tmp_path):
     assert completed.notification_state == "sent"
 
 
-def test_bookmark_habit_and_pomodoro_are_owner_only_commands():
+def test_bookmark_habit_reminders_and_pomodoro_are_owner_only_commands():
     public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
     owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
     assert "bookmark" not in public_names
     assert "habit" not in public_names
+    assert "remind" not in public_names
+    assert "reminders" not in public_names
     assert "pomodoro" not in public_names
     assert "bookmark" in owner_names
     assert "habit" in owner_names
+    assert "remind" in owner_names
+    assert "reminders" in owner_names
     assert "pomodoro" in owner_names
+
+
+def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
+    class FakeAPI:
+        def __init__(self, stop):
+            self.sent = []
+            self.stop = stop
+
+        async def send_message(self, chat_id, text):
+            self.sent.append((chat_id, text))
+            self.stop.set()
+            return {"message_id": 778}
+
+    now = int(time.time())
+    reminder_path = tmp_path / "reminders.json"
+    reminder_store = ReminderStore(reminder_path)
+    reminder = reminder_store.add(
+        123,
+        now - 1,
+        "UTC",
+        "یادآوری آزمون",
+        now=now - 120,
+    )
+    delivery_store = DeliveryStore(tmp_path / "delivery.sqlite3")
+    delivery_store.initialize()
+    stop = asyncio.Event()
+    api = FakeAPI(stop)
+
+    asyncio.run(
+        _run_reminder_scheduler(
+            api,
+            delivery_store,
+            reminder_store,
+            stop,
+            interval_seconds=1,
+        )
+    )
+
+    assert len(api.sent) == 1
+    assert api.sent[0][0] == 123
+    assert "یادآور شما" in api.sent[0][1]
+    assert "یادآوری آزمون" in api.sent[0][1]
+    persisted = ReminderStore(reminder_path)
+    assert persisted.list_for_user(123)[0].reminder_id == reminder.reminder_id
+    assert persisted.list_for_user(123)[0].status == "sent"
