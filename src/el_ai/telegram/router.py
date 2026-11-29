@@ -6,6 +6,9 @@ from el_ai.capabilities import format_capability_catalogue
 from el_ai.telegram.access import AccessController
 
 
+MEDIA_MESSAGE_SENTINEL = "__el_ai_private_media_message__"
+
+
 class MessageRouter:
     def __init__(self, access: AccessController, *, client_id: str | None = None) -> None:
         self._access = access
@@ -18,9 +21,11 @@ class MessageRouter:
         chat_type = chat.get("type") if isinstance(chat.get("type"), str) else None
         if not self._access.allow_message(user_id=user_id, chat_type=chat_type):
             return None
+        if isinstance(message.get("document"), dict) or isinstance(message.get("photo"), dict):
+            return MEDIA_MESSAGE_SENTINEL
         text = message.get("text")
         if not isinstance(text, str):
-            return "در نسخهٔ فعلی فقط پیام متنی پشتیبانی می‌شود."
+            return "در نسخهٔ فعلی فقط پیام متنی یا فایل خصوصیِ مجاز پشتیبانی می‌شود."
         normalized = text.strip()
         if not normalized:
             return "پیام خالی است؛ لطفاً متن درخواست را ارسال کن."
