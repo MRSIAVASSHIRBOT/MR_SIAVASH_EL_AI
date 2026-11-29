@@ -217,3 +217,15 @@ Capability #21 now has a local, owner-only reminder engine. Its natural-language
 - Tests cover English/Persian relative expressions, local dates, timezone boundaries, ambiguous/past dates, persistence, owner isolation, cancellation and one-shot delivery.
 - This parser supports a bounded set of common expressions, not unrestricted natural language; broader language understanding remains planned.
 - The scheduler runs only in EL_AI's canonical local polling runtime, not in a second bot or the Cloudflare Bridge.
+
+
+## Daily Persian trivia — implementation slice
+
+Capability #36 is implemented as a private daily four-option trivia game:
+- \`/trivia\` displays the shared question for the current UTC date.
+- \`/trivia A\` records one answer; B–D and numeric aliases 1–4 are also accepted.
+- Each user gets one answer per UTC day. The selected option, correctness and answer time are persisted; an explanation is revealed after the answer.
+- Questions are selected deterministically from a built-in Persian question bank, so the engine does not call an external API.
+- Attempts are separated by Telegram user ID and stored in a bounded, versioned private file with schema validation, symlink-safe reads, restrictive permissions and atomic replacement.
+- The command follows the existing private-chat access controller; group chats are rejected, and public availability still depends on the existing \`TELEGRAM_PUBLIC_ENABLED\` setting.
+- XP, levels, achievements, leaderboard points and streak bonuses are not part of this slice.
