@@ -1896,3 +1896,37 @@ async def test_hub_agent_plan_binding_rejects_noncanonical_identifiers_before_re
             "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa",
         )
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_hub_binding_reconciliation_rejects_missing_or_invalid_plan_digest():
+    hub_plan_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    el_ai_plan_id = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+    store = MemoryStore()
+    store.save("client-plan-binding-invalid-digest", {
+        "access_token": "binding-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        "refresh_token": "binding-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["tasks:result"],
+    })
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-plan-binding-invalid-digest",
+        store,
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={
+            "contract_version": "telegram_task_plan_bindings.v1",
+            "hub_plan_id": hub_plan_id,
+            "hub_plan_digest": "invalid",
+            "el_ai_plan_id": el_ai_plan_id,
+            "bindings": [],
+            "count": 0,
+            "execution_authorized": False,
+            "goal_satisfaction": "not_evaluated",
+        })),
+    )
+
+    with pytest.raises(HubClientError, match="binding reconciliation"):
+        await client.list_agent_plan_bindings(123456, hub_plan_id, el_ai_plan_id)
+
+    await client.close()
