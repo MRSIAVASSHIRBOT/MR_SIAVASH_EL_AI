@@ -203,3 +203,17 @@ Capability #25 now has a local, owner-only implementation in EL_AI:
 - No health, calorie, weight, exercise-target or body metrics are collected. The tracker is for general personal routines only.
 - Commands are available only to the owner in the canonical EL_AI local polling runtime; they are not bridged to a second Telegram consumer.
 - Tests cover timezone boundaries, persistence/reload, streak calculations, duplicate check-ins, invalid timezones, malformed state and owner isolation.
+
+
+## Ninth executable slice — Private reminders (partial natural-language grammar)
+
+Capability #21 now has a local, owner-only reminder engine. Its natural-language parser is intentionally marked **partial**:
+- \`/remind WHEN | MESSAGE\` creates a reminder.
+- \`/reminders\` lists active reminders; \`/remind cancel ID\` cancels only the owner's reminder.
+- Supported time expressions include \`in 15 minutes\`, \`in 2 hours\`, \`۱۵ دقیقه دیگه\`, \`فردا ساعت ۱۵:۳۰\`, \`tomorrow 15:30\`, and \`2026-12-01 15:30\`.
+- Relative expressions are bounded to 365 days. Absolute local times use the timezone configured through \`/habit timezone IANA\`; ambiguous or nonexistent daylight-saving times are rejected rather than guessed.
+- Due notifications are sent only to the owning private Telegram chat through the existing durable outbox and stable per-reminder update IDs. Delivered messages are not replayed; ambiguous outcomes are quarantined; explicit rate-limit rejections remain retryable.
+- Reminder data is private, bounded, schema-validated and persisted with restrictive permissions, symlink-safe reads and atomic replacement.
+- Tests cover English/Persian relative expressions, local dates, timezone boundaries, ambiguous/past dates, persistence, owner isolation, cancellation and one-shot delivery.
+- This parser supports a bounded set of common expressions, not unrestricted natural language; broader language understanding remains planned.
+- The scheduler runs only in EL_AI's canonical local polling runtime, not in a second bot or the Cloudflare Bridge.

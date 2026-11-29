@@ -61,6 +61,8 @@ class MessageRouter:
                 "\n/habit stats NAME — آمار زنجیره"
                 "\n/habit delete NAME — حذف عادت"
                 "\n/habit timezone IANA — تنظیم منطقهٔ زمانی"
+                "\n/remind WHEN | MESSAGE — ساخت یادآور"
+                "\n/reminders — فهرست یادآورهای فعال"
                 "\n/memory QUERY — جست‌وجوی حافظه"
                 "\n/memoryentry MEMORY_ID — مشاهده یک یادداشت پیش از تأیید"
                 "\n/memoryapprove MEMORY_ID — تأیید صریح همان یادداشت با مجوز جداگانه"

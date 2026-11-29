@@ -39,6 +39,7 @@ from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_upda
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
+from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
 from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
@@ -456,6 +457,61 @@ async def _run_pomodoro_scheduler(
                 pomodoro_store.set_notification_state(session.session_id, target_state)
             except PomodoroError:
                 LOGGER.error("Pomodoro notification checkpoint could not be persisted")
+                delay = max(delay, 15)
+                break
+
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=delay)
+        except TimeoutError:
+            pass
+
+
+async def _run_reminder_scheduler(
+    api: TelegramBotAPI,
+    delivery_store: DeliveryStore,
+    reminder_store: ReminderStore,
+    stop: asyncio.Event,
+    *,
+    interval_seconds: int = 5,
+) -> None:
+    """Deliver due owner reminders through the durable Telegram outbox."""
+    while not stop.is_set():
+        delay = interval_seconds
+        try:
+            due_reminders = reminder_store.due(int(time.time()))
+        except ReminderError:
+            LOGGER.error("Reminder state could not be read; delivery checks will retry")
+            due_reminders = ()
+            delay = 15
+
+        for reminder in due_reminders:
+            try:
+                outcome = await send_update_response(
+                    api,
+                    delivery_store,
+                    update_id=reminder.notification_update_id,
+                    chat_id=reminder.telegram_user_id,
+                    response=(
+                        "⏰ یادآور شما:\n"
+                        f"{reminder.message}"
+                    ),
+                )
+            except TelegramAPIError as exc:
+                LOGGER.warning("Reminder delivery was rejected; retry scheduled")
+                delay = max(delay, exc.retry_after_seconds or 5)
+                break
+            except (DeliveryStoreError, ReminderError):
+                LOGGER.error("Reminder delivery state could not be persisted")
+                delay = max(delay, 15)
+                break
+
+            try:
+                if outcome in {"delivered", "already_delivered"}:
+                    reminder_store.mark_sent(reminder.reminder_id)
+                else:
+                    reminder_store.mark_quarantined(reminder.reminder_id)
+            except ReminderError:
+                LOGGER.error("Reminder completion checkpoint could not be persisted")
                 delay = max(delay, 15)
                 break
 
@@ -1994,6 +2050,8 @@ OWNER_BOT_COMMANDS = (
     {"command": "pomodoro", "description": "تایمر تمرکز پومودورو"},
     {"command": "bookmark", "description": "مدیریت نشانک‌های شخصی"},
     {"command": "habit", "description": "پیگیری عادت‌های روزانه"},
+    {"command": "remind", "description": "ساخت یادآور شخصی"},
+    {"command": "reminders", "description": "فهرست یادآورهای فعال"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
     {"command": "note", "description": "ذخیره یادداشت در حافظه خصوصی"},
     {"command": "notes", "description": "فهرست یادداشت‌های خصوصی"},
@@ -2257,6 +2315,12 @@ async def run(settings: Settings) -> None:
     except HabitError as exc:
         raise SystemExit("Stored habit state is invalid or inaccessible") from exc
 
+    reminder_store = ReminderStore(settings.state_dir / "reminders.json")
+    try:
+        reminder_store.load()
+    except ReminderError as exc:
+        raise SystemExit("Stored reminder state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2295,6 +2359,9 @@ async def run(settings: Settings) -> None:
     stop = asyncio.Event()
     pomodoro_scheduler = asyncio.create_task(
         _run_pomodoro_scheduler(api, delivery_store, pomodoro_store, stop)
+    )
+    reminder_scheduler = asyncio.create_task(
+        _run_reminder_scheduler(api, delivery_store, reminder_store, stop)
     )
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -2460,6 +2527,13 @@ async def run(settings: Settings) -> None:
                                 user_id,
                                 text,
                             )
+                        elif command_name in {"/remind", "/reminders"}:
+                            response = handle_reminder_command(
+                                reminder_store,
+                                user_id,
+                                text,
+                                habit_store.timezone_for_user(user_id),
+                            )
                         elif command_name == "/site":
                             query = normalized_text.partition(" ")[2].strip()
                             if not query:
@@ -2576,7 +2650,12 @@ async def run(settings: Settings) -> None:
     finally:
         stop.set()
         pomodoro_scheduler.cancel()
-        await asyncio.gather(pomodoro_scheduler, return_exceptions=True)
+        reminder_scheduler.cancel()
+        await asyncio.gather(
+            pomodoro_scheduler,
+            reminder_scheduler,
+            return_exceptions=True,
+        )
         if hub is not None:
             await hub.close()
         await site.close()
