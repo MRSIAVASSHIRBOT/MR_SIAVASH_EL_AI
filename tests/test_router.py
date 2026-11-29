@@ -1,6 +1,6 @@
 from el_ai.capabilities import CATALOGUE, format_capability_catalogue, list_capabilities
 from el_ai.telegram.access import AccessController
-from el_ai.telegram.router import MessageRouter
+from el_ai.telegram.router import MEDIA_MESSAGE_SENTINEL, MessageRouter
 
 
 def _message(text: str, user_id: int = 123, chat_type: str = "private") -> dict:
@@ -155,3 +155,25 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
 
 def test_catalogue_formatter_is_stable():
     assert format_capability_catalogue().startswith("فهرست قابلیت‌های درخواستی")
+
+
+def test_private_media_is_routed_only_after_access_control():
+    router = MessageRouter(
+        AccessController(frozenset({123}), public_enabled=True, rate_limit=20)
+    )
+    document = {
+        "chat": {"id": 900, "type": "private"},
+        "from": {"id": 456},
+        "document": {"file_id": "opaque"},
+    }
+    assert router.route(document) == MEDIA_MESSAGE_SENTINEL
+    group_document = {
+        **document,
+        "chat": {"id": -900, "type": "group"},
+    }
+    assert router.route(group_document) is None
+
+    disabled_router = MessageRouter(
+        AccessController(frozenset({123}), public_enabled=False, rate_limit=20)
+    )
+    assert disabled_router.route(document) is None
