@@ -2151,9 +2151,6 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
         return response or "این فرمان در Bridge پشتیبانی نمی‌شود."
 
     stop = asyncio.Event()
-    pomodoro_scheduler = asyncio.create_task(
-        _run_pomodoro_scheduler(api, delivery_store, pomodoro_store, stop)
-    )
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -2280,6 +2277,9 @@ async def run(settings: Settings) -> None:
         LOGGER.warning("Pollinations image configuration is invalid; image generation remains disabled")
         image_generator = None
     stop = asyncio.Event()
+    pomodoro_scheduler = asyncio.create_task(
+        _run_pomodoro_scheduler(api, delivery_store, pomodoro_store, stop)
+    )
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
