@@ -1552,6 +1552,9 @@ async def test_persisted_agent_plan_and_task_binding_use_versioned_owner_scoped_
     assert HubClient._route_template(requests[1].url.path) == (
         "/integrations/telegram/agent/plans/{plan_id}/bindings"
     )
+    assert HubClient._route_template(requests[3].url.path) == (
+        "/integrations/telegram/agent/plans/{plan_id}/evidence"
+    )
     assert requests[2].url.params["el_ai_plan_id"] == el_plan_id
     assert all(request.headers["Authorization"] == "Bearer persisted-plan-access" for request in requests)
     await client.close()
