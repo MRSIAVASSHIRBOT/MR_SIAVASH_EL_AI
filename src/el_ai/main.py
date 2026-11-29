@@ -2234,6 +2234,7 @@ async def run(settings: Settings) -> None:
                     offset=offset,
                     timeout=settings.poll_timeout_seconds,
                     include_business_updates=settings.telegram_business_updates_enabled,
+                    include_callback_queries=True,
                 )
                 metrics.record_poll(len(updates))
                 backoff = 1
