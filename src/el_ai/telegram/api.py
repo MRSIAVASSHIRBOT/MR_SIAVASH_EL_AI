@@ -502,7 +502,7 @@ class TelegramBotAPI:
         filename: str,
         caption: str | None = None,
     ) -> Any:
-        """Upload a bounded CSV document using Telegram's multipart sendDocument method."""
+        """Upload a bounded document from an explicit safe format allow-list."""
         if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id <= 0:
             raise ValueError("Telegram chat ID must be a positive integer")
         if (
@@ -511,13 +511,52 @@ class TelegramBotAPI:
         ):
             raise ValueError("Telegram document must be non-empty and within the upload limit")
         if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.csv", filename
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:csv|txt|json|pdf|zip|webp|png|jpe?g)",
+            filename,
+            flags=re.IGNORECASE,
         ):
-            raise ValueError("Telegram CSV filename is invalid")
+            raise ValueError("Telegram document filename is invalid")
         if caption is not None and (
             not isinstance(caption, str) or _utf16_length(caption) > 1024
         ):
             raise ValueError("Telegram document caption exceeds the UTF-16 limit")
+
+        extension = filename.rsplit(".", 1)[-1].lower()
+        content_types = {
+            "csv": "text/csv; charset=utf-8",
+            "txt": "text/plain; charset=utf-8",
+            "json": "application/json",
+            "pdf": "application/pdf",
+            "zip": "application/zip",
+            "webp": "image/webp",
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+        }
+        signatures = {
+            "pdf": document.startswith(b"%PDF-"),
+            "zip": document.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")),
+            "webp": len(document) >= 12 and document[:4] == b"RIFF" and document[8:12] == b"WEBP",
+            "png": document.startswith(b"\x89PNG\r\n\x1a\n"),
+            "jpg": document.startswith(b"\xff\xd8\xff"),
+            "jpeg": document.startswith(b"\xff\xd8\xff"),
+        }
+        if extension in signatures and not signatures[extension]:
+            raise ValueError("Telegram document content does not match its filename extension")
+        if extension in {"csv", "txt", "json"}:
+            try:
+                decoded_text = document.decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise ValueError("Telegram text document must use UTF-8 encoding") from exc
+            if "\x00" in decoded_text:
+                raise ValueError("Telegram text document contains invalid binary data")
+            if extension == "json":
+                import json
+
+                try:
+                    json.loads(decoded_text)
+                except json.JSONDecodeError as exc:
+                    raise ValueError("Telegram JSON document is invalid") from exc
 
         data = {"chat_id": str(chat_id)}
         if caption:
@@ -526,7 +565,7 @@ class TelegramBotAPI:
             response = await self._client.post(
                 "sendDocument",
                 data=data,
-                files={"document": (filename, document, "text/csv; charset=utf-8")},
+                files={"document": (filename, document, content_types[extension])},
                 timeout=httpx.Timeout(120),
             )
         except httpx.HTTPError:
