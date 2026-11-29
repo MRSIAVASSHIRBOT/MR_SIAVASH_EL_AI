@@ -15,6 +15,7 @@ MAX_IMAGE_OUTPUT_BYTES = 48 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
 MAX_GIF_FRAMES = 100
 MAX_GIF_TOTAL_DURATION_MS = 180_000
+MAX_GIF_TOTAL_PIXELS = 40_000_000
 MAX_BARCODE_RESULTS = 20
 MAX_OCR_TEXT_CHARS = 10_000
 MAX_WATERMARK_CHARS = 80
@@ -44,27 +45,28 @@ def _load_image(payload: bytes, *, allow_gif: bool = False) -> Image.Image:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            source = Image.open(BytesIO(payload))
-            image_format = source.format
-            if image_format not in _ALLOWED_IMAGE_FORMATS:
-                raise ImageToolError("Image format is not supported")
-            if image_format == "GIF" and not allow_gif:
-                # Single-frame editing is permitted, animation conversion is separate.
-                source.seek(0)
-            width, height = source.size
-            if (
-                isinstance(width, bool)
-                or isinstance(height, bool)
-                or not isinstance(width, int)
-                or not isinstance(height, int)
-                or width <= 0
-                or height <= 0
-                or width * height > MAX_IMAGE_PIXELS
-            ):
-                raise ImageToolError("Image dimensions exceed the pixel limit")
-            source.load()
-            oriented = ImageOps.exif_transpose(source)
-            return oriented.convert("RGBA" if "A" in oriented.getbands() else "RGB")
+            with Image.open(BytesIO(payload)) as source:
+                image_format = source.format
+                if image_format not in _ALLOWED_IMAGE_FORMATS:
+                    raise ImageToolError("Image format is not supported")
+                if image_format == "GIF" and not allow_gif:
+                    # Single-frame editing is permitted, animation conversion is separate.
+                    source.seek(0)
+                width, height = source.size
+                if (
+                    isinstance(width, bool)
+                    or isinstance(height, bool)
+                    or not isinstance(width, int)
+                    or not isinstance(height, int)
+                    or width <= 0
+                    or height <= 0
+                    or width * height > MAX_IMAGE_PIXELS
+                ):
+                    raise ImageToolError("Image dimensions exceed the pixel limit")
+                source.load()
+                oriented = ImageOps.exif_transpose(source)
+                normalized = oriented.convert("RGBA" if "A" in oriented.getbands() else "RGB")
+                return normalized.copy()
     except ImageToolError:
         raise
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
@@ -157,31 +159,47 @@ def gif_to_animated_webp(payload: bytes) -> bytes:
     durations: list[int] = []
     total_duration = 0
     try:
-        with Image.open(BytesIO(payload)) as gif:
-            if gif.format != "GIF":
-                raise ImageToolError("Input is not a GIF")
-            frame_count = getattr(gif, "n_frames", 1)
-            if not 2 <= frame_count <= MAX_GIF_FRAMES:
-                raise ImageToolError("GIF must contain 2 to 100 frames")
-            for frame_index in range(frame_count):
-                gif.seek(frame_index)
-                width, height = gif.size
-                if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
-                    raise ImageToolError("GIF frame exceeds the pixel limit")
-                gif.load()
-                frame = gif.convert("RGBA")
-                duration = gif.info.get("duration", 100)
-                if isinstance(duration, bool) or not isinstance(duration, int):
-                    duration = 100
-                duration = max(20, min(duration, 10_000))
-                total_duration += duration
-                if total_duration > MAX_GIF_TOTAL_DURATION_MS:
-                    raise ImageToolError("GIF animation duration exceeds the limit")
-                frames.append(frame.copy())
-                durations.append(duration)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(payload)) as gif:
+                if gif.format != "GIF":
+                    raise ImageToolError("Input is not a GIF")
+                frame_count = getattr(gif, "n_frames", 1)
+                if not 2 <= frame_count <= MAX_GIF_FRAMES:
+                    raise ImageToolError("GIF must contain 2 to 100 frames")
+                total_pixels = 0
+                for frame_index in range(frame_count):
+                    gif.seek(frame_index)
+                    width, height = gif.size
+                    frame_pixels = width * height
+                    total_pixels += frame_pixels
+                    if (
+                        width <= 0
+                        or height <= 0
+                        or frame_pixels > MAX_IMAGE_PIXELS
+                        or total_pixels > MAX_GIF_TOTAL_PIXELS
+                    ):
+                        raise ImageToolError("GIF animation exceeds the total pixel limit")
+                    gif.load()
+                    frame = gif.convert("RGBA")
+                    duration = gif.info.get("duration", 100)
+                    if isinstance(duration, bool) or not isinstance(duration, int):
+                        duration = 100
+                    duration = max(20, min(duration, 10_000))
+                    total_duration += duration
+                    if total_duration > MAX_GIF_TOTAL_DURATION_MS:
+                        raise ImageToolError("GIF animation duration exceeds the limit")
+                    frames.append(frame.copy())
+                    durations.append(duration)
     except ImageToolError:
         raise
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ) as exc:
         raise ImageToolError("GIF is malformed or exceeds decoder safety limits") from exc
 
     output = BytesIO()
@@ -243,8 +261,8 @@ def extract_text_ocr(payload: bytes, *, languages: str = "fas+eng") -> str:
         )
     except pytesseract.TesseractNotFoundError as exc:
         raise OcrNotConfigured("Tesseract is not installed on this host") from exc
-    except pytesseract.TesseractError as exc:
-        raise ImageToolError("OCR processing failed") from exc
+    except (pytesseract.TesseractError, RuntimeError) as exc:
+        raise ImageToolError("OCR processing failed or exceeded its time limit") from exc
     finally:
         image.close()
     if not isinstance(text, str):
