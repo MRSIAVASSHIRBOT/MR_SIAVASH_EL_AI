@@ -81,6 +81,7 @@ class PomodoroStore:
             not isinstance(payload, dict)
             or set(payload) != {"version", "sessions"}
             or isinstance(payload.get("version"), bool)
+            or type(payload.get("version")) is not int
             or payload.get("version") != 1
             or not isinstance(payload.get("sessions"), list)
             or len(payload["sessions"]) > MAX_POMODORO_SESSIONS
@@ -119,7 +120,7 @@ class PomodoroStore:
                 session_id != item["session_id"]
                 or isinstance(user_id, bool)
                 or not isinstance(user_id, int)
-                or user_id <= 0
+                or not 1 <= user_id <= MAX_SQLITE_INTEGER
                 or isinstance(duration, bool)
                 or not isinstance(duration, int)
                 or not MIN_DURATION_MINUTES <= duration <= MAX_DURATION_MINUTES
@@ -204,7 +205,7 @@ class PomodoroStore:
         session_id = ""
         for _ in range(16):
             generated = uuid4()
-            candidate = generated.int & MAX_SQLITE_INTEGER
+            candidate = (1 << 62) | (generated.int & ((1 << 62) - 1))
             if candidate and candidate not in used_notifications:
                 session_id = str(generated)
                 notification_id = candidate
@@ -425,6 +426,8 @@ def handle_pomodoro_command(
     now: int | None = None,
 ) -> str:
     """Handle owner-only /pomodoro commands without external side effects."""
+    if not isinstance(text, str):
+        return "متن فرمان پومودورو معتبر نیست."
     parts = text.strip().split(maxsplit=2)
     if not parts or parts[0].split("@", 1)[0].lower() != "/pomodoro":
         return "فرمان پومودورو معتبر نیست."
@@ -442,8 +445,6 @@ def handle_pomodoro_command(
             "/pomodoro stop — توقف تایمر فعال"
         )
     if action == "start":
-        if argument:
-            return "روش استفاده: /pomodoro start [دقیقه]"
         duration = 25
         if len(parts) == 3:
             raw_duration = parts[2].strip()
