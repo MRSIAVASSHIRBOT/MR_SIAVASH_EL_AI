@@ -3,7 +3,12 @@ import json
 import httpx
 import pytest
 
-from el_ai.telegram.api import TelegramAPIError, TelegramBotAPI, split_telegram_message
+from el_ai.telegram.api import (
+    TelegramAPIError,
+    TelegramBotAPI,
+    TelegramFileInfo,
+    split_telegram_message,
+)
 
 
 @pytest.mark.asyncio
@@ -509,4 +514,91 @@ async def test_send_photo_rejects_invalid_signature_filename_and_caption():
         await api.send_photo(True, png, filename="image.png")
     with pytest.raises(ValueError, match="caption"):
         await api.send_photo(900, png, filename="image.png", caption="😀" * 513)
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_get_file_and_download_are_bounded_and_use_telegram_fixed_host():
+    file_bytes = b"%PDF-1.7 test file"
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.url.path.endswith("/getFile"):
+            return httpx.Response(
+                200,
+                json={
+                    "ok": True,
+                    "result": {
+                        "file_id": "opaqueFile_123",
+                        "file_unique_id": "opaqueUnique",
+                        "file_size": len(file_bytes),
+                        "file_path": "documents/file_123.pdf",
+                    },
+                },
+            )
+        return httpx.Response(200, content=file_bytes, headers={"content-type": "application/pdf"})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    info = await api.get_file("opaqueFile_123")
+    assert info == TelegramFileInfo("documents/file_123.pdf", len(file_bytes))
+    downloaded = await api.download_file(
+        info.file_path,
+        expected_size=info.file_size,
+    )
+    assert downloaded == file_bytes
+    assert calls[0].url.path.endswith("/getFile")
+    assert calls[1].url.scheme == "https"
+    assert calls[1].url.host == "api.telegram.org"
+    assert "/file/bot123:abcdefghijklmnop/" in calls[1].url.path
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_get_file_rejects_invalid_id_path_and_declared_oversize():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/getFile"):
+            return httpx.Response(200, json={
+                "ok": True,
+                "result": {"file_path": "../outside", "file_size": 10},
+            })
+        return httpx.Response(200, content=b"x" * 32)
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ValueError, match="file ID"):
+        await api.get_file("../opaque")
+    with pytest.raises(TelegramAPIError, match="file path"):
+        await api.get_file("opaque")
+    with pytest.raises(ValueError, match="download limit"):
+        await api.get_file("opaque", max_bytes=MAX_TELEGRAM_DOWNLOAD_BYTES + 1)
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_enforces_real_stream_size_and_never_follows_redirects():
+    oversized = b"x" * 128
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("redirect.bin"):
+            return httpx.Response(302, headers={"location": "https://example.invalid/steal"})
+        return httpx.Response(
+            200,
+            content=oversized,
+            headers={"content-length": "1"},
+        )
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(TelegramAPIError, match="download limit"):
+        await api.download_file("documents/large.bin", max_bytes=64)
+    with pytest.raises(TelegramAPIError, match="download failed"):
+        await api.download_file("documents/redirect.bin")
     await api.close()
