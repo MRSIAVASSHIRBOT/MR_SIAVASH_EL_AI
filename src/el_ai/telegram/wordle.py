@@ -13,7 +13,6 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from uuid import uuid4
 
 MAX_PLAYERS = 4096
 MAX_STATE_BYTES = 2 * 1024 * 1024
