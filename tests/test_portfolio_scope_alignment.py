@@ -29,7 +29,7 @@ def test_runtime_documentation_keeps_cloudflare_bridge_legacy_only() -> None:
         root / "docs" / "architecture" / "cloudflare-telegram-edge-bridge.md"
     ).read_text(encoding="utf-8")
 
-    assert "canonical local Telegram long-polling mode" in readme
+    assert "canonical Telegram runtime is EL_AI's local Bot API long-polling mode" in readme
     assert "legacy compatibility path for isolated migration and parity testing" in readme
     assert "not an active dependency or an accepted production target" in readme
     assert "The default zero-cost topology" in readme
