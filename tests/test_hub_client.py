@@ -1587,3 +1587,120 @@ async def test_create_memory_rejects_invalid_note_before_network_io():
         await client.list_memory(123, limit=51)
     assert calls == []
     await client.close()
+
+
+
+@pytest.mark.asyncio
+async def test_personal_todo_client_uses_scoped_owner_idempotent_routes():
+    store = MemoryStore()
+    store.save("client-todos", {
+        "access_token": "todos-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        "refresh_token": "todos-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["tasks:create", "tasks:read", "tasks:manage"],
+    })
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/todos") and request.method == "POST":
+            return httpx.Response(201, json={
+                "task_id": "12345678-1234-4234-8234-123456789abc",
+                "task_type": "personal.todo",
+                "status": "queued",
+                "description": "Review EL_AI architecture",
+                "priority": "high",
+            })
+        if request.url.path.endswith("/todos") and request.method == "GET":
+            return httpx.Response(200, json={"todos": [], "count": 0, "limit": 20})
+        return httpx.Response(200, json={
+            "todo": {
+                "task_id": "12345678-1234-4234-8234-123456789abc",
+                "status": "succeeded",
+            },
+            "changed": True,
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-todos",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    created = await client.create_todo(
+        123456,
+        title="Review EL_AI architecture",
+        priority="high",
+        idempotency_key="telegram-update-todo-8001",
+        deadline_at="2026-12-01T18:00:00+04:00",
+    )
+    listed = await client.list_todos(123456)
+    completed = await client.complete_todo(
+        123456, "12345678-1234-4234-8234-123456789abc"
+    )
+    cancelled = await client.cancel_todo(
+        123456, "12345678-1234-4234-8234-123456789abc"
+    )
+
+    assert created["task_type"] == "personal.todo"
+    assert listed["count"] == 0
+    assert completed["changed"] is True
+    assert cancelled["todo"]["status"] == "succeeded"
+    assert requests[0].method == "POST"
+    assert requests[0].url.path == "/integrations/telegram/todos"
+    assert requests[0].headers["Idempotency-Key"] == "telegram-update-todo-8001"
+    assert requests[0].headers["X-Telegram-User-Id"] == "123456"
+    assert json.loads(requests[0].content) == {
+        "title": "Review EL_AI architecture",
+        "priority": "high",
+        "deadline_at": "2026-12-01T18:00:00+04:00",
+    }
+    assert requests[1].method == "GET"
+    assert requests[1].url.path == "/integrations/telegram/todos"
+    assert requests[1].url.params["status"] == "queued"
+    assert HubClient._route_template(str(requests[1].url)) == "/integrations/telegram/todos"
+    assert requests[2].url.path.endswith("/todos/12345678-1234-4234-8234-123456789abc/complete")
+    assert requests[3].url.path.endswith("/todos/12345678-1234-4234-8234-123456789abc/cancel")
+    assert HubClient._route_template(str(requests[2].url)).endswith("/todos/{todo_id}/complete")
+    assert HubClient._route_template(str(requests[3].url)).endswith("/todos/{todo_id}/cancel")
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_todo_client_rejects_invalid_input_before_network_io():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-invalid-todo",
+        MemoryStore(),
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ValueError):
+        await client.create_todo(
+            123, title=" ", idempotency_key="telegram-update-8002"
+        )
+    with pytest.raises(ValueError):
+        await client.create_todo(
+            123, title="valid", priority="wild", idempotency_key="telegram-update-8002"
+        )
+    with pytest.raises(ValueError):
+        await client.create_todo(
+            123,
+            title="valid",
+            idempotency_key="telegram-update-8002",
+            deadline_at="2026-12-01T18:00:00",
+        )
+    with pytest.raises(ValueError):
+        await client.list_todos(123, limit=51)
+    with pytest.raises(ValueError):
+        await client.list_todos(123, status="everything")
+    with pytest.raises(ValueError):
+        await client.complete_todo(123, "not-a-uuid")
+    assert calls == []
+    await client.close()
