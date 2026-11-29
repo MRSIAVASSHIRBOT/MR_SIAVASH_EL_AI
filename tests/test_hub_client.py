@@ -1491,7 +1491,7 @@ async def test_persisted_agent_plan_and_task_binding_use_versioned_owner_scoped_
                     "step_id": "collect",
                     "binding_id": binding_id,
                     "task_id": task_id,
-                    "status": "verified",
+                    "binding_status": "verified",
                     "reason_code": "worker_result_verified",
                     "execution_status": "succeeded",
                     "task_status": "succeeded",
