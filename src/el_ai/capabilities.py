@@ -85,7 +85,7 @@ ALIASES = {46: 13, 50: 14}
 CATALOGUE = tuple(
     Capability(
         *row,
-        status="implemented" if row[0] == 7 else "planned",
+        status="implemented" if row[0] in {7, 48} else "planned",
         alias_of=ALIASES.get(row[0]),
     ) for row in _ROWS
 )
