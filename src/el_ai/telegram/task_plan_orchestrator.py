@@ -121,6 +121,8 @@ async def advance_ready_plan_steps(
                                 step_id,
                             )
                             break
+                    if binding_conflict:
+                        continue
                     for step in plan.steps:
                         if step.task_id is None or step.step_id is None:
                             continue
