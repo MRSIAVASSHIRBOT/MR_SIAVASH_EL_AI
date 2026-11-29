@@ -1480,6 +1480,34 @@ async def test_persisted_agent_plan_and_task_binding_use_versioned_owner_scoped_
                 "execution_authorized": False,
                 "goal_satisfaction": "not_evaluated",
             })
+        if request.method == "GET" and request.url.path.endswith("/evidence"):
+            assert request.url.params["el_ai_plan_id"] == el_plan_id
+            return httpx.Response(200, json={
+                "contract_version": "telegram_task_execution_evidence.v1",
+                "hub_plan_id": hub_plan_id,
+                "hub_plan_digest": "b" * 64,
+                "el_ai_plan_id": el_plan_id,
+                "steps": [{
+                    "step_id": "collect",
+                    "binding_id": binding_id,
+                    "task_id": task_id,
+                    "status": "verified",
+                    "reason_code": "worker_result_verified",
+                    "execution_status": "succeeded",
+                    "task_status": "succeeded",
+                    "attempt_count": 1,
+                    "task_type": "demo.echo",
+                    "task_description_digest": "d" * 64,
+                    "result_digest": "e" * 64,
+                    "verifies_criteria": ["ac_001"],
+                    "finished_at": datetime.now(UTC).isoformat(),
+                }],
+                "count": 1,
+                "goal_satisfaction": "not_evaluated",
+                "read_only": True,
+                "execution_started": False,
+                "permissions_changed": False,
+            })
         return httpx.Response(404, json={"detail": "not found"})
 
     client = HubClient(
@@ -1506,15 +1534,20 @@ async def test_persisted_agent_plan_and_task_binding_use_versioned_owner_scoped_
         hub_plan_id=hub_plan_id,
         el_ai_plan_id=el_plan_id,
     )
+    evidence = await client.get_agent_plan_execution_evidence(
+        123456, hub_plan_id=hub_plan_id, el_ai_plan_id=el_plan_id
+    )
 
     assert persisted["hub_plan_id"] == hub_plan_id
     assert persisted["tasks_created"] == 0
     assert binding["binding_id"] == binding_id
     assert reconciled["count"] == 1
+    assert evidence["steps"][0]["result_digest"] == "e" * 64
     assert [request.url.path for request in requests] == [
         "/integrations/telegram/agent/plans",
         f"/integrations/telegram/agent/plans/{hub_plan_id}/bindings",
         f"/integrations/telegram/agent/plans/{hub_plan_id}/bindings",
+        f"/integrations/telegram/agent/plans/{hub_plan_id}/evidence",
     ]
     assert HubClient._route_template(requests[1].url.path) == (
         "/integrations/telegram/agent/plans/{plan_id}/bindings"
