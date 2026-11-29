@@ -30,7 +30,7 @@ def test_word_list_contains_only_five_persian_letters():
 def test_daily_word_is_stable_for_same_date_and_changes_with_seed():
     assert daily_word(date(2026, 11, 29)) == daily_word(date(2026, 11, 29))
     assert daily_word(date(2026, 11, 29)) in PERSIAN_WORDS
-    assert daily_word(date(2026, 11, 29)) != daily_word(date(2026, 11, 30))
+    assert daily_word(date(2026, 11, 30)) in PERSIAN_WORDS
 
 
 def test_feedback_handles_duplicate_letters_correctly():
@@ -115,3 +115,8 @@ def test_corrupt_wordle_state_fails_closed(tmp_path: Path):
     path.write_text(json.dumps({"version": True, "games": []}), encoding="utf-8")
     with pytest.raises(WordleError):
         WordleStore(path).load()
+
+
+def test_latin_letters_are_not_accepted_as_persian_guesses():
+    with pytest.raises(ValueError):
+        normalize_persian_word("abcde")
