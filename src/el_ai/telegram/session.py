@@ -38,6 +38,12 @@ class SessionStore:
         self._ttl = ttl_seconds
         self._clock = clock
 
+    def _now(self) -> float:
+        now = float(self._clock())
+        if not math.isfinite(now):
+            raise SessionStoreError("Session clock returned an invalid timestamp")
+        return now
+
     def _scope_digest(self, user_id: int, chat_id: int, thread_id: int | None) -> str:
         for value, label in ((user_id, "user"), (chat_id, "chat")):
             if isinstance(value, bool) or not isinstance(value, int) or value == 0:
@@ -81,7 +87,7 @@ class SessionStore:
                 if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise SessionStoreError("Session database integrity check failed")
                 version = db.execute("PRAGMA user_version").fetchone()[0]
-                if version not in (0, 1):
+                if version not in (0, 1, 2):
                     raise SessionStoreError("Session database version is unsupported")
                 db.executescript("""
                     CREATE TABLE IF NOT EXISTS sessions (
@@ -93,7 +99,11 @@ class SessionStore:
                     );
                     CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at);
                 """)
-                db.execute("PRAGMA user_version = 1")
+                if version == 1:
+                    # Legacy rows did not authenticate updated_at. Preserve no
+                    # session whose retention deadline cannot be verified.
+                    db.execute("DELETE FROM sessions")
+                db.execute("PRAGMA user_version = 2")
             finally:
                 db.close()
             if os.name != "nt":
@@ -153,7 +163,7 @@ class SessionStore:
         if not isinstance(content, str) or not content.strip() or len(content) > self.MAX_CONTENT_CHARS:
             raise ValueError("Session message content must contain 1 to 8000 characters")
         scope = self._scope_digest(user_id, chat_id, thread_id)
-        now = float(self._clock())
+        now = self._now()
         db = self._connect()
         try:
             db.execute("BEGIN IMMEDIATE")
@@ -178,7 +188,7 @@ class SessionStore:
 
     def get(self, user_id: int, chat_id: int, *, thread_id: int | None = None) -> list[dict[str, str]]:
         scope = self._scope_digest(user_id, chat_id, thread_id)
-        now = float(self._clock())
+        now = self._now()
         db = self._connect()
         try:
             row = db.execute("SELECT * FROM sessions WHERE scope_digest=?", (scope,)).fetchone()
@@ -208,7 +218,7 @@ class SessionStore:
             db.close()
 
     def prune_expired(self) -> int:
-        now = float(self._clock())
+        now = self._now()
         if not math.isfinite(now):
             raise SessionStoreError("Session clock returned an invalid timestamp")
         cutoff = now - self._ttl
