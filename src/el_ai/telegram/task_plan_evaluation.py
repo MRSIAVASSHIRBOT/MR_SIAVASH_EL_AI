@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -222,17 +224,93 @@ def _evaluate_acceptance_criteria(
     return tuple(evaluations)
 
 
+async def _reconciled_binding_indexes(
+    hub: HubClient, telegram_user_id: int, plan: TaskPlan
+) -> frozenset[int] | None:
+    """Return exact locally submitted steps proven by the current HUB binding ledger.
+
+    None means the HUB plan identity, digest, or binding snapshot could not be
+    verified. In that case callers must not read task results for this plan.
+    """
+    if plan.hub_plan_id is None:
+        return frozenset()
+    if (
+        not isinstance(plan.hub_plan_digest, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", plan.hub_plan_digest)
+    ):
+        return None
+    try:
+        response = await hub.list_agent_plan_bindings(
+            telegram_user_id,
+            hub_plan_id=plan.hub_plan_id,
+            el_ai_plan_id=plan.plan_id,
+        )
+    except (HubClientError, ValueError):
+        return None
+    if (
+        not isinstance(response, dict)
+        or response.get("hub_plan_digest") != plan.hub_plan_digest
+    ):
+        return None
+    bindings = response.get("bindings")
+    if not isinstance(bindings, list):
+        return None
+
+    expected: dict[str, tuple[int, str, str, tuple[str, ...]]] = {}
+    for index, step in enumerate(plan.steps):
+        if step.task_id is None or step.blocked_reason:
+            continue
+        if not isinstance(step.step_id, str) or not step.step_id:
+            return None
+        expected[step.step_id] = (
+            index,
+            step.task_id,
+            hashlib.sha256(step.description.encode("utf-8")).hexdigest(),
+            tuple(sorted(step.verifies_criteria)),
+        )
+    if len(bindings) != len(expected):
+        return None
+
+    reconciled: set[int] = set()
+    seen_steps: set[str] = set()
+    for binding in bindings:
+        if not isinstance(binding, dict):
+            return None
+        step_id = binding.get("step_id")
+        match = expected.get(step_id) if isinstance(step_id, str) else None
+        if match is None or step_id in seen_steps:
+            return None
+        index, task_id, description_digest, criteria = match
+        if (
+            binding.get("task_id") != task_id
+            or binding.get("task_description_digest") != description_digest
+            or not isinstance(binding.get("verifies_criteria"), list)
+            or tuple(sorted(binding["verifies_criteria"])) != criteria
+        ):
+            return None
+        seen_steps.add(step_id)
+        reconciled.add(index)
+    return frozenset(reconciled)
+
+
 async def evaluate_task_plan_evidence(
     hub: HubClient, telegram_user_id: int, plan: TaskPlan
 ) -> PlanEvidenceReport:
     """Collect a bounded read-only evidence snapshot for a plan's submitted steps."""
     semaphore = asyncio.Semaphore(4)
+    reconciled_indexes = await _reconciled_binding_indexes(
+        hub, telegram_user_id, plan
+    ) if plan.hub_plan_id is not None else None
 
     async def read_step(index: int, task_id: str | None, blocked: bool) -> StepEvidence:
         if blocked:
             return StepEvidence(index, "blocked", "blocked")
         if task_id is None:
             return StepEvidence(index, "not_submitted", "not_submitted")
+        if plan.hub_plan_id is not None and (
+            reconciled_indexes is None or index not in reconciled_indexes
+        ):
+            return StepEvidence(index, "unknown", "unknown")
         async with semaphore:
             return await _read_step_evidence(hub, telegram_user_id, index, task_id)
 
