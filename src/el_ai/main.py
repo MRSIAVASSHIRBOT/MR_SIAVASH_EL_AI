@@ -1734,6 +1734,8 @@ async def _owner_hub_command(
 PUBLIC_BOT_COMMANDS = (
     {"command": "start", "description": "شروع گفتگو"},
     {"command": "help", "description": "راهنمای امکانات"},
+    {"command": "poll", "description": "ساخت نظرسنجی"},
+    {"command": "quiz", "description": "ساخت آزمون"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
