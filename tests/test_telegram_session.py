@@ -87,3 +87,23 @@ def test_session_database_has_private_permissions(tmp_path):
         row = db.execute("SELECT scope_digest, encrypted_messages FROM sessions").fetchone()
     assert len(row[0]) == 64
     assert b"secret" not in bytes(row[1])
+
+
+def test_session_rejects_updated_at_tampering_and_prunes_corrupted_row(tmp_path):
+    now = [10_000.0]
+    store = _store(tmp_path, ttl_seconds=60, clock=lambda: now[0])
+    store.append(1, 2, "user", "authenticated timestamp")
+
+    with sqlite3.connect(tmp_path / "sessions.sqlite3") as db:
+        db.execute(
+            "UPDATE sessions SET updated_at = ?",
+            (now[0] + 30 * 24 * 60 * 60,),
+        )
+
+    with pytest.raises(SessionStoreError, match="authentication"):
+        store.get(1, 2)
+    with pytest.raises(SessionStoreError, match="authentication"):
+        store.append(1, 2, "assistant", "must not append to tampered session")
+
+    assert store.prune_expired() == 1
+    assert store.get(1, 2) == []
