@@ -96,6 +96,16 @@ def _write_pdf(writer: PdfWriter, limits: PdfLimits) -> bytes:
     return result
 
 
+def inspect_pdf(
+    payload: bytes,
+    *,
+    limits: PdfLimits = DEFAULT_PDF_LIMITS,
+) -> tuple[int, int]:
+    """Return page count and byte length after the same strict validation as processing."""
+    reader = _load_pdf(payload, limits)
+    return len(reader.pages), len(payload)
+
+
 def merge_pdfs(
     documents: Iterable[bytes],
     *,
