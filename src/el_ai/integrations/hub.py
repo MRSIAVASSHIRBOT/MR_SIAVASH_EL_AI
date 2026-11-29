@@ -1333,6 +1333,8 @@ class HubClient:
             result.get("contract_version") != "telegram_task_plan_bindings.v1"
             or result.get("hub_plan_id") != normalized_hub_plan
             or result.get("el_ai_plan_id") != normalized_local_plan
+            or not isinstance(result.get("hub_plan_digest"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", result["hub_plan_digest"])
             or not isinstance(bindings, list)
             or len(bindings) > 8
             or result.get("count") != len(bindings)
@@ -1357,6 +1359,8 @@ class HubClient:
                 or not isinstance(binding.get("verifies_criteria"), list)
                 or not isinstance(binding.get("step_digest"), str)
                 or not re.fullmatch(r"[0-9a-f]{64}", binding["step_digest"])
+                or not isinstance(binding.get("task_description_digest"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", binding["task_description_digest"])
             ):
                 raise HubClientError("Hub returned duplicate or malformed task-plan bindings")
             seen_steps.add(step)
