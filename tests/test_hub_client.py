@@ -1494,3 +1494,96 @@ def test_render_private_network_hub_url_requires_explicit_allowlist():
             MemoryStore(),
             allow_render_private_network=True,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_create_and_list_private_memory_notes_use_scoped_idempotent_routes():
+    store = MemoryStore()
+    store.save("client-notes", {
+        "access_token": "notes-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        "refresh_token": "notes-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["memory:search", "memory:write"],
+    })
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "POST":
+            return httpx.Response(201, json={
+                "memory_id": "12345678-1234-4234-8234-123456789abc",
+                "category": "work ai",
+                "content": "review architecture",
+                "created": True,
+            })
+        return httpx.Response(200, json={"entries": [], "count": 0})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-notes",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    created = await client.create_memory(
+        123456,
+        category="work ai",
+        content="review architecture",
+        idempotency_key="telegram-update-9001",
+    )
+    listed = await client.list_memory(123456, limit=7)
+
+    assert created["created"] is True
+    assert listed["count"] == 0
+    assert requests[0].method == "POST"
+    assert requests[0].url.path == "/integrations/telegram/memory"
+    assert requests[0].headers["Idempotency-Key"] == "telegram-update-9001"
+    assert requests[0].headers["X-Telegram-User-Id"] == "123456"
+    assert json.loads(requests[0].content) == {
+        "memory_type": "unspecified",
+        "memory_stage": "retained",
+        "category": "work ai",
+        "content": "review architecture",
+        "provenance": "telegram-owner-authored",
+        "confidence": 0.7,
+    }
+    assert requests[1].method == "GET"
+    assert requests[1].url.path == "/integrations/telegram/memory"
+    assert requests[1].url.params["limit"] == "7"
+    assert HubClient._route_template(str(requests[1].url)) == "/integrations/telegram/memory"
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_create_memory_rejects_invalid_note_before_network_io():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(201, json={"created": True})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-invalid-note",
+        MemoryStore(),
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ValueError):
+        await client.create_memory(
+            123,
+            category=" ",
+            content="text",
+            idempotency_key="note-1",
+        )
+    with pytest.raises(ValueError):
+        await client.create_memory(
+            123,
+            category="category",
+            content="text",
+            idempotency_key="bad key with spaces",
+        )
+    with pytest.raises(ValueError):
+        await client.list_memory(123, limit=51)
+    assert calls == []
+    await client.close()
