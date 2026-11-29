@@ -477,7 +477,7 @@ async def test_send_poll_rejects_invalid_poll_and_quiz_options_before_network_io
 @pytest.mark.asyncio
 async def test_send_photo_uploads_valid_png_with_safe_multipart_fields():
     calls = []
-    png = b"\\x89PNG\\r\\n\\x1a\\n" + b"fake-image-payload"
+    png = bytes.fromhex("89504e470d0a1a0a") + b"fake-image-payload"
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = request.read()
@@ -500,7 +500,7 @@ async def test_send_photo_uploads_valid_png_with_safe_multipart_fields():
 @pytest.mark.asyncio
 async def test_send_photo_rejects_invalid_signature_filename_and_caption():
     api = TelegramBotAPI("123:abcdefghijklmnop")
-    png = b"\\x89PNG\\r\\n\\x1a\\n" + b"image"
+    png = bytes.fromhex("89504e470d0a1a0a") + b"image"
     with pytest.raises(ValueError, match="signature"):
         await api.send_photo(900, b"not an image", filename="image.png")
     with pytest.raises(ValueError, match="filename"):
