@@ -35,6 +35,7 @@ def test_runtime_documentation_keeps_cloudflare_bridge_legacy_only() -> None:
     assert "The default zero-cost topology" in readme
     assert "TELEGRAM_TRANSPORT=local_polling" in readme
     assert "TELEGRAM_TRANSPORT=cloudflare_bridge" not in readme.split("## Zero-cost local operation", 1)[1].split("## Owner Telegram commands", 1)[0]
+    assert "For the Cloudflare bridge runtime, configure the bridge variables" not in readme
     assert "Legacy Cloudflare Telegram Bridge Compatibility Runbook" in runbook
     assert "Historical compatibility procedure" in runbook
     assert "Historical Cloudflare Telegram Edge Bridge" in edge_reference
