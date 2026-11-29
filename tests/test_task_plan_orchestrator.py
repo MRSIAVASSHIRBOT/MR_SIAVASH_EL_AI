@@ -614,6 +614,7 @@ async def test_persisted_plan_binding_reconciliation_failure_fails_closed(tmp_pa
     assert hub.create_attempts == 0
     assert hub.get_calls == []
     assert hub.binding_calls == []
+    assert hub.binding_calls == []
 
 
 async def test_persisted_plan_binding_conflict_blocks_dependent_dispatch(tmp_path):
