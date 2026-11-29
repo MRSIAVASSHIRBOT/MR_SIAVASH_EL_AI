@@ -2719,3 +2719,42 @@ def test_taskplanrun_fails_closed_when_persisted_binding_reconciliation_is_unava
     assert "هیچ مرحلهٔ جدیدی ارسال نشد" in response
     assert created == []
     assert store.get_for_user(plan.plan_id, 123).submitted_count == 0
+
+
+def test_taskplanrun_rejects_remote_only_binding_for_unsubmitted_step(tmp_path):
+    from el_ai.telegram.task_plan import TaskPlanStore
+
+    store = TaskPlanStore(tmp_path / "task-plans-orphan-binding.json")
+    plan = store.create_from_contract(
+        123,
+        "demo.build",
+        _agent_plan_contract_v1(),
+        hub_plan_id="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    )
+    created = []
+
+    class FakeHub:
+        async def list_agent_plan_bindings(self, _owner, hub_plan_id, el_ai_plan_id):
+            return {
+                "bindings": [{
+                    "step_id": "review",
+                    "task_id": "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa",
+                }]
+            }
+
+        async def create_task(self, *_args, **_kwargs):
+            created.append(True)
+            return {"task_id": "dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb"}
+
+    response = asyncio.run(_owner_hub_command(
+        f"/taskplanrun {plan.plan_id}",
+        telegram_user_id=123,
+        update_id=143,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+
+    assert "binding ماندگار Hub با checkpoint محلی تطبیق ندارد" in response
+    assert created == []
+    assert store.get_for_user(plan.plan_id, 123).submitted_count == 0
