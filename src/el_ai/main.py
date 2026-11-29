@@ -668,11 +668,10 @@ async def _owner_hub_command(
                     if exc.status_code == 409:
                         return "این Todo دیگر باز نیست؛ فهرست را تازه کن."
                     raise
-                todo = result.get("todo")
                 changed = result.get("changed") is True
                 action_label = "انجام شد" if action == "done" else "لغو شد"
                 if not changed:
-                    return f"این Todo قبلاً در همین وضعیت قرار گرفته است."
+                    return "این Todo قبلاً در همین وضعیت قرار گرفته است."
                 return f"Todo {action_label}: {todo_id}"
             return "عملیات نامعتبر است؛ از add، list، done یا cancel استفاده کن."
         if command == "/note":
