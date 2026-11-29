@@ -20,7 +20,6 @@ TASK_C = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 HUB_PLAN_ID = "dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb"
 
 
-
 def _versioned_plan_contract():
     return {
         "contract_version": "telegram_agent_plan.v1",
