@@ -2604,10 +2604,12 @@ def test_pomodoro_scheduler_sends_one_durable_completion_notification(tmp_path):
     assert completed.notification_state == "sent"
 
 
-def test_bookmark_and_pomodoro_are_owner_only_commands():
+def test_bookmark_habit_and_pomodoro_are_owner_only_commands():
     public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
     owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
     assert "bookmark" not in public_names
+    assert "habit" not in public_names
     assert "pomodoro" not in public_names
     assert "bookmark" in owner_names
+    assert "habit" in owner_names
     assert "pomodoro" in owner_names

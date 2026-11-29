@@ -12,6 +12,7 @@ dependencies = [
   "keyring>=25,<27",
   "python-dotenv>=1.0,<2.0",
   "cryptography>=50.0.0,<51.0.0",
+  "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
