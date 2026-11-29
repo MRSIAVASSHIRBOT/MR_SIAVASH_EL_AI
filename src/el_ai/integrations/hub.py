@@ -982,7 +982,7 @@ class HubClient:
         """Create one private personal Todo in Hub with update-level idempotency."""
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 500:
             raise ValueError("Todo title must contain 1 to 500 characters")
-        if priority not in {"low", "normal", "high", "urgent"}:
+        if not isinstance(priority, str) or priority not in {"low", "normal", "high", "urgent"}:
             raise ValueError("Todo priority is invalid")
         if (
             not isinstance(idempotency_key, str)
@@ -1024,7 +1024,7 @@ class HubClient:
         allowed_statuses = {"queued", "running", "waiting_approval", "succeeded", "failed", "cancelled", "rejected"}
         params: dict[str, str | int] = {"limit": limit}
         if status is not None:
-            if status not in allowed_statuses:
+            if not isinstance(status, str) or status not in allowed_statuses:
                 raise ValueError("Todo status filter is invalid")
             params["status"] = status
         return await self._authorized(
