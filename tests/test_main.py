@@ -2559,7 +2559,6 @@ def test_personal_todo_commands_validate_and_report_missing_scopes():
 
 
 def test_ai_agent_plan_uses_persisted_hub_plan_reference_when_supported(tmp_path):
-    from el_ai.integrations.hub import HubClientError
     from el_ai.telegram.task_plan import TaskPlanStore
 
     store = TaskPlanStore(tmp_path / "persisted-agent-plans.json")
