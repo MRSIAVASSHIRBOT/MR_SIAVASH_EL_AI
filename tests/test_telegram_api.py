@@ -473,3 +473,40 @@ async def test_send_poll_rejects_invalid_poll_and_quiz_options_before_network_io
             await api.send_poll(*args[:3], **args[3])
     assert calls == []
     await api.close()
+
+@pytest.mark.asyncio
+async def test_send_photo_uploads_valid_png_with_safe_multipart_fields():
+    calls = []
+    png = bytes.fromhex("89504e470d0a1a0a") + b"fake-image-payload"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read()
+        calls.append((request, body))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 90}})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    result = await api.send_photo(900, png, filename="generated-image.png", caption="AI image")
+    assert result["message_id"] == 90
+    request, body = calls[0]
+    assert request.url.path.endswith("sendPhoto")
+    assert request.headers["content-type"].startswith("multipart/form-data; boundary=")
+    assert b'name="chat_id"' in body and b"900" in body
+    assert b'filename="generated-image.png"' in body
+    assert b"Content-Type: image/png" in body
+    assert png in body
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_photo_rejects_invalid_signature_filename_and_caption():
+    api = TelegramBotAPI("123:abcdefghijklmnop")
+    png = bytes.fromhex("89504e470d0a1a0a") + b"image"
+    with pytest.raises(ValueError, match="signature"):
+        await api.send_photo(900, b"not an image", filename="image.png")
+    with pytest.raises(ValueError, match="filename"):
+        await api.send_photo(900, png, filename="../image.png")
+    with pytest.raises(ValueError, match="chat ID"):
+        await api.send_photo(True, png, filename="image.png")
+    with pytest.raises(ValueError, match="caption"):
+        await api.send_photo(900, png, filename="image.png", caption="😀" * 513)
+    await api.close()

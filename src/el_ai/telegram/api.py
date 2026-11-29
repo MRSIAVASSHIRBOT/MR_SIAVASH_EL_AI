@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 
+MAX_TELEGRAM_PHOTO_BYTES = 10_000_000
 MAX_TELEGRAM_VIDEO_BYTES = 48_000_000
 MAX_TELEGRAM_DOCUMENT_BYTES = 48_000_000
 
@@ -284,6 +285,52 @@ class TelegramBotAPI:
         if correct_option_id is not None:
             payload["correct_option_id"] = correct_option_id
         return await self.call("sendPoll", payload)
+
+
+    async def send_photo(
+        self,
+        chat_id: int,
+        photo: bytes,
+        *,
+        filename: str,
+        caption: str | None = None,
+    ) -> Any:
+        """Upload a bounded JPEG or PNG photo to Telegram."""
+        if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id <= 0:
+            raise ValueError("Telegram chat ID must be a positive integer")
+        if not isinstance(photo, bytes) or not 1 <= len(photo) <= MAX_TELEGRAM_PHOTO_BYTES:
+            raise ValueError("Telegram photo must be non-empty and within the upload limit")
+        if not isinstance(filename, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:png|jpg|jpeg)", filename
+        ):
+            raise ValueError("Telegram photo filename is invalid")
+        if photo.startswith(b"\x89PNG\r\n\x1a\n"):
+            content_type = "image/png"
+        elif photo.startswith(b"\xff\xd8\xff"):
+            content_type = "image/jpeg"
+        else:
+            raise ValueError("Telegram photo must contain a valid PNG or JPEG signature")
+        if caption is not None and (
+            not isinstance(caption, str) or _utf16_length(caption) > 1024
+        ):
+            raise ValueError("Telegram photo caption exceeds the UTF-16 limit")
+
+        data = {"chat_id": str(chat_id)}
+        if caption:
+            data["caption"] = caption
+        try:
+            response = await self._client.post(
+                "sendPhoto",
+                data=data,
+                files={"photo": (filename, photo, content_type)},
+                timeout=httpx.Timeout(120),
+            )
+        except httpx.HTTPError:
+            raise TelegramAPIError("Telegram photo upload failed") from None
+        return _decode_telegram_response(
+            response,
+            operation_error="Telegram photo upload failed",
+        )
 
 
     async def send_video(
