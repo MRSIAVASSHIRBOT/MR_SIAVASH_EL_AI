@@ -33,6 +33,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/status",
     "/integrations/telegram/tools",
     "/integrations/telegram/agent/plan-preview",
+    "/integrations/telegram/agent/plans",
     "/integrations/telegram/tasks",
     "/integrations/telegram/todos",
     "/integrations/telegram/memory",
@@ -138,6 +139,16 @@ class HubClient:
                 return f"{memory_prefix}{{memory_id}}"
             if len(suffix) == 2 and suffix[0] and suffix[1] == "approve":
                 return f"{memory_prefix}{{memory_id}}/approve"
+        agent_plan_prefix = "/integrations/telegram/agent/plans/"
+        if path_only.startswith(agent_plan_prefix):
+            suffix = path_only[len(agent_plan_prefix):].split("/")
+            if (
+                len(suffix) == 2
+                and suffix[0]
+                and suffix[1] == "bindings"
+                and _canonical_request_id(suffix[0]) is not None
+            ):
+                return f"{agent_plan_prefix}{{plan_id}}/bindings"
         todo_prefix = "/integrations/telegram/todos/"
         if path_only.startswith(todo_prefix):
             suffix = path_only[len(todo_prefix):].split("/")
@@ -1200,6 +1211,157 @@ class HubClient:
             telegram_user_id,
             {"goal": goal.strip(), "provider_mode": provider_mode},
         )
+
+    async def create_persisted_agent_plan(
+        self,
+        telegram_user_id: int,
+        goal: str,
+        *,
+        provider_mode: str = "local",
+        expires_in_seconds: int = 900,
+    ) -> dict[str, object]:
+        """Create an encrypted, owner/client-bound HUB WorkOrder plan without executing it."""
+        if not isinstance(goal, str) or not goal.strip() or len(goal) > 1_000:
+            raise ValueError("Agent planning goal must contain 1 to 1000 characters")
+        if provider_mode not in {"local", "remote"}:
+            raise ValueError("Agent planning provider mode must be local or remote")
+        if (
+            isinstance(expires_in_seconds, bool)
+            or not isinstance(expires_in_seconds, int)
+            or not 60 <= expires_in_seconds <= 86_400
+        ):
+            raise ValueError("Persisted plan lifetime must be between 60 and 86400 seconds")
+        result = await self._authorized(
+            "POST",
+            "/integrations/telegram/agent/plans",
+            telegram_user_id,
+            {
+                "goal": goal.strip(),
+                "provider_mode": provider_mode,
+                "expires_in_seconds": expires_in_seconds,
+            },
+        )
+        plan_id = _canonical_request_id(result.get("hub_plan_id"))
+        digest = result.get("hub_plan_digest")
+        if (
+            result.get("contract_version") != "telegram_persisted_agent_plan.v1"
+            or plan_id is None
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or result.get("provider_mode") != provider_mode
+            or result.get("execution_started") is not False
+            or type(result.get("tasks_created")) is not int
+            or result.get("tasks_created") != 0
+            or not isinstance(result.get("plan_contract"), dict)
+            or result["plan_contract"].get("contract_version") != "telegram_agent_plan.v1"
+        ):
+            raise HubClientError("Hub returned an invalid persisted agent-plan contract")
+        for revision_name in ("work_order_revision", "plan_revision"):
+            revision = result.get(revision_name)
+            if type(revision) is not int or revision < 1:
+                raise HubClientError("Hub returned invalid persisted plan revision metadata")
+        if not isinstance(result.get("work_order_digest"), str) or not re.fullmatch(
+            r"[0-9a-f]{64}", result["work_order_digest"]
+        ):
+            raise HubClientError("Hub returned an invalid WorkOrder digest")
+        return result
+
+    async def bind_agent_plan_task(
+        self,
+        telegram_user_id: int,
+        *,
+        hub_plan_id: str,
+        el_ai_plan_id: str,
+        step_id: str,
+        task_id: str,
+    ) -> dict[str, object]:
+        """Persist an idempotent binding; all step semantics are derived by HUB."""
+        normalized_hub_plan = _canonical_request_id(hub_plan_id)
+        normalized_local_plan = _canonical_request_id(el_ai_plan_id)
+        normalized_task = _canonical_request_id(task_id)
+        if (
+            normalized_hub_plan is None
+            or normalized_local_plan is None
+            or normalized_task is None
+            or not isinstance(step_id, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", step_id)
+        ):
+            raise ValueError("Task-plan binding identifiers are invalid")
+        result = await self._authorized(
+            "POST",
+            f"/integrations/telegram/agent/plans/{normalized_hub_plan}/bindings",
+            telegram_user_id,
+            {
+                "el_ai_plan_id": normalized_local_plan,
+                "step_id": step_id,
+                "task_id": normalized_task,
+            },
+        )
+        if (
+            result.get("contract_version") != "telegram_task_plan_binding.v1"
+            or result.get("hub_plan_id") != normalized_hub_plan
+            or result.get("el_ai_plan_id") != normalized_local_plan
+            or result.get("step_id") != step_id
+            or result.get("task_id") != normalized_task
+            or _canonical_request_id(result.get("binding_id")) is None
+            or not isinstance(result.get("step_digest"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", result["step_digest"])
+            or not isinstance(result.get("created"), bool)
+        ):
+            raise HubClientError("Hub returned a mismatched task-plan binding")
+        return result
+
+    async def list_agent_plan_bindings(
+        self,
+        telegram_user_id: int,
+        *,
+        hub_plan_id: str,
+        el_ai_plan_id: str,
+    ) -> dict[str, object]:
+        """Read bounded binding metadata for one exact HUB/EL_AI plan pair."""
+        normalized_hub_plan = _canonical_request_id(hub_plan_id)
+        normalized_local_plan = _canonical_request_id(el_ai_plan_id)
+        if normalized_hub_plan is None or normalized_local_plan is None:
+            raise ValueError("Task-plan identifiers are invalid")
+        path = (
+            f"/integrations/telegram/agent/plans/{normalized_hub_plan}/bindings?"
+            + urlencode({"el_ai_plan_id": normalized_local_plan})
+        )
+        result = await self._authorized("GET", path, telegram_user_id, {})
+        bindings = result.get("bindings")
+        if (
+            result.get("contract_version") != "telegram_task_plan_bindings.v1"
+            or result.get("hub_plan_id") != normalized_hub_plan
+            or result.get("el_ai_plan_id") != normalized_local_plan
+            or not isinstance(bindings, list)
+            or len(bindings) > 8
+            or result.get("count") != len(bindings)
+            or result.get("execution_authorized") is not False
+            or result.get("goal_satisfaction") != "not_evaluated"
+        ):
+            raise HubClientError("Hub returned an invalid task-plan binding reconciliation response")
+        seen_steps: set[str] = set()
+        seen_tasks: set[str] = set()
+        for binding in bindings:
+            if not isinstance(binding, dict):
+                raise HubClientError("Hub returned an invalid task-plan binding item")
+            step = binding.get("step_id")
+            task = _canonical_request_id(binding.get("task_id"))
+            if (
+                not isinstance(step, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", step)
+                or task is None
+                or step in seen_steps
+                or task in seen_tasks
+                or not isinstance(binding.get("required_capabilities"), list)
+                or not isinstance(binding.get("verifies_criteria"), list)
+                or not isinstance(binding.get("step_digest"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", binding["step_digest"])
+            ):
+                raise HubClientError("Hub returned duplicate or malformed task-plan bindings")
+            seen_steps.add(step)
+            seen_tasks.add(task)
+        return result
 
     async def create_task(
         self, telegram_user_id: int, task_type: str, description: str, idempotency_key: str
