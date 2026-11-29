@@ -52,7 +52,6 @@ class FakeHub:
             task_id = binding["task_id"]
             task_status = self.tasks.get(task_id, {}).get("status", "unknown")
             result = self.results.get(task_id)
-            terminal = task_status in {"succeeded", "failed", "cancelled", "rejected"}
             execution_status = (
                 "succeeded" if task_status == "succeeded" and result is not None
                 else "failed" if task_status in {"failed", "cancelled", "rejected"}
