@@ -1212,6 +1212,172 @@ class HubClient:
             {"goal": goal.strip(), "provider_mode": provider_mode},
         )
 
+    @staticmethod
+    def _require_canonical_uuid(value: object, label: str) -> str:
+        if not isinstance(value, str):
+            raise HubClientError(f"Hub returned an invalid {label}")
+        try:
+            canonical = str(UUID(value))
+        except (ValueError, AttributeError):
+            raise HubClientError(f"Hub returned an invalid {label}") from None
+        if canonical != value:
+            raise HubClientError(f"Hub returned a non-canonical {label}")
+        return canonical
+
+    async def create_persisted_agent_plan(
+        self,
+        telegram_user_id: int,
+        goal: str,
+        *,
+        provider_mode: str = "local",
+        expires_in_seconds: int = 900,
+    ) -> dict[str, object]:
+        """Create an encrypted Hub plan without creating or running tasks."""
+        if not isinstance(goal, str) or not goal.strip() or len(goal) > 1_000:
+            raise ValueError("Agent planning goal must contain 1 to 1000 characters")
+        if provider_mode not in {"local", "remote"}:
+            raise ValueError("Agent planning provider mode must be local or remote")
+        if (
+            isinstance(expires_in_seconds, bool)
+            or not isinstance(expires_in_seconds, int)
+            or not 60 <= expires_in_seconds <= 86_400
+        ):
+            raise ValueError("Persisted plan expiry must be between 60 and 86400 seconds")
+        result = await self._authorized(
+            "POST",
+            "/integrations/telegram/agent/plans",
+            telegram_user_id,
+            {
+                "goal": goal.strip(),
+                "provider_mode": provider_mode,
+                "expires_in_seconds": expires_in_seconds,
+            },
+        )
+        self._require_canonical_uuid(result.get("hub_plan_id"), "Hub plan ID")
+        for field in ("hub_plan_digest", "work_order_digest"):
+            value = result.get(field)
+            if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+                raise HubClientError("Hub returned an invalid persisted plan digest")
+        for field in ("work_order_revision", "plan_revision"):
+            value = result.get(field)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise HubClientError("Hub returned an invalid persisted plan revision")
+        expires_at = result.get("expires_at")
+        if not isinstance(expires_at, str):
+            raise HubClientError("Hub returned an invalid persisted plan expiry")
+        try:
+            parsed_expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise HubClientError("Hub returned an invalid persisted plan expiry") from None
+        if parsed_expiry.tzinfo is None:
+            raise HubClientError("Hub returned a timezone-naive persisted plan expiry")
+        if (
+            result.get("contract_version") != "telegram_persisted_agent_plan.v1"
+            or result.get("provider_mode") != provider_mode
+            or not isinstance(result.get("provider"), str)
+            or not result["provider"]
+            or not isinstance(result.get("model"), str)
+            or not result["model"]
+            or not isinstance(result.get("steps"), list)
+            or not 2 <= len(result["steps"]) <= 8
+            or not isinstance(result.get("plan_contract"), dict)
+            or result.get("execution_started") is not False
+            or type(result.get("tasks_created")) is not int
+            or result.get("tasks_created") != 0
+        ):
+            raise HubClientError("Hub returned an invalid persisted Telegram plan contract")
+        return result
+
+    async def bind_agent_plan_task(
+        self,
+        telegram_user_id: int,
+        hub_plan_id: str,
+        el_ai_plan_id: str,
+        step_id: str,
+        task_id: str,
+    ) -> dict[str, object]:
+        """Record the exact persisted-plan step for an existing Hub task."""
+        hub_plan_id = self._require_canonical_uuid(hub_plan_id, "Hub plan ID")
+        el_ai_plan_id = self._require_canonical_uuid(el_ai_plan_id, "EL_AI plan ID")
+        task_id = self._require_canonical_uuid(task_id, "task ID")
+        if not isinstance(step_id, str) or re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", step_id) is None:
+            raise ValueError("Agent plan step ID is invalid")
+        result = await self._authorized(
+            "POST",
+            f"/integrations/telegram/agent/plans/{hub_plan_id}/bindings",
+            telegram_user_id,
+            {
+                "el_ai_plan_id": el_ai_plan_id,
+                "step_id": step_id,
+                "task_id": task_id,
+            },
+        )
+        for field in ("binding_id", "hub_plan_id", "el_ai_plan_id", "task_id"):
+            self._require_canonical_uuid(result.get(field), field)
+        if (
+            result.get("contract_version") != "telegram_task_plan_binding.v1"
+            or result.get("hub_plan_id") != hub_plan_id
+            or result.get("el_ai_plan_id") != el_ai_plan_id
+            or result.get("task_id") != task_id
+            or result.get("step_id") != step_id
+            or not isinstance(result.get("step_digest"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", result["step_digest"]) is None
+            or not isinstance(result.get("created"), bool)
+            or not isinstance(result.get("expires_at"), str)
+        ):
+            raise HubClientError("Hub returned an invalid Telegram plan-step binding")
+        try:
+            expiry = datetime.fromisoformat(result["expires_at"].replace("Z", "+00:00"))
+        except ValueError:
+            raise HubClientError("Hub returned an invalid task-plan binding expiry") from None
+        if expiry.tzinfo is None:
+            raise HubClientError("Hub returned a timezone-naive task-plan binding expiry")
+        return result
+
+    async def list_agent_plan_bindings(
+        self,
+        telegram_user_id: int,
+        hub_plan_id: str,
+        el_ai_plan_id: str,
+    ) -> dict[str, object]:
+        """Reconcile metadata-only bindings for one exact paired-client plan."""
+        hub_plan_id = self._require_canonical_uuid(hub_plan_id, "Hub plan ID")
+        el_ai_plan_id = self._require_canonical_uuid(el_ai_plan_id, "EL_AI plan ID")
+        query = urlencode({"el_ai_plan_id": el_ai_plan_id})
+        result = await self._authorized(
+            "GET",
+            f"/integrations/telegram/agent/plans/{hub_plan_id}/bindings?{query}",
+            telegram_user_id,
+        )
+        bindings = result.get("bindings")
+        if (
+            result.get("contract_version") != "telegram_task_plan_bindings.v1"
+            or result.get("hub_plan_id") != hub_plan_id
+            or result.get("el_ai_plan_id") != el_ai_plan_id
+            or not isinstance(bindings, list)
+            or len(bindings) > 8
+            or type(result.get("count")) is not int
+            or result.get("count") != len(bindings)
+            or result.get("execution_authorized") is not False
+            or result.get("goal_satisfaction") != "not_evaluated"
+        ):
+            raise HubClientError("Hub returned an invalid Telegram plan-binding reconciliation")
+        for item in bindings:
+            if not isinstance(item, dict):
+                raise HubClientError("Hub returned an invalid Telegram plan-binding entry")
+            for field in ("binding_id", "task_id"):
+                self._require_canonical_uuid(item.get(field), field)
+            if (
+                not isinstance(item.get("step_id"), str)
+                or re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", item["step_id"]) is None
+                or not isinstance(item.get("step_digest"), str)
+                or re.fullmatch(r"[0-9a-f]{64}", item["step_digest"]) is None
+                or not isinstance(item.get("required_capabilities"), list)
+                or not isinstance(item.get("verifies_criteria"), list)
+            ):
+                raise HubClientError("Hub returned an invalid Telegram plan-binding entry")
+        return result
+
     async def create_task(
         self, telegram_user_id: int, task_type: str, description: str, idempotency_key: str
     ) -> dict[str, object]:
