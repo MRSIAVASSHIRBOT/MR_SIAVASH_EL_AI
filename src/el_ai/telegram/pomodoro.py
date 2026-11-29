@@ -243,11 +243,14 @@ class PomodoroStore:
         for item in sessions:
             if item.telegram_user_id == telegram_user_id and item.status == "running":
                 stopped = PomodoroSession(
-                    **{
-                        **item.__dict__,
-                        "status": "cancelled",
-                        "notification_state": "pending",
-                    }
+                    session_id=item.session_id,
+                    telegram_user_id=item.telegram_user_id,
+                    duration_minutes=item.duration_minutes,
+                    started_at=item.started_at,
+                    deadline_at=item.deadline_at,
+                    notification_update_id=item.notification_update_id,
+                    status="cancelled",
+                    notification_state="pending",
                 )
                 updated.append(stopped)
             else:
