@@ -1354,6 +1354,8 @@ class HubClient:
             result.get("contract_version") != "telegram_task_plan_bindings.v1"
             or result.get("hub_plan_id") != hub_plan_id
             or result.get("el_ai_plan_id") != el_ai_plan_id
+            or not isinstance(result.get("hub_plan_digest"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", result["hub_plan_digest"]) is None
             or not isinstance(bindings, list)
             or len(bindings) > 8
             or type(result.get("count")) is not int
@@ -1372,6 +1374,8 @@ class HubClient:
                 or re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", item["step_id"]) is None
                 or not isinstance(item.get("step_digest"), str)
                 or re.fullmatch(r"[0-9a-f]{64}", item["step_digest"]) is None
+                or not isinstance(item.get("task_description_digest"), str)
+                or re.fullmatch(r"[0-9a-f]{64}", item["task_description_digest"]) is None
                 or not isinstance(item.get("required_capabilities"), list)
                 or not isinstance(item.get("verifies_criteria"), list)
             ):
