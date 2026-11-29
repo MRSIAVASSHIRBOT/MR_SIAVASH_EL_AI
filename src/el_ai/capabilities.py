@@ -83,7 +83,11 @@ _ROWS = (
 
 ALIASES = {46: 13, 50: 14}
 CATALOGUE = tuple(
-    Capability(*row, alias_of=ALIASES.get(row[0])) for row in _ROWS
+    Capability(
+        *row,
+        status="implemented" if row[0] == 7 else "planned",
+        alias_of=ALIASES.get(row[0]),
+    ) for row in _ROWS
 )
 
 
@@ -99,13 +103,14 @@ def format_capability_catalogue(*, include_aliases: bool = True) -> str:
     items = list_capabilities(include_aliases=include_aliases)
     lines = [
         "فهرست قابلیت‌های درخواستی MR_SIAVASH_EL_AI",
-        "وضعیت: در نقشه راه؛ فعال‌بودن هیچ قابلیت جدیدی از این فهرست ادعا نمی‌شود.",
+        "وضعیت هر مورد جداگانه مشخص شده است؛ قابلیت‌های برنامه‌ریزی‌شده هنوز فعال نیستند.",
         f"تعداد موارد: {len(items)}",
         "",
     ]
     for item in items:
         suffix = f" (جایگزین #{item.alias_of})" if item.alias_of else ""
-        lines.append(f"{item.id}. {item.title}{suffix} — برنامه‌ریزی‌شده")
+        status_label = "فعال" if item.status == "implemented" else "برنامه‌ریزی‌شده"
+        lines.append(f"{item.id}. {item.title}{suffix} — {status_label}")
     lines.append("")
     lines.append("برای وضعیت اجرایی هر قابلیت، مستندات و آزمون‌های همان مرحله ملاک است.")
     return "\n".join(lines)
