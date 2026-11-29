@@ -17,6 +17,7 @@ def test_owner_commands_are_separated_from_public_commands():
 def test_group_messages_are_rejected():
     router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
     assert router.route(_message("/start", chat_type="group")) is None
+    assert router.route(_message("/trivia", chat_type="group")) is None
 
 
 def test_hub_execution_is_not_claimed_as_available():
