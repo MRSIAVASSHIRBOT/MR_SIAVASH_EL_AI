@@ -475,7 +475,7 @@ test("queues allowlisted owner Hub commands and rejects bridge-only unsupported 
   const pulled = await pullResponse.json();
   assert.deepEqual(pulled.job.payload, {
     command: "dispatch",
-    text: "/note work ai | review architecture",
+    text: "/todo list",
   });
 
   const unsupportedUpdate = {
