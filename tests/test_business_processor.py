@@ -223,7 +223,7 @@ def test_processor_ignores_regular_messages_and_unsupported_updates(tmp_path):
     assert regular_result.status == "ignored"
     assert regular_result.reason == "not_business_event"
     assert unsupported_result.status == "ignored"
-    assert unsupported_result.reason == "unsupported_update"
+    assert unsupported_result.reason == "invalid_callback_query"
 
 
 def test_processor_requires_parsed_updates_and_valid_owner_configuration(tmp_path):
