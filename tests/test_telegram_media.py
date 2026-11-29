@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
-
 from el_ai.telegram.api import TelegramAPIError
 from el_ai.integrations.pollinations_images import GeneratedImage, PollinationsImageError
 from el_ai.telegram.delivery import DeliveryStore
