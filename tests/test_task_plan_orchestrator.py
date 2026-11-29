@@ -581,3 +581,20 @@ async def test_task_plan_binding_skips_hub_for_legacy_unlinked_plan():
     assert result == "not_required"
     assert hub.calls == []
     assert store.checkpoints == []
+
+
+async def test_task_plan_binding_revalidates_hub_when_local_checkpoint_is_synced():
+    hub = FakeBindingHub()
+    store = FakeBindingStore()
+    plan = _linked_plan()
+    plan.steps = (SimpleNamespace(
+        step_id="collect",
+        task_id=TASK_A,
+        binding_synced=True,
+    ),)
+
+    result = await ensure_task_plan_binding(hub, store, 123, plan, 0)
+
+    assert result == "bound"
+    assert len(hub.calls) == 1
+    assert store.checkpoints == [(plan.plan_id, 123, 0, TASK_A)]
