@@ -423,3 +423,53 @@ async def test_api_error_code_429_is_recognized_even_with_success_http_status():
     assert error.value.retry_after_seconds == 5
     assert error.value.definitely_not_sent is True
     await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_poll_sends_native_regular_poll_and_quiz_payloads():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.read())
+        calls.append((request.url.path, payload))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 81}})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    regular = await api.send_poll(900, "Question?", ["A", "B"])
+    quiz = await api.send_poll(
+        900, "Correct answer?", ["Correct", "Wrong"],
+        poll_type="quiz", correct_option_id=0,
+    )
+    assert regular["message_id"] == 81
+    assert quiz["message_id"] == 81
+    assert calls[0][0].endswith("sendPoll")
+    assert calls[0][1]["type"] == "regular"
+    assert calls[1][1]["type"] == "quiz"
+    assert calls[1][1]["correct_option_id"] == 0
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_poll_rejects_invalid_poll_and_quiz_options_before_network_io():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 81}})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    invalid = [
+        (True, "Question?", ["A", "B"], {}),
+        (900, "", ["A", "B"], {}),
+        (900, "Question?", ["A"], {}),
+        (900, "Question?", ["A", "B"], {"poll_type": "unknown"}),
+        (900, "Question?", ["A", "B"], {"poll_type": "quiz"}),
+        (900, "Question?", ["A", "B"], {"poll_type": "quiz", "correct_option_id": 3}),
+        (900, "Question?", ["A", "B"], {"allows_multiple_answers": "yes"}),
+        (900, "Question?", ["A", "B"], {"correct_option_id": 0}),
+    ]
+    for args in invalid:
+        with pytest.raises(ValueError):
+            await api.send_poll(*args[:3], **args[3])
+    assert calls == []
+    await api.close()
