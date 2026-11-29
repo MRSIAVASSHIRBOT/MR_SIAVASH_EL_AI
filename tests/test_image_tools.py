@@ -1,7 +1,7 @@
 from io import BytesIO
 
 import pytest
-from PIL import Image, ImageSequence
+from PIL import Image
 import qrcode
 
 from el_ai.telegram.image_tools import (
@@ -98,3 +98,12 @@ def test_ocr_uses_only_allowed_language_values():
 def test_non_image_and_oversized_image_inputs_are_rejected():
     with pytest.raises(ImageToolError):
         crop_image(b"not-an-image", (0, 0, 1, 1))
+
+
+
+def test_animated_gif_total_frame_pixel_budget_is_enforced(monkeypatch):
+    import el_ai.telegram.image_tools as image_tools
+
+    monkeypatch.setattr(image_tools, "MAX_GIF_TOTAL_PIXELS", 16 * 16 * 2)
+    with pytest.raises(ImageToolError, match="total pixel"):
+        gif_to_animated_webp(_gif_bytes())
