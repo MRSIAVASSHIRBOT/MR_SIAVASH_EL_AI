@@ -39,7 +39,12 @@ class SessionStore:
         self._clock = clock
 
     def _now(self) -> float:
-        now = float(self._clock())
+        try:
+            now = float(self._clock())
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise SessionStoreError(
+                "Session clock returned an invalid timestamp"
+            ) from exc
         if not math.isfinite(now):
             raise SessionStoreError("Session clock returned an invalid timestamp")
         return now
