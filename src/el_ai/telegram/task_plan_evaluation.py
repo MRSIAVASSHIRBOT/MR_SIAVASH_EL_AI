@@ -261,7 +261,7 @@ async def _read_persisted_execution_evidence(
         item = by_step[step.step_id]
         if item.get("task_id") != step.task_id:
             return None
-        state = item.get("status")
+        state = item.get("binding_status")
         execution = item.get("execution_status")
         if state == "conflicting":
             output.append(StepEvidence(index, "unknown", "unknown"))
