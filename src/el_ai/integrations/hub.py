@@ -33,6 +33,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/status",
     "/integrations/telegram/tools",
     "/integrations/telegram/agent/plan-preview",
+    "/integrations/telegram/agent/plans",
     "/integrations/telegram/tasks",
     "/integrations/telegram/todos",
     "/integrations/telegram/memory",
@@ -131,6 +132,16 @@ class HubClient:
                 return f"{render_prefix}{{render_id}}"
             if len(suffix) == 2 and suffix[0] and suffix[1] == "file":
                 return f"{render_prefix}{{render_id}}/file"
+        plans_prefix = "/integrations/telegram/agent/plans/"
+        if path_only.startswith(plans_prefix):
+            suffix = path_only[len(plans_prefix):].split("/")
+            if len(suffix) == 2 and suffix[0] and suffix[1] == "bindings":
+                try:
+                    canonical_plan_id = str(UUID(suffix[0]))
+                except (ValueError, AttributeError):
+                    return "unknown"
+                if canonical_plan_id == suffix[0]:
+                    return f"{plans_prefix}{{plan_id}}/bindings"
         memory_prefix = "/integrations/telegram/memory/"
         if path_only.startswith(memory_prefix):
             suffix = path_only[len(memory_prefix):].split("/")
