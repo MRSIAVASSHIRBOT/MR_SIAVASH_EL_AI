@@ -30,6 +30,7 @@ from el_ai.telegram.business_connections import (
 )
 from el_ai.telegram.business_processor import BusinessEventProcessor, BusinessEventResult
 from el_ai.telegram.api import TelegramAPIError, TelegramBotAPI, split_telegram_message
+from el_ai.telegram.bookmarks import BookmarkError, BookmarkStore, handle_bookmark_command
 from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
@@ -1990,6 +1991,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "tasks", "description": "فهرست وظایف"},
     {"command": "todo", "description": "مدیریت فهرست کارهای شخصی"},
     {"command": "pomodoro", "description": "تایمر تمرکز پومودورو"},
+    {"command": "bookmark", "description": "مدیریت نشانک‌های شخصی"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
     {"command": "note", "description": "ذخیره یادداشت در حافظه خصوصی"},
     {"command": "notes", "description": "فهرست یادداشت‌های خصوصی"},
@@ -2241,6 +2243,12 @@ async def run(settings: Settings) -> None:
     except PomodoroError as exc:
         raise SystemExit("Stored Pomodoro state is invalid or inaccessible") from exc
 
+    bookmark_store = BookmarkStore(settings.state_dir / "bookmarks.json")
+    try:
+        bookmark_store.load()
+    except BookmarkError as exc:
+        raise SystemExit("Stored bookmark state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2429,6 +2437,12 @@ async def run(settings: Settings) -> None:
                         elif command_name == "/pomodoro":
                             response = handle_pomodoro_command(
                                 pomodoro_store,
+                                user_id,
+                                text,
+                            )
+                        elif command_name == "/bookmark":
+                            response = handle_bookmark_command(
+                                bookmark_store,
                                 user_id,
                                 text,
                             )
