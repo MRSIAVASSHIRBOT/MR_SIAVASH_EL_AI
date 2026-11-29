@@ -32,6 +32,7 @@ from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
 from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
 from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
@@ -2149,6 +2150,29 @@ async def run(settings: Settings) -> None:
                             response = "پرسش عمومی باید بین ۱ تا ۱۲۰۰ نویسه باشد."
                         except SiteGatewayError:
                             response = "دستیار عمومی سایت فعلاً در دسترس نیست؛ کمی بعد دوباره تلاش کن."
+                    if command_name in {"/poll", "/quiz"}:
+                        try:
+                            poll_spec = parse_poll_command(normalized_text)
+                        except ValueError as exc:
+                            response = str(exc)
+                        else:
+                            poll_outcome = await send_update_poll(
+                                api,
+                                delivery_store,
+                                update_id=update_id,
+                                chat_id=chat_id,
+                                spec=poll_spec,
+                            )
+                            if poll_outcome == "quarantined":
+                                LOGGER.warning(
+                                    "Telegram poll delivery was quarantined; no automatic resend; update=%s",
+                                    update_id,
+                                )
+                            else:
+                                metrics.record_reply()
+                            offset = _advance_update_cursor(cursor, offset, update_id)
+                            continue
+
                     delivery_outcome = await send_update_response(
                         api,
                         delivery_store,
