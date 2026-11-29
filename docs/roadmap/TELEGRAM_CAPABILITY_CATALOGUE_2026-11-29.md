@@ -121,3 +121,14 @@ Capability #48 is implemented as an offline format/checksum validator in EL_AI:
 - It does not query any identity registry, infer a person's identity, or store the submitted value.
 - The response says only whether the format/checksum is valid; this does not establish that the identifier was issued or belongs to a person.
 - Tests cover known checksum vectors, malformed values and Persian/Arabic digit normalization.
+
+
+## Third media slice — Pollinations image generation
+
+Capability #2 has an implementation path in EL_AI, but remains **configuration-gated**:
+- Telegram command: `/draw describe the image`.
+- The provider client calls the fixed `https://gen.pollinations.ai/image/{prompt}` endpoint with a configured model and server-side secret key.
+- The runtime does not call the provider unless both `POLLINATIONS_API_KEY` and `POLLINATIONS_IMAGE_MODEL` are explicitly configured. No key or model is committed.
+- The adapter accepts only bounded JPEG/PNG output and uploads it through Telegram's multipart `sendPhoto`.
+- Outbox state is keyed by Telegram update ID; uncertain generation or delivery outcomes are quarantined rather than automatically repeated.
+- Current provider documentation requires a secret key for generation and the model catalog publishes per-model pricing/capability information. This integration does not claim anonymous or free generation. Select/configure a model only after checking its current pricing and key budget.
