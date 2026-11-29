@@ -11,8 +11,8 @@
 | Status | Count | Meaning |
 |---|---:|---|
 | Foundation complete | 1 | The phase's defined foundation exists in source and is covered by project tests. |
-| Partial | 16 | Meaningful implementation exists, but at least one major requirement, integration or acceptance gate is missing. |
-| Not implemented | 5 | No sufficiently complete implementation was found in the audited EL_AI source. |
+| Partial | 17 | Meaningful implementation exists, either in EL_AI or as an available HUB primitive, but the EL_AI interface or an acceptance gate is missing. |
+| Not implemented | 4 | No sufficiently complete implementation or usable cross-product primitive was found for the phase. |
 
 **E0 is the only phase whose foundation is considered complete. No E0–E21 phase is declared production-accepted.** Source presence, a command name, a feature catalogue entry, a merged PR or a green CI run is not sufficient by itself to close a phase.
 
@@ -27,7 +27,7 @@
 | E4 — Intent & Goal Understanding | Partial | Commands and task-plan previews exist; general natural-language intent/constraint/result modeling is incomplete. |
 | E5 — Context & Personal Knowledge Interface | Partial | Private Hub memory and public Gateway access exist; a unified, scope-aware personal knowledge interface is incomplete. |
 | E6 — Planning & Task Experience | Partial (strong) | Durable plans, dependency-aware progression, watches and recovery exist; semantic goal evaluation and automatic correction do not. |
-| E7 — Agent Delegation Interface | Not implemented | No complete named-Agent selection, delegation lifecycle or handoff interface was found. |
+| E7 — Agent Delegation Interface | Partial (HUB primitive; EL_AI integration missing) | HUB has bounded specialist registry/orchestration primitives; EL_AI has no Telegram-facing discovery, delegation or handoff contract. |
 | E8 — Tool & Skill Interface | Partial | A scoped read-only Hub tool catalogue is exposed; general tool/skill invocation is not. |
 | E9 — Telegram Bot Platform | Partial | Local polling, update parsing, routing and delivery exist; live bot acceptance and production activation are unverified. |
 | E10 — Telegram Session & Interaction | Partial | Commands, polls/quizzes and task watches exist; callback-driven UX and durable conversational sessions are incomplete. |
@@ -104,13 +104,12 @@ Gaps:
 **Status: Partial.**
 
 Evidence:
-- Private Hub memory create/list/search/read/approve and read-only review commands.
-- Public website Gateway client validates response structure and public source URLs.
-- Regression coverage prevents private owner text, Hub results and task context from leaking into public Gateway prompts.
+- HUB exposes an owner-authenticated Agent Context Assembly API that combines private Memory and source-backed Knowledge evidence with strict size/provenance bounds.
+- EL_AI exposes scoped private memory operations and a separate public website Gateway; privacy regression tests prevent owner data from crossing to the public Gateway.
 
 Gaps:
-- No unified interface for selecting, inspecting and controlling context sources across profile, memory, projects, sessions and documents.
-- No personal knowledge graph or complete cross-session retrieval policy.
+- The Telegram hybrid contract does not expose HUB's Knowledge or Agent Context Assembly APIs to EL_AI.
+- No unified Telegram interface selects and inspects profile, memory, project, session, attachment and document context; no personal knowledge graph or cross-session retrieval policy exists.
 
 ### E6 — Planning & Task Experience
 **Status: Partial (strongest functional area).**
@@ -129,22 +128,23 @@ Gaps:
 **Status: Not implemented.**
 
 Evidence:
-- Hub task-plan preview and task submission provide orchestration primitives.
+- HUB provides authenticated Agent registry metadata, a bounded model-driven `POST /agent/run` orchestration path and reviewed specialist profiles with sequential handoff limits.
+- EL_AI's Telegram hybrid contract currently exposes only `POST /integrations/telegram/agent/plan-preview`; it does not expose the Hub Agent registry or run/delegation lifecycle.
 
 Gaps:
-- No user-facing catalogue/selection of named Agents, delegated work ownership, delegation status lifecycle or structured handoff/recovery contract.
-- A plan preview or a task submitted to Hub is not, by itself, Agent delegation.
+- No Telegram-facing Agent selection, delegation request, handoff status, cancellation or result presentation flow is integrated in EL_AI.
+- Hub's separate owner API cannot be treated as a completed EL_AI interface; a plan preview is not Agent delegation.
 
 ### E8 — Tool & Skill Interface
 **Status: Partial.**
 
 Evidence:
-- `/tools` reads a bounded Hub tool catalogue under `tools:read`.
-- Tool permissions and execution policy remain Hub-owned.
+- HUB implements an authenticated ToolRegistry invocation API (`POST /tools/{tool_name}/invoke`) with server-side grants, approval checks, typed payload validation and audit.
+- EL_AI exposes only `GET /integrations/telegram/tools`, whose contract explicitly says it returns a non-secret catalogue and does not invoke tools.
 
 Gaps:
-- The EL_AI interface lists tools but does not expose a complete general tool/skill invocation flow.
-- Any future invocation requires explicit scopes, policy decisions, idempotency, budgets, bounded arguments, result handling and audit.
+- EL_AI does not yet pass bounded user-approved tool invocations through a dedicated Telegram contract or render their lifecycle/results.
+- Reuse of HUB execution requires a new paired-client contract with least-privilege scopes, idempotency, budgets, approvals, result handling and audit.
 
 ### E9 — Telegram Bot Platform
 **Status: Partial; live acceptance not demonstrated.**
@@ -195,12 +195,12 @@ Gaps:
 **Status: Partial.**
 
 Evidence:
-- Read-only `SiteGatewayClient` asks the public MR_SIAVASH_AI Gateway for grounded responses or a knowledge fallback and validates returned public sources.
-- Private Hub memory search is separately available.
+- EL_AI's public `SiteGatewayClient` returns grounded public answers or a knowledge fallback with validated sources.
+- HUB separately has a private Knowledge API, owner-scoped context assembly and bounded model-driven Agent retrieval.
 
 Gaps:
-- No general research workflow that searches multiple sources, records provenance, compares evidence and returns a structured research brief.
-- No incoming document extraction/analysis pipeline with page/file limits and citations.
+- These HUB Knowledge/Agent APIs are not exposed through EL_AI's Telegram contract; public Gateway access is not a substitute for owner-private knowledge.
+- No integrated Telegram flow for document ingestion, source comparison, provenance-aware research briefs or cited document analysis was found.
 
 ### E14 — Personal Productivity
 **Status: Partial.**
