@@ -418,6 +418,67 @@ class DeliveryStore:
             raise DeliveryStoreError("Could not read Telegram delivery chunks") from exc
 
 
+async def send_update_document(
+    api: Any,
+    store: DeliveryStore,
+    *,
+    update_id: int,
+    chat_id: int,
+    document: bytes,
+    filename: str,
+    caption: str | None = None,
+) -> str:
+    """Upload one in-memory document exactly once; store only a digest descriptor."""
+    if not isinstance(document, bytes) or not document:
+        raise ValueError("Telegram document must be non-empty bytes")
+    if not isinstance(filename, str) or not filename:
+        raise ValueError("Telegram document filename is invalid")
+    if caption is not None and not isinstance(caption, str):
+        raise ValueError("Telegram document caption is invalid")
+
+    document_digest = hashlib.sha256(document).hexdigest()
+    caption_digest = hashlib.sha256((caption or "").encode("utf-8")).hexdigest()
+    descriptor = f"document-v1:{filename}:{document_digest}:{caption_digest}"
+    state = store.prepare_update(update_id, chat_id, (descriptor,))
+    if state == "sent":
+        return "already_delivered"
+    if state == "quarantined":
+        return "quarantined"
+    if not store.begin_chunk(update_id, 0):
+        chunk_states = store.chunk_states(update_id)
+        if chunk_states and chunk_states[0][0] == "sent":
+            return "already_delivered"
+        return "quarantined"
+
+    try:
+        result = await api.send_document(
+            chat_id,
+            document,
+            filename=filename,
+            caption=caption,
+        )
+    except TelegramAPIError as exc:
+        if exc.definitely_not_sent:
+            store.mark_pending_after_rejection(update_id, 0)
+            raise
+        store.mark_unknown(update_id, 0)
+        return "quarantined"
+    except Exception:  # noqa: BLE001 - never replay an upload with an unconfirmed outcome
+        store.mark_unknown(update_id, 0)
+        return "quarantined"
+
+    if (
+        not isinstance(result, dict)
+        or isinstance(result.get("message_id"), bool)
+        or not isinstance(result.get("message_id"), int)
+        or not 1 <= result["message_id"] <= 9_223_372_036_854_775_807
+    ):
+        store.mark_unknown(update_id, 0)
+        return "quarantined"
+    store.mark_sent(update_id, 0, result["message_id"])
+    return "delivered"
+
+
 async def send_update_response(
     api: Any,
     store: DeliveryStore,
