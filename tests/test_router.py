@@ -83,6 +83,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/habit stats NAME" in owner_help
     assert "/habit delete NAME" in owner_help
     assert "/habit timezone IANA" in owner_help
+    assert "/remind WHEN | MESSAGE" in owner_help
+    assert "/reminders" in owner_help
     assert "/draw توضیح تصویر" in owner_help
     public_help = router.route(_message("/help", user_id=456))
     assert "ارسال پرسش متنی" in public_help
@@ -103,6 +105,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/pomodoro" not in public_help
     assert "/bookmark" not in public_help
     assert "/habit" not in public_help
+    assert "/remind" not in public_help
+    assert "/reminders" not in public_help
     assert "/draw توضیح تصویر" in public_help
 
 
@@ -119,8 +123,9 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 24).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 25).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 26).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 21).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 23).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 22, 23, 24, 25, 26, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 21, 22, 23, 24, 25, 26, 48})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
