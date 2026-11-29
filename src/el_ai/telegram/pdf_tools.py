@@ -7,7 +7,6 @@ from io import BytesIO
 from typing import Iterable
 
 from pypdf import PdfReader, PdfWriter
-from pypdf.errors import PdfReadError
 
 MAX_PDF_INPUT_BYTES = 25 * 1024 * 1024
 MAX_PDF_OUTPUT_BYTES = 48 * 1024 * 1024
