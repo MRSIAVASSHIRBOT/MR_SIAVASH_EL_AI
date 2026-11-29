@@ -229,3 +229,15 @@ Capability #37 is implemented as a daily, private-chat word game:
 - Guesses and game state are stored locally in a bounded, versioned private file with schema validation, symlink-safe reads, restrictive permissions and atomic replacement.
 - The command is exposed to public private-chat users through the normal access controller; group chats remain rejected. Game state is separated by Telegram user ID.
 - This slice does not yet add XP, levels, leaderboard or achievements.
+
+
+## Twelfth executable slice — Gamification and anonymous leaderboard
+
+Capabilities #32–#35 are implemented in the Wordle-enabled branch:
+- XP is granted for accepted private Telegram updates, keyed by Telegram update ID so polling replays do not award points twice.
+- Each accepted activity grants 10 XP, with a hard cap of 50 XP per UTC day. Level increases for each 100 total XP.
+- Daily streaks advance at most once per UTC day and reset after a missed calendar day. Best streak is retained.
+- Achievements cover first activity, 3/7/30-day streaks, 100/500 XP and level 5.
+- \`/profile\`, \`/achievements\` and \`/leaderboard\` are available in private chats.
+- Leaderboard labels are deterministic anonymous aliases; Telegram user IDs and message text are never included.
+- User state is bounded, versioned, private and atomically persisted with replay IDs for deduplication.
