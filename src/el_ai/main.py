@@ -560,10 +560,10 @@ async def _owner_hub_command(
         if command == "/todo":
             if not argument:
                 return (
-                    "روش استفاده:\\n"
-                    "/todo add [low|normal|high|urgent] | عنوان | DEADLINE_ISO\\n"
-                    "/todo list [all|queued|succeeded|cancelled]\\n"
-                    "/todo done TODO_ID\\n"
+                    "روش استفاده:\n"
+                    "/todo add [low|normal|high|urgent] | عنوان | DEADLINE_ISO\n"
+                    "/todo list [all|queued|succeeded|cancelled]\n"
+                    "/todo done TODO_ID\n"
                     "/todo cancel TODO_ID"
                 )
             parts = argument.split(maxsplit=1)
@@ -606,9 +606,9 @@ async def _owner_hub_command(
                 task_id = result.get("task_id", "نامشخص")
                 state = "Todo قبلاً ثبت شده بود؛ مورد تکراری ساخته نشد." if result.get("status") != "queued" else "Todo در فهرست شخصی ثبت شد."
                 return (
-                    f"{state}\\n"
-                    f"شناسه: {task_id}\\n"
-                    f"اولویت: {result.get('priority', priority)}\\n"
+                    f"{state}\n"
+                    f"شناسه: {task_id}\n"
+                    f"اولویت: {result.get('priority', priority)}\n"
                     f"عنوان: {result.get('description', title)}"
                 )
             if action == "list":
@@ -642,7 +642,7 @@ async def _owner_hub_command(
                         f"• {item.get('task_id', 'بدون شناسه')} | {status_label} | "
                         f"{str(item.get('description', ''))[:180]}"
                     )
-                return "\\n".join(lines)
+                return "\n".join(lines)
             if action in {"done", "cancel"}:
                 if not tail:
                     return "شناسهٔ Todo را وارد کن."
