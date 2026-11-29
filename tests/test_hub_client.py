@@ -1611,6 +1611,7 @@ async def test_personal_todo_client_uses_scoped_owner_idempotent_routes():
                 "status": "queued",
                 "description": "Review EL_AI architecture",
                 "priority": "high",
+                "created": True,
             })
         if request.url.path.endswith("/todos") and request.method == "GET":
             return httpx.Response(200, json={"todos": [], "count": 0, "limit": 20})
