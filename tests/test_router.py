@@ -87,6 +87,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert len(list_capabilities(include_aliases=False)) == 56
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
     assert sum(item.status == "implemented" for item in CATALOGUE) == 2
+    assert next(item for item in CATALOGUE if item.id == 2).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 48).status == "implemented"
     assert all(item.status == "planned" for item in CATALOGUE if item.id not in {7, 48})
@@ -101,6 +102,7 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "وضعیت هر مورد جداگانه مشخص شده" in owner_view
     assert "7. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
     assert "48. اعتبارسنجی الگوریتمی کد ملی — فعال" in owner_view
+    assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view
     assert "جایگزین #" not in public_view
 
