@@ -34,6 +34,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/tools",
     "/integrations/telegram/agent/plan-preview",
     "/integrations/telegram/tasks",
+    "/integrations/telegram/todos",
     "/integrations/telegram/memory",
     "/integrations/telegram/memory/search",
     "/integrations/telegram/memory/dream/preview",
@@ -137,6 +138,11 @@ class HubClient:
                 return f"{memory_prefix}{{memory_id}}"
             if len(suffix) == 2 and suffix[0] and suffix[1] == "approve":
                 return f"{memory_prefix}{{memory_id}}/approve"
+        todo_prefix = "/integrations/telegram/todos/"
+        if path_only.startswith(todo_prefix):
+            suffix = path_only[len(todo_prefix):].split("/")
+            if len(suffix) == 2 and suffix[0] and suffix[1] in {"complete", "cancel"}:
+                return f"{todo_prefix}{{todo_id}}/{suffix[1]}"
         task_prefix = "/integrations/telegram/tasks/"
         if path_only.startswith(task_prefix):
             suffix = path_only[len(task_prefix):].split("/")
@@ -962,6 +968,97 @@ class HubClient:
             "POST",
             f"/integrations/telegram/video/scene-jobs/{canonical_id}/cancel",
             telegram_user_id,
+        )
+
+    async def create_todo(
+        self,
+        telegram_user_id: int,
+        *,
+        title: str,
+        idempotency_key: str,
+        priority: str = "normal",
+        deadline_at: str | None = None,
+    ) -> dict[str, object]:
+        """Create one private personal Todo in Hub with update-level idempotency."""
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 500:
+            raise ValueError("Todo title must contain 1 to 500 characters")
+        if priority not in {"low", "normal", "high", "urgent"}:
+            raise ValueError("Todo priority is invalid")
+        if (
+            not isinstance(idempotency_key, str)
+            or not re.fullmatch(r"[A-Za-z0-9._:-]{8,255}", idempotency_key)
+        ):
+            raise ValueError("Todo idempotency key is invalid")
+        payload: dict[str, object] = {
+            "title": title.strip(),
+            "priority": priority,
+        }
+        if deadline_at is not None:
+            if not isinstance(deadline_at, str) or len(deadline_at) > 64:
+                raise ValueError("Todo deadline must be a timezone-aware ISO-8601 value")
+            try:
+                parsed_deadline = datetime.fromisoformat(deadline_at.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValueError("Todo deadline must be a timezone-aware ISO-8601 value") from None
+            if parsed_deadline.tzinfo is None or parsed_deadline.utcoffset() is None:
+                raise ValueError("Todo deadline must include a timezone")
+            payload["deadline_at"] = parsed_deadline.isoformat()
+        return await self._authorized(
+            "POST",
+            "/integrations/telegram/todos",
+            telegram_user_id,
+            payload,
+            idempotency_key=idempotency_key,
+        )
+
+    async def list_todos(
+        self,
+        telegram_user_id: int,
+        *,
+        limit: int = 20,
+        status: str | None = "queued",
+    ) -> dict[str, object]:
+        """List the exact paired client's personal Todo records."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("Todo list limit must be between 1 and 50")
+        allowed_statuses = {"queued", "running", "waiting_approval", "succeeded", "failed", "cancelled", "rejected"}
+        params: dict[str, str | int] = {"limit": limit}
+        if status is not None:
+            if status not in allowed_statuses:
+                raise ValueError("Todo status filter is invalid")
+            params["status"] = status
+        return await self._authorized(
+            "GET",
+            "/integrations/telegram/todos?" + urlencode(params),
+            telegram_user_id,
+        )
+
+    async def complete_todo(
+        self,
+        telegram_user_id: int,
+        todo_id: str,
+    ) -> dict[str, object]:
+        """Mark one open owner-private Todo completed."""
+        canonical_id = str(UUID(todo_id))
+        return await self._authorized(
+            "POST",
+            f"/integrations/telegram/todos/{canonical_id}/complete",
+            telegram_user_id,
+            {},
+        )
+
+    async def cancel_todo(
+        self,
+        telegram_user_id: int,
+        todo_id: str,
+    ) -> dict[str, object]:
+        """Cancel one open owner-private Todo."""
+        canonical_id = str(UUID(todo_id))
+        return await self._authorized(
+            "POST",
+            f"/integrations/telegram/todos/{canonical_id}/cancel",
+            telegram_user_id,
+            {},
         )
 
     async def create_memory(
