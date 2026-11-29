@@ -2465,7 +2465,7 @@ def test_personal_todo_commands_create_list_complete_and_cancel():
         hub=hub,
         settings=_settings(enabled=True),
     ))
-    assert "Todo در فهرست شخصی ثبت شد" in created
+    assert "Todo در فهرست شخصی قرار دارد" in created
     assert todo_id in created
     assert calls[0] == (
         "create",
