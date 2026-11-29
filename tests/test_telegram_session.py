@@ -107,3 +107,34 @@ def test_session_rejects_updated_at_tampering_and_prunes_corrupted_row(tmp_path)
 
     assert store.prune_expired() == 1
     assert store.get(1, 2) == []
+
+
+def test_session_upgrade_discards_legacy_rows_without_authenticated_ttl(tmp_path):
+    path = tmp_path / "sessions.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            """
+            CREATE TABLE sessions (
+                scope_digest TEXT PRIMARY KEY,
+                nonce BLOB NOT NULL,
+                encrypted_messages BLOB NOT NULL,
+                message_count INTEGER NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
+        db.execute(
+            "INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
+            ("a" * 64, b"n" * 12, b"legacy-ciphertext", 1, 1000.0),
+        )
+        db.execute("PRAGMA user_version = 1")
+
+    store = SessionStore(path, b"k" * 32)
+    store.initialize()
+
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+
+    store.append(1, 2, "user", "new authenticated record")
+    assert store.get(1, 2)[0]["content"] == "new authenticated record"
