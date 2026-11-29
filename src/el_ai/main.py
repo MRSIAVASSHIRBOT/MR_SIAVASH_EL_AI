@@ -55,7 +55,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
+    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -67,7 +67,7 @@ OWNER_HUB_COMMANDS = frozenset({
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
 BRIDGE_OWNER_COMMANDS = frozenset({
-    "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+    "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
     "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -444,7 +444,7 @@ async def _owner_hub_command(
             return "اتصال انجام نشد؛ کد ممکن است نامعتبر یا منقضی شده باشد. هیچ اطلاعات محرمانه‌ای ثبت نشده است."
 
     if command not in {
-        "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult", "/taskcancel",
+        "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult", "/taskcancel",
         "/taskhistory", "/taskwatch", "/taskunwatch", "/taskwatches",
         "/videoproviders", "/videoroute", "/videohistory", "/videostatus", "/videocancel",
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
@@ -557,6 +557,124 @@ async def _owner_hub_command(
                 next_command = "/tasks" + (f" {status_filter}" if status_filter else "") + f" {next_cursor}"
                 return rendered + f"\n\nصفحه بعد: {next_command}"
             return rendered
+        if command == "/todo":
+            if not argument:
+                return (
+                    "روش استفاده:\n"
+                    "/todo add [low|normal|high|urgent] | عنوان | [DEADLINE_ISO]\n"
+                    "/todo list [all|queued|succeeded|cancelled]\n"
+                    "/todo done TODO_ID\n"
+                    "/todo cancel TODO_ID"
+                )
+            parts = argument.split(maxsplit=1)
+            action = parts[0].lower()
+            tail = parts[1].strip() if len(parts) > 1 else ""
+            if action == "add":
+                segments = [part.strip() for part in tail.split("|", 2)]
+                if len(segments) < 2:
+                    return "روش استفاده: /todo add [priority] | عنوان کار | [DEADLINE_ISO]"
+                header, title = segments[0], segments[1]
+                header_parts = header.split()
+                priority = "normal"
+                if len(header_parts) > 1:
+                    return "اولویت باید فقط یکی از low، normal، high یا urgent باشد."
+                if header_parts:
+                    priority = header_parts[0].lower()
+                if priority not in {"low", "normal", "high", "urgent"}:
+                    return "اولویت نامعتبر است؛ گزینه‌ها: low، normal، high، urgent."
+                if not title or len(title) > 500:
+                    return "عنوان کار باید بین ۱ تا ۵۰۰ نویسه باشد."
+                deadline_at = segments[2] if len(segments) == 3 and segments[2] else None
+                try:
+                    result = await hub.create_todo(
+                        telegram_user_id,
+                        title=title,
+                        priority=priority,
+                        deadline_at=deadline_at,
+                        idempotency_key=f"telegram-update-{update_id}",
+                    )
+                except ValueError:
+                    return "زمان سررسید باید ISO-8601 همراه با timezone باشد؛ مانند 2026-12-01T18:00:00+04:00."
+                except HubClientError as exc:
+                    if exc.status_code == 403:
+                        return "مجوز tasks:create برای این اتصال فعال نیست."
+                    if exc.status_code == 409:
+                        return "این شناسهٔ به‌روزرسانی قبلاً برای Todo دیگری استفاده شده؛ مورد تکراری ساخته نشد."
+                    if exc.status_code == 422:
+                        return "Hub ورودی Todo را نپذیرفت؛ عنوان و زمان سررسید را بررسی کن."
+                    raise
+                task_id = result.get("task_id", "نامشخص")
+                state = (
+                    "Todo قبلاً ثبت شده بود؛ مورد تکراری ساخته نشد."
+                    if result.get("created") is False
+                    else "Todo در فهرست شخصی ثبت شد."
+                )
+                return (
+                    f"{state}\n"
+                    f"شناسه: {task_id}\n"
+                    f"اولویت: {result.get('priority', priority)}\n"
+                    f"عنوان: {result.get('description', title)}"
+                )
+            if action == "list":
+                selected = tail.lower() if tail else "queued"
+                status_filter = None if selected == "all" else selected
+                if status_filter is not None and status_filter not in {"queued", "succeeded", "cancelled"}:
+                    return "فیلتر باید all، queued، succeeded یا cancelled باشد."
+                try:
+                    result = await hub.list_todos(telegram_user_id, limit=50, status=status_filter)
+                except HubClientError as exc:
+                    if exc.status_code == 403:
+                        return "مجوز tasks:read برای این اتصال فعال نیست."
+                    raise
+                todos = result.get("todos")
+                if not isinstance(todos, list):
+                    return "پاسخ فهرست Todo از Hub معتبر نیست."
+                if not todos:
+                    return "در این فیلتر Todoای وجود ندارد."
+                labels = {
+                    "queued": "باز",
+                    "succeeded": "انجام‌شده",
+                    "cancelled": "لغوشده",
+                    "running": "در حال اجرا",
+                }
+                lines = [f"Todoها ({len(todos)} مورد):"]
+                for item in todos:
+                    if not isinstance(item, dict):
+                        continue
+                    status_label = labels.get(item.get("status"), str(item.get("status", "نامشخص")))
+                    lines.append(
+                        f"• {item.get('task_id', 'بدون شناسه')} | {status_label} | "
+                        f"{str(item.get('description', ''))[:180]}"
+                    )
+                return "\n".join(lines)
+            if action in {"done", "cancel"}:
+                if not tail:
+                    return "شناسهٔ Todo را وارد کن."
+                try:
+                    todo_id = str(UUID(tail))
+                except ValueError:
+                    return "شناسه Todo باید UUID معتبر باشد."
+                try:
+                    result = (
+                        await hub.complete_todo(telegram_user_id, todo_id)
+                        if action == "done"
+                        else await hub.cancel_todo(telegram_user_id, todo_id)
+                    )
+                except HubClientError as exc:
+                    if exc.status_code == 403:
+                        return "مجوز tasks:manage برای تکمیل یا لغو Todo فعال نیست."
+                    if exc.status_code == 404:
+                        return "Todo پیدا نشد یا متعلق به این اتصال نیست."
+                    if exc.status_code == 409:
+                        return "این Todo دیگر باز نیست؛ فهرست را تازه کن."
+                    raise
+                todo = result.get("todo")
+                changed = result.get("changed") is True
+                action_label = "انجام شد" if action == "done" else "لغو شد"
+                if not changed:
+                    return f"این Todo قبلاً در همین وضعیت قرار گرفته است."
+                return f"Todo {action_label}: {todo_id}"
+            return "عملیات نامعتبر است؛ از add، list، done یا cancel استفاده کن."
         if command == "/note":
             if "|" not in argument:
                 return "روش استفاده: /note برچسب‌ها | متن یادداشت"
@@ -1811,6 +1929,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "hub", "description": "وضعیت اتصال Hub"},
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
     {"command": "tasks", "description": "فهرست وظایف"},
+    {"command": "todo", "description": "مدیریت فهرست کارهای شخصی"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
     {"command": "note", "description": "ذخیره یادداشت در حافظه خصوصی"},
     {"command": "notes", "description": "فهرست یادداشت‌های خصوصی"},
