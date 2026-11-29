@@ -596,7 +596,7 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
     assert [call[1]["chat_id"] for call in api.calls[1:]] == [100, 900]
     public_names = {item["command"] for item in api.calls[0][0]}
     owner_names = {item["command"] for item in api.calls[1][0]}
-    assert public_names == {"start", "help", "draw", "poll", "quiz", "irnid"}
+    assert public_names == {"start", "help", "draw", "poll", "quiz", "irnid", "trivia"}
     assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
 
 
