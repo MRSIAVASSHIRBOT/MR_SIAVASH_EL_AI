@@ -812,12 +812,40 @@ async def _owner_hub_command(
             if len(goal) > 1_000:
                 return "هدف طرح حداکثر ۱۰۰۰ نویسه است؛ متن را کوتاه‌تر کن."
             task_type = options[0]
+            hub_plan_id: str | None = None
+            persistence_note = ""
             try:
-                result = await hub.preview_agent_plan(
-                    telegram_user_id,
-                    goal,
-                    provider_mode=provider_mode,
-                )
+                create_persisted_plan = getattr(hub, "create_persisted_agent_plan", None)
+                if callable(create_persisted_plan):
+                    try:
+                        result = await create_persisted_plan(
+                            telegram_user_id,
+                            goal,
+                            provider_mode=provider_mode,
+                        )
+                        raw_hub_plan_id = result.get("hub_plan_id")
+                        if not isinstance(raw_hub_plan_id, str):
+                            return "Hub شناسهٔ طرح ماندگار را برنگرداند؛ طرح محلی ذخیره نشد."
+                        hub_plan_id = raw_hub_plan_id
+                    except HubClientError as persisted_error:
+                        if persisted_error.status_code != 404:
+                            raise
+                        # Older Hub deployments expose only the compatible preview route.
+                        persistence_note = (
+                            "\nنسخهٔ فعلی Hub از پیوند ماندگار TaskPlan پشتیبانی نمی‌کند؛ "
+                            "این طرح فقط در EL_AI ذخیره می‌شود و پیوند شواهد Hub ندارد."
+                        )
+                        result = await hub.preview_agent_plan(
+                            telegram_user_id,
+                            goal,
+                            provider_mode=provider_mode,
+                        )
+                else:
+                    result = await hub.preview_agent_plan(
+                        telegram_user_id,
+                        goal,
+                        provider_mode=provider_mode,
+                    )
             except HubClientError as exc:
                 if exc.status_code == 403:
                     return "مجوز tasks:create برای این اتصال فعال نیست؛ مالک باید آن را در پنل Hub اعطا کند."
@@ -860,6 +888,7 @@ async def _owner_hub_command(
                         telegram_user_id,
                         task_type,
                         plan_contract,
+                        hub_plan_id=hub_plan_id,
                     )
                 except (TaskPlanError, ValueError):
                     return "قرارداد معیارهای پذیرش یا گراف مراحل نامعتبر است؛ هیچ طرحی ذخیره نشد."
@@ -954,6 +983,7 @@ async def _owner_hub_command(
                 f"\nشناسه طرح: {plan.plan_id}"
                 f"\nنوع: {plan.task_type}\n{preview}"
                 f"{contract_note}"
+                f"{persistence_note}"
                 f"{run_instruction}"
                 f"{remote_note}"
             )
