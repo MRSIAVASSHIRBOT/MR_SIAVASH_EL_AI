@@ -138,3 +138,18 @@ def test_session_upgrade_discards_legacy_rows_without_authenticated_ttl(tmp_path
 
     store.append(1, 2, "user", "new authenticated record")
     assert store.get(1, 2)[0]["content"] == "new authenticated record"
+
+
+@pytest.mark.parametrize(
+    "clock_value",
+    [float("nan"), float("inf"), float("-inf"), "not-a-timestamp", None],
+)
+def test_session_rejects_non_finite_or_invalid_clock(tmp_path, clock_value):
+    store = _store(tmp_path, clock=lambda: clock_value)
+
+    with pytest.raises(SessionStoreError, match="clock returned an invalid timestamp"):
+        store.append(1, 2, "user", "must not be stored")
+    with pytest.raises(SessionStoreError, match="clock returned an invalid timestamp"):
+        store.get(1, 2)
+    with pytest.raises(SessionStoreError, match="clock returned an invalid timestamp"):
+        store.prune_expired()
