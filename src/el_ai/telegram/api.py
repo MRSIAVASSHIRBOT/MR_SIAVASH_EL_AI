@@ -156,10 +156,15 @@ class TelegramBotAPI:
         offset: int | None,
         timeout: int,
         include_business_updates: bool = False,
+        include_callback_queries: bool = False,
     ) -> list[dict[str, Any]]:
         if type(include_business_updates) is not bool:
             raise ValueError("Telegram Business update selection must be a boolean")
+        if type(include_callback_queries) is not bool:
+            raise ValueError("Telegram callback update selection must be a boolean")
         allowed_updates = ["message"]
+        if include_callback_queries:
+            allowed_updates.append("callback_query")
         if include_business_updates:
             allowed_updates.extend(TELEGRAM_BUSINESS_UPDATE_TYPES)
         payload: dict[str, Any] = {
