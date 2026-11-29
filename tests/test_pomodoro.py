@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -14,9 +15,10 @@ from el_ai.telegram.pomodoro import (
 def test_start_status_stop_and_restart_persistence(tmp_path: Path):
     path = tmp_path / "state" / "pomodoro.json"
     store = PomodoroStore(path)
-    session = store.start(123, 25, now=1_800_000_000)
+    now = int(time.time()) + 3_600
+    session = store.start(123, 25, now=now)
 
-    assert session.deadline_at == 1_800_001_500
+    assert session.deadline_at == now + 1_500
     assert path.exists()
     if os.name == "posix":
         assert path.stat().st_mode & 0o777 == 0o600
@@ -25,7 +27,7 @@ def test_start_status_stop_and_restart_persistence(tmp_path: Path):
     loaded = restarted.load()
     assert loaded == (session,)
     status = handle_pomodoro_command(
-        restarted, 123, "/pomodoro status", now=1_800_000_010
+        restarted, 123, "/pomodoro status", now=now + 10
     )
     assert "24:50" in status
 
@@ -33,7 +35,7 @@ def test_start_status_stop_and_restart_persistence(tmp_path: Path):
     assert stopped is not None
     assert stopped.status == "cancelled"
     assert handle_pomodoro_command(
-        restarted, 123, "/pomodoro status", now=1_800_000_011
+        restarted, 123, "/pomodoro status", now=now + 11
     ) == "آخرین تایمر متوقف شده است."
 
 
@@ -83,21 +85,22 @@ def test_quarantined_notification_is_not_retried(tmp_path: Path):
 
 def test_command_validation_and_help(tmp_path: Path):
     store = PomodoroStore(tmp_path / "pomodoro.json")
-    assert "۲۵ دقیقه" in handle_pomodoro_command(store, 123, "/pomodoro", now=1_800_000_000)
+    now = int(time.time()) + 3_600
+    assert "۲۵ دقیقه" in handle_pomodoro_command(store, 123, "/pomodoro", now=now)
     assert "عدد صحیح" in handle_pomodoro_command(
-        store, 123, "/pomodoro start 2.5", now=1_800_000_000
+        store, 123, "/pomodoro start 2.5", now=now
     )
     assert "بین ۱ تا ۱۲۰" in handle_pomodoro_command(
-        store, 123, "/pomodoro start 121", now=1_800_000_000
+        store, 123, "/pomodoro start 121", now=now
     )
     assert "شروع شد" in handle_pomodoro_command(
-        store, 123, "/pomodoro start 1", now=1_800_000_000
+        store, 123, "/pomodoro start 1", now=now
     )
     assert "فعال است" in handle_pomodoro_command(
-        store, 123, "/pomodoro status", now=1_800_000_010
+        store, 123, "/pomodoro status", now=now + 10
     )
     assert "متوقف شد" in handle_pomodoro_command(
-        store, 123, "/pomodoro stop", now=1_800_000_011
+        store, 123, "/pomodoro stop", now=now + 11
     )
 
 
