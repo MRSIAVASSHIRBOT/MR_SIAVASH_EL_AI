@@ -602,3 +602,41 @@ async def test_download_file_enforces_real_stream_size_and_never_follows_redirec
     with pytest.raises(TelegramAPIError, match="download failed"):
         await api.download_file("documents/redirect.bin")
     await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_document_supports_signature_checked_pdf_and_webp():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request, request.read()))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 77}})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    pdf = b"%PDF-1.7\\nminimal test content"
+    result = await api.send_document(900, pdf, filename="processed.pdf")
+    assert result["message_id"] == 77
+    request, body = calls[0]
+    assert request.url.path.endswith("sendDocument")
+    assert b"Content-Type: application/pdf" in body
+    assert pdf in body
+
+    webp = b"RIFF\\x10\\x00\\x00\\x00WEBPVP8 "
+    await api.send_document(900, webp, filename="animated.webp")
+    assert b"Content-Type: image/webp" in calls[1][1]
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_document_rejects_extension_signature_mismatch_and_unsafe_extensions():
+    api = TelegramBotAPI("123:abcdefghijklmnop")
+    with pytest.raises(ValueError, match="content"):
+        await api.send_document(900, b"not a PDF", filename="fake.pdf")
+    with pytest.raises(ValueError, match="filename"):
+        await api.send_document(900, b"test", filename="../unsafe.exe")
+    with pytest.raises(ValueError, match="UTF-8"):
+        await api.send_document(900, b"\\xff", filename="notes.txt")
+    await api.close()
