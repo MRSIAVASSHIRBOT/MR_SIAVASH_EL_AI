@@ -35,12 +35,18 @@ from el_ai.telegram.habits import HabitError, HabitStore, handle_habit_command
 from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
-from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.delivery import (
+    DeliveryStore,
+    DeliveryStoreError,
+    send_update_document,
+    send_update_response,
+)
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
-from el_ai.telegram.router import MessageRouter
+from el_ai.telegram.router import MEDIA_MESSAGE_SENTINEL, MessageRouter
+from el_ai.telegram.media_ingress import process_private_media
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
 from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
 from el_ai.telegram.task_plan_evaluation import evaluate_task_plan_evidence
@@ -2443,6 +2449,43 @@ async def run(settings: Settings) -> None:
                         metrics.record_ignored_update()
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
+                    if response == MEDIA_MESSAGE_SENTINEL:
+                        try:
+                            media_result = await process_private_media(api, message)
+                        except (ValueError, RuntimeError):
+                            media_result = None
+                        if media_result is None:
+                            response = "پردازش فایل کامل نشد؛ فایل را دوباره با فرمان مشخص در کپشن بفرست."
+                        elif media_result.document is not None:
+                            try:
+                                file_outcome = await send_update_document(
+                                    api,
+                                    delivery_store,
+                                    update_id=update_id,
+                                    chat_id=chat_id,
+                                    document=media_result.document,
+                                    filename=media_result.filename or "processed.bin",
+                                    caption=media_result.caption,
+                                )
+                            except TelegramAPIError as exc:
+                                if exc.definitely_not_sent:
+                                    raise
+                                LOGGER.warning(
+                                    "Telegram media upload outcome is unknown; update=%s",
+                                    update_id,
+                                )
+                                file_outcome = "quarantined"
+                            if file_outcome == "delivered":
+                                metrics.record_reply()
+                            elif file_outcome == "quarantined":
+                                LOGGER.warning(
+                                    "Telegram media upload quarantined; no retry; update=%s",
+                                    update_id,
+                                )
+                            offset = _advance_update_cursor(cursor, offset, update_id)
+                            continue
+                        else:
+                            response = media_result.text or "پردازش فایل نتیجه‌ای برنگرداند."
 
                     sender = message.get("from") or {}
                     user_id = sender.get("id") if isinstance(sender.get("id"), int) else None
