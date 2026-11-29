@@ -99,8 +99,8 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "تعداد موارد: 58" in owner_view
     assert "تعداد موارد: 56" in public_view
     assert "وضعیت هر مورد جداگانه مشخص شده" in owner_view
-    assert "۷. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
-    assert "۴۸. اعتبارسنجی الگوریتمی کد ملی — فعال" in owner_view
+    assert "7. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
+    assert "48. اعتبارسنجی الگوریتمی کد ملی — فعال" in owner_view
     assert "جایگزین #13" in owner_view
     assert "جایگزین #" not in public_view
 
