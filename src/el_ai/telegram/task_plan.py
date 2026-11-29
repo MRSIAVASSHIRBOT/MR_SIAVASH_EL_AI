@@ -316,7 +316,7 @@ class TaskPlanStore:
             self._validate_description(item) for item in descriptions
         )
         self._validate_hub_plan_link(hub_plan_id, hub_plan_digest)
-        if (hub_plan_id is not None) != (plan_contract is not None):
+        if hub_plan_id is not None and plan_contract is None:
             raise TaskPlanError("A durable HUB plan link requires a validated planning contract")
         if plan_contract is None:
             normalized_dependencies = self._normalize_dependencies(
