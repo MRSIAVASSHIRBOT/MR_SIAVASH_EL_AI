@@ -12,7 +12,7 @@ import httpx
 
 MAX_PROMPT_CHARS = 600
 MAX_IMAGE_BYTES = 10_000_000
-_MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+){1,2}$")
+_MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+){0,2}$")
 
 
 class PollinationsImageError(RuntimeError):
