@@ -1438,7 +1438,9 @@ class HubClient:
                 not isinstance(step_id, str)
                 or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", step_id)
                 or step_id in seen_steps
+                or not isinstance(state, str)
                 or state not in allowed_binding_states
+                or not isinstance(execution_state, str)
                 or execution_state not in allowed_execution_states
             ):
                 raise HubClientError("Hub returned duplicate or malformed execution-evidence steps")
@@ -1449,7 +1451,10 @@ class HubClient:
                     raise HubClientError("Hub returned an invalid execution-evidence task identity")
                 seen_tasks.add(normalized_task)
             task_status = item.get("task_status")
-            if task_status is not None and task_status not in allowed_task_states:
+            if task_status is not None and (
+                not isinstance(task_status, str)
+                or task_status not in allowed_task_states
+            ):
                 raise HubClientError("Hub returned an invalid execution-evidence task status")
             attempts = item.get("attempt_count")
             if attempts is not None and (
