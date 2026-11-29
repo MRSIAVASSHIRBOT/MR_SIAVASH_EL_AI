@@ -85,7 +85,7 @@ ALIASES = {46: 13, 50: 14}
 CATALOGUE = tuple(
     Capability(
         *row,
-        status="configured" if row[0] == 2 else ("implemented" if row[0] in {7, 22, 48} else "planned"),
+        status="configured" if row[0] == 2 else ("partial" if row[0] == 23 else ("implemented" if row[0] in {7, 22, 48} else "planned")),
         alias_of=ALIASES.get(row[0]),
     ) for row in _ROWS
 )
@@ -112,6 +112,7 @@ def format_capability_catalogue(*, include_aliases: bool = True) -> str:
         status_label = {
             "implemented": "فعال",
             "configured": "نیازمند پیکربندی",
+            "partial": "نسخهٔ اولیه",
             "planned": "برنامه‌ریزی‌شده",
         }[item.status]
         lines.append(f"{item.id}. {item.title}{suffix} — {status_label}")
