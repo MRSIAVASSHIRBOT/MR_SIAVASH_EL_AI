@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -11,6 +12,8 @@ import httpx
 MAX_TELEGRAM_PHOTO_BYTES = 10_000_000
 MAX_TELEGRAM_VIDEO_BYTES = 48_000_000
 MAX_TELEGRAM_DOCUMENT_BYTES = 48_000_000
+MAX_TELEGRAM_DOWNLOAD_BYTES = 20_000_000
+MAX_TELEGRAM_FILE_PATH_LENGTH = 512
 
 
 MAX_TELEGRAM_RETRY_AFTER_SECONDS = 7 * 24 * 60 * 60
@@ -20,6 +23,31 @@ TELEGRAM_BUSINESS_UPDATE_TYPES = (
     "edited_business_message",
     "deleted_business_messages",
 )
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramFileInfo:
+    file_path: str
+    file_size: int | None
+
+
+def _validate_telegram_file_path(value: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not 1 <= len(value) <= MAX_TELEGRAM_FILE_PATH_LENGTH
+        or value.startswith("/")
+        or value.endswith("/")
+        or "\\" in value
+        or "?" in value
+        or "#" in value
+        or any(
+            not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", part)
+            or part in {".", ".."}
+            for part in value.split("/")
+        )
+    ):
+        raise ValueError("Telegram file path is invalid")
+    return value
 
 
 class TelegramAPIError(RuntimeError):
@@ -131,10 +159,12 @@ class TelegramBotAPI:
     ) -> None:
         if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{10,}", token):
             raise ValueError("Telegram bot token is missing or malformed")
+        self._file_base_url = f"https://api.telegram.org/file/bot{token}/"
         self._client = httpx.AsyncClient(
             base_url=f"https://api.telegram.org/bot{token}/",
             timeout=httpx.Timeout(timeout_seconds),
             transport=transport,
+            follow_redirects=False,
         )
 
     async def call(self, method: str, payload: dict[str, Any]) -> Any:
@@ -177,6 +207,95 @@ class TelegramBotAPI:
         ):
             raise TelegramAPIError("Telegram returned an invalid update collection")
         return result
+
+    async def get_file(
+        self,
+        file_id: str,
+        *,
+        max_bytes: int = MAX_TELEGRAM_DOWNLOAD_BYTES,
+    ) -> TelegramFileInfo:
+        """Resolve a Telegram file ID to a validated relative path without logging it."""
+        if (
+            not isinstance(file_id, str)
+            or not 1 <= len(file_id) <= 512
+            or not re.fullmatch(r"[A-Za-z0-9_=-]+", file_id)
+        ):
+            raise ValueError("Telegram file ID is invalid")
+        if (
+            isinstance(max_bytes, bool)
+            or not isinstance(max_bytes, int)
+            or not 1 <= max_bytes <= MAX_TELEGRAM_DOWNLOAD_BYTES
+        ):
+            raise ValueError("Telegram file download limit is invalid")
+        result = await self.call("getFile", {"file_id": file_id})
+        if not isinstance(result, dict):
+            raise TelegramAPIError("Telegram returned invalid file metadata")
+        try:
+            file_path = _validate_telegram_file_path(result.get("file_path"))
+        except (TypeError, ValueError):
+            raise TelegramAPIError("Telegram returned an invalid file path") from None
+        file_size = result.get("file_size")
+        if file_size is not None and (
+            isinstance(file_size, bool)
+            or not isinstance(file_size, int)
+            or not 1 <= file_size <= max_bytes
+        ):
+            raise TelegramAPIError("Telegram file exceeds the supported download limit")
+        return TelegramFileInfo(file_path=file_path, file_size=file_size)
+
+    async def download_file(
+        self,
+        file_path: str,
+        *,
+        max_bytes: int = MAX_TELEGRAM_DOWNLOAD_BYTES,
+        expected_size: int | None = None,
+    ) -> bytes:
+        """Download from Telegram's fixed file host into bounded memory; never follow redirects."""
+        validated_path = _validate_telegram_file_path(file_path)
+        if (
+            isinstance(max_bytes, bool)
+            or not isinstance(max_bytes, int)
+            or not 1 <= max_bytes <= MAX_TELEGRAM_DOWNLOAD_BYTES
+        ):
+            raise ValueError("Telegram file download limit is invalid")
+        if expected_size is not None and (
+            isinstance(expected_size, bool)
+            or not isinstance(expected_size, int)
+            or not 1 <= expected_size <= max_bytes
+        ):
+            raise ValueError("Expected Telegram file size is invalid")
+
+        url = self._file_base_url + validated_path
+        payload = bytearray()
+        try:
+            async with self._client.stream(
+                "GET",
+                url,
+                follow_redirects=False,
+                timeout=httpx.Timeout(120),
+            ) as response:
+                if response.status_code != 200:
+                    raise TelegramAPIError("Telegram file download failed")
+                content_length = response.headers.get("content-length")
+                if content_length is not None:
+                    try:
+                        announced_size = int(content_length)
+                    except ValueError:
+                        raise TelegramAPIError("Telegram returned invalid file size metadata") from None
+                    if not 1 <= announced_size <= max_bytes:
+                        raise TelegramAPIError("Telegram file exceeds the supported download limit")
+                async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                    if len(payload) + len(chunk) > max_bytes:
+                        raise TelegramAPIError("Telegram file exceeds the supported download limit")
+                    payload.extend(chunk)
+        except TelegramAPIError:
+            raise
+        except httpx.HTTPError:
+            raise TelegramAPIError("Telegram file download failed") from None
+
+        if not payload or (expected_size is not None and len(payload) != expected_size):
+            raise TelegramAPIError("Telegram file size does not match its metadata")
+        return bytes(payload)
 
     async def set_my_commands(
         self,
