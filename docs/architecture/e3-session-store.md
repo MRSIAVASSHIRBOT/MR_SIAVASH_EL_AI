@@ -26,4 +26,4 @@ Before enabling this store in the Telegram runtime:
 
 ## Encrypted timestamp format
 
-The authenticated-data format is version 2 and binds the exact stored `updated_at` float representation to the scope digest. Prototype rows created with the earlier scope-only AAD format are not trusted or migrated because their retention timestamp was unauthenticated; prune them before using this revision. This foundation is still not connected to runtime retention.
+The authenticated-data format is version 2 and binds the exact stored `updated_at` float representation to the scope digest. Prototype rows created with the earlier scope-only AAD format are not trusted or migrated because their retention timestamp was unauthenticated; initialization from schema version 1 deletes those rows and advances the database to version 2. This foundation is still not connected to runtime retention.
