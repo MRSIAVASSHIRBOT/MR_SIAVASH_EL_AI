@@ -2556,3 +2556,92 @@ def test_personal_todo_commands_validate_and_report_missing_scopes():
     assert "/todo" in OWNER_HUB_COMMANDS
     assert "/todo" not in BRIDGE_OWNER_COMMANDS
     assert "todo" in {item["command"] for item in OWNER_BOT_COMMANDS}
+
+
+def test_ai_agent_plan_uses_persisted_hub_plan_reference_when_supported(tmp_path):
+    from el_ai.integrations.hub import HubClientError
+    from el_ai.telegram.task_plan import TaskPlanStore
+
+    store = TaskPlanStore(tmp_path / "persisted-agent-plans.json")
+    contract = _agent_plan_contract_v1()
+    hub_plan_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+
+    class FakeHub:
+        async def create_persisted_agent_plan(self, telegram_user_id, goal, *, provider_mode):
+            assert telegram_user_id == 123
+            assert goal == "Create a bounded review proposal"
+            assert provider_mode == "local"
+            return {
+                "hub_plan_id": hub_plan_id,
+                "provider_mode": "local",
+                "provider": "local-test",
+                "steps": [
+                    {"description": item["description"][:400]}
+                    for item in contract["steps"]
+                ],
+                "plan_contract": contract,
+                "execution_started": False,
+                "tasks_created": 0,
+            }
+
+        async def preview_agent_plan(self, *_args, **_kwargs):
+            raise AssertionError("The persisted plan endpoint should be preferred")
+
+        async def create_task(self, *_args, **_kwargs):
+            raise AssertionError("Persisting a plan must not create Hub tasks")
+
+    response = asyncio.run(_owner_hub_command(
+        "/agentplan demo.build | Create a bounded review proposal",
+        telegram_user_id=123,
+        update_id=139,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+
+    plan_id = response.split("شناسه طرح: ", 1)[1].splitlines()[0]
+    plan = store.get_for_user(plan_id, 123)
+    assert plan is not None
+    assert plan.hub_plan_id == hub_plan_id
+    assert plan.submitted_count == 0
+    assert "/taskplanrun " + plan_id in response
+
+
+def test_ai_agent_plan_falls_back_to_preview_when_persisted_route_is_unavailable(tmp_path):
+    from el_ai.integrations.hub import HubClientError
+    from el_ai.telegram.task_plan import TaskPlanStore
+
+    store = TaskPlanStore(tmp_path / "legacy-agent-plans.json")
+    contract = _agent_plan_contract_v1()
+
+    class FakeHub:
+        async def create_persisted_agent_plan(self, *_args, **_kwargs):
+            raise HubClientError("route not found", status_code=404)
+
+        async def preview_agent_plan(self, _telegram_user_id, _goal, *, provider_mode):
+            return {
+                "provider_mode": provider_mode,
+                "provider": "local-test",
+                "steps": [
+                    {"description": item["description"][:400]}
+                    for item in contract["steps"]
+                ],
+                "plan_contract": contract,
+                "execution_started": False,
+                "tasks_created": 0,
+            }
+
+    response = asyncio.run(_owner_hub_command(
+        "/agentplan demo.build | Create a bounded review proposal",
+        telegram_user_id=123,
+        update_id=140,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+
+    plan_id = response.split("شناسه طرح: ", 1)[1].splitlines()[0]
+    plan = store.get_for_user(plan_id, 123)
+    assert plan is not None
+    assert plan.hub_plan_id is None
+    assert "پیوند ماندگار TaskPlan" in response
