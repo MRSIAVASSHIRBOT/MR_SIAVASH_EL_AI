@@ -90,7 +90,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 2).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 48).status == "implemented"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {7, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 48})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
