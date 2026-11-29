@@ -144,7 +144,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 52).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 21).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 23).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 37, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 37, 48, 51, 52})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
