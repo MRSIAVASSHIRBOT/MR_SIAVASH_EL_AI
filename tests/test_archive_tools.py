@@ -189,3 +189,32 @@ def test_invalid_limits_are_rejected():
         ArchiveLimits(max_entries=0)
     with pytest.raises(ValueError):
         ArchiveLimits(max_file_bytes=True)
+
+
+def test_symlinked_parent_inside_extraction_root_is_rejected(tmp_path: Path):
+    root = tmp_path / "out"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = root / "linked"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink creation is not available")
+    payload = create_zip({"linked/escape.txt": b"do not write"})
+    with pytest.raises(ArchiveToolError, match="symbolic-link directories"):
+        extract_zip(payload, root)
+    assert not (outside / "escape.txt").exists()
+
+
+def test_corrupt_member_crc_removes_partial_output(tmp_path: Path):
+    payload = bytearray(create_zip({"hello.txt": b"hello world"}))
+    central = payload.find(b"PK\\x01\\x02")
+    if central < 0:
+        pytest.skip("ZIP central directory is unavailable")
+    # Corrupt the CRC field in the central-directory record.
+    payload[central + 16] ^= 0xFF
+    destination = tmp_path / "out"
+    with pytest.raises(ArchiveToolError):
+        extract_zip(bytes(payload), destination)
+    assert not (destination / "hello.txt").exists()
