@@ -43,7 +43,11 @@ class PollinationsImageClient:
     ) -> None:
         if not isinstance(api_key, str) or not api_key.startswith("sk_") or len(api_key) < 12:
             raise ValueError("A Pollinations secret API key (sk_) is required")
-        if not isinstance(model, str) or not _MODEL_PATTERN.fullmatch(model):
+        if (
+            not isinstance(model, str)
+            or not _MODEL_PATTERN.fullmatch(model)
+            or any(part in {".", ".."} for part in model.split("/"))
+        ):
             raise ValueError("Pollinations image model identifier is invalid")
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 10 <= timeout_seconds <= 180:
             raise ValueError("Pollinations timeout must be between 10 and 180 seconds")
