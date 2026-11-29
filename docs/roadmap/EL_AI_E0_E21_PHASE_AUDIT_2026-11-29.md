@@ -1,0 +1,376 @@
+# MR_SIAVASH_EL_AI — E0–E21 implementation audit
+
+**Audit date:** 2026-11-29  
+**Audited repository:** `MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI`  
+**Audited main commit:** `a411a19a9e5a90364cc81b64f7313e8c66d0fa00`  
+**Portfolio authority:** HUB ADR-0051, accepted 2026-11-27  
+**Purpose:** distinguish source implementation, integration, test evidence and live/production acceptance. This is an evidence snapshot, not a declaration that the product is production-ready.
+
+## 1. Executive summary
+
+| Status | Count | Meaning |
+|---|---:|---|
+| Foundation complete | 1 | The phase's defined foundation exists in source and is covered by project tests. |
+| Partial | 16 | Meaningful implementation exists, but at least one major requirement, integration or acceptance gate is missing. |
+| Not implemented | 5 | No sufficiently complete implementation was found in the audited EL_AI source. |
+
+**E0 is the only phase whose foundation is considered complete. No E0–E21 phase is declared production-accepted.** Source presence, a command name, a feature catalogue entry, a merged PR or a green CI run is not sufficient by itself to close a phase.
+
+### Phase status at a glance
+
+| Phase | Status | Audit conclusion |
+|---|---|---|
+| E0 — Agent Foundation | Complete (foundation) | Modular Python application, runtime, configuration, contracts, persistence adapters and test foundation exist. |
+| E1 — Identity & Personality | Partial | Telegram identity, pairing and owner checks exist; a configurable personality/behavior engine does not. |
+| E2 — User Profile & Personalization | Partial | Stable client identity and owner-scoped context exist; a structured user profile and preference-management interface do not. |
+| E3 — Conversational Intelligence | Partial | Message routing and command handling exist; durable multi-turn conversation sessions and full context lifecycle are incomplete. |
+| E4 — Intent & Goal Understanding | Partial | Commands and task-plan previews exist; general natural-language intent/constraint/result modeling is incomplete. |
+| E5 — Context & Personal Knowledge Interface | Partial | Private Hub memory and public Gateway access exist; a unified, scope-aware personal knowledge interface is incomplete. |
+| E6 — Planning & Task Experience | Partial (strong) | Durable plans, dependency-aware progression, watches and recovery exist; semantic goal evaluation and automatic correction do not. |
+| E7 — Agent Delegation Interface | Not implemented | No complete named-Agent selection, delegation lifecycle or handoff interface was found. |
+| E8 — Tool & Skill Interface | Partial | A scoped read-only Hub tool catalogue is exposed; general tool/skill invocation is not. |
+| E9 — Telegram Bot Platform | Partial | Local polling, update parsing, routing and delivery exist; live bot acceptance and production activation are unverified. |
+| E10 — Telegram Session & Interaction | Partial | Commands, polls/quizzes and task watches exist; callback-driven UX and durable conversational sessions are incomplete. |
+| E11 — Multimodal Intelligence | Partial | Image/video generation and media delivery paths exist; incoming multimodal understanding is not integrated end-to-end. |
+| E12 — Voice & Speech Interface | Not implemented | No integrated speech-to-text, text-to-speech or voice conversation path was found. |
+| E13 — Knowledge & Research Assistant | Partial | Public grounded Gateway responses and private memory search exist; general research and document-analysis workflows are incomplete. |
+| E14 — Personal Productivity | Partial | Private notes exist and initial owner-only Todo is integrated; reminders, scheduled notifications and calendar workflows are missing. |
+| E15 — Learning & Development Assistant | Not implemented | No EL_AI-owned learning path, exercises, learner progress or assessment flow was found. |
+| E16 — Local Agent Interface | Not implemented | No operational EL_AI-to-EL_AGENT device execution interface was found. |
+| E17 — Memory Control & User Feedback | Partial | Create, search, review and approve flows exist; full edit/delete/export and user feedback controls are incomplete. |
+| E18 — Autonomous Operations | Partial | Explicitly started multi-step workflows, bounded advancement, retries and monitoring exist; general long-running scheduled workflows are incomplete. |
+| E19 — Session Isolation & Privacy Interface | Partial (strong) | Owner/public boundaries and scoped access are strong; full multi-tenant conversation/session administration is incomplete. |
+| E20 — Integration & Production | Partial; release blocked | HUB and public Gateway source integrations exist; live Telegram end-to-end and production release acceptance are unverified. |
+| E21 — Advanced Personal Intelligence | Not implemented | No Digital Twin or Personal Knowledge Graph implementation was found. |
+
+## 2. Evidence by phase
+
+### E0 — Agent Foundation
+**Status: Complete (foundation only).**
+
+Evidence:
+- Modular source under `src/el_ai/`, with application entry points, configuration, doctor/preflight, integrations, Telegram adapters and observability.
+- Settings use fail-closed defaults and validate Telegram, Hub, public Gateway and credential configuration.
+- Internal Hub API client, versioned hybrid contract fixture, stable instance identity and credential-store abstraction exist.
+- Automated tests cover configuration, identity, credential storage, API contracts, Telegram lifecycle, privacy and task behavior.
+
+Remaining acceptance:
+- A completed foundation does not prove a configured installation, a live Telegram bot or production readiness. Those belong to E9 and E20.
+
+### E1 — Identity & Personality
+**Status: Partial.**
+
+Evidence:
+- Stable EL_AI client identity, Telegram numeric user identity, owner allowlist, Hub one-time pairing and scoped credentials.
+- Owner and public command paths are separated.
+
+Gaps:
+- No complete configurable personality profile, behavior policy, tone/response preference engine or user-facing personality controls.
+- Identity authorization and conversational personality are separate concerns and must not be conflated.
+
+### E2 — User Profile & Personalization
+**Status: Partial.**
+
+Evidence:
+- Stable client identity and owner-bound Hub memory are available.
+- Scoped memory creation, search and review commands exist.
+
+Gaps:
+- No canonical structured user profile covering goals, preferences, accessibility/language choices and settings.
+- No profile read/update UX, versioning, consent controls or explicit preference lifecycle was found.
+
+### E3 — Conversational Intelligence
+**Status: Partial.**
+
+Evidence:
+- Validated Telegram update intake, message routing, owner/public command boundaries and user-facing response delivery.
+
+Gaps:
+- No complete durable multi-turn conversation/session model with conversation identifiers, topic state, context-window policy and resumable conversational history.
+- The public Gateway deliberately receives only the current request; private context is not forwarded.
+
+### E4 — Intent & Goal Understanding
+**Status: Partial.**
+
+Evidence:
+- Structured command parsing, bounded task-plan requests and AI-generated plan previews through Hub are implemented.
+- The preview flow separates planning from explicit task submission.
+
+Gaps:
+- No general intent object covering goal, constraints, assumptions, expected deliverables, ambiguity and acceptance criteria for arbitrary user requests.
+- Command parsing is not equivalent to general intent understanding.
+
+### E5 — Context & Personal Knowledge Interface
+**Status: Partial.**
+
+Evidence:
+- Private Hub memory create/list/search/read/approve and read-only review commands.
+- Public website Gateway client validates response structure and public source URLs.
+- Regression coverage prevents private owner text, Hub results and task context from leaking into public Gateway prompts.
+
+Gaps:
+- No unified interface for selecting, inspecting and controlling context sources across profile, memory, projects, sessions and documents.
+- No personal knowledge graph or complete cross-session retrieval policy.
+
+### E6 — Planning & Task Experience
+**Status: Partial (strongest functional area).**
+
+Evidence:
+- Owner-scoped task creation, status, progress, history, result and cancellation commands.
+- Durable task-plan storage, bounded dependency DAGs, explicit root-first start, success-gated progression, pause/resume/cancel, task watches and bounded persisted retry/backoff.
+- Plan evaluation is read-only and reports structural execution-evidence coverage.
+
+Gaps:
+- `src/el_ai/telegram/task_plan_evaluation.py` explicitly returns `goal_satisfaction: not_evaluated`.
+- It does not semantically inspect whether a result satisfies the user's goal, and automatic correction/retry is deliberately disabled in the evaluator.
+- The owner must explicitly start a plan; broad autonomous scheduling is not implemented.
+
+### E7 — Agent Delegation Interface
+**Status: Not implemented.**
+
+Evidence:
+- Hub task-plan preview and task submission provide orchestration primitives.
+
+Gaps:
+- No user-facing catalogue/selection of named Agents, delegated work ownership, delegation status lifecycle or structured handoff/recovery contract.
+- A plan preview or a task submitted to Hub is not, by itself, Agent delegation.
+
+### E8 — Tool & Skill Interface
+**Status: Partial.**
+
+Evidence:
+- `/tools` reads a bounded Hub tool catalogue under `tools:read`.
+- Tool permissions and execution policy remain Hub-owned.
+
+Gaps:
+- The EL_AI interface lists tools but does not expose a complete general tool/skill invocation flow.
+- Any future invocation requires explicit scopes, policy decisions, idempotency, budgets, bounded arguments, result handling and audit.
+
+### E9 — Telegram Bot Platform
+**Status: Partial; live acceptance not demonstrated.**
+
+Evidence:
+- Telegram Bot API client, local long-polling runtime, bounded update parsing, persistent cursor, command authorization, outbound delivery state and retry-safe handling.
+- Native poll/quiz and selected media delivery paths exist.
+
+Gaps:
+- Current README reports the local polling runtime unconfigured and no current test-bot end-to-end result.
+- No current webhook registration/read-back, real owner message round-trip or production bot activation is verified.
+- The legacy EL_IR_BOT Worker is not an active product dependency under ADR-0051.
+
+### E10 — Telegram Session & Interaction
+**Status: Partial.**
+
+Evidence:
+- Command router and help/menu text, native Telegram polls/quizzes, durable task watches and a separately normalized Telegram Business event parser/registry.
+- Business updates are disabled by default and require explicit opt-in for the supported local polling mode.
+
+Gaps:
+- Callback queries are currently treated as unsupported updates; no complete callback/inline-button interaction state machine was found.
+- Business customer events are not wired to model handling, Hub access, customer sessions or reply execution.
+- No complete user conversation-session lifecycle exists.
+
+### E11 — Multimodal Intelligence
+**Status: Partial.**
+
+Evidence:
+- Image generation adapter and idempotent photo delivery.
+- Video rendering and scene-analysis command/client paths.
+- Telegram API has selected media delivery support.
+
+Gaps:
+- The general message router currently reports that only text messages are supported.
+- Incoming image, audio, video and document understanding is not integrated into one bounded multimodal pipeline with extraction, safety checks, context handoff and response delivery.
+
+### E12 — Voice & Speech Interface
+**Status: Not implemented.**
+
+Evidence:
+- No integrated speech provider/client or end-to-end voice command flow was found in the audited EL_AI source.
+
+Gaps:
+- Speech-to-text, text-to-speech, audio delivery, language/voice selection, duration and size limits, privacy and audio test fixtures.
+
+### E13 — Knowledge & Research Assistant
+**Status: Partial.**
+
+Evidence:
+- Read-only `SiteGatewayClient` asks the public MR_SIAVASH_AI Gateway for grounded responses or a knowledge fallback and validates returned public sources.
+- Private Hub memory search is separately available.
+
+Gaps:
+- No general research workflow that searches multiple sources, records provenance, compares evidence and returns a structured research brief.
+- No incoming document extraction/analysis pipeline with page/file limits and citations.
+
+### E14 — Personal Productivity
+**Status: Partial.**
+
+Evidence:
+- Private tagged notes use Hub memory storage with owner scopes and update-level idempotency.
+- Initial personal Todo commands are integrated: add, list, complete and cancel.
+- Todo uses Hub's central task store, paired-client ownership, scoped permissions and update-level idempotency.
+
+Todo boundary:
+- Todo is an initial version, not a complete reminder system.
+- Optional timezone-aware ISO-8601 deadlines are stored as metadata.
+- Scheduled notifications and natural-language deadline parsing are not implemented.
+- The `personal.todo` task type is excluded from executable worker dispatch.
+- The command is exposed in EL_AI's canonical local polling runtime; the historical EL_IR_BOT Worker was deliberately not extended.
+
+Gaps:
+- Reminder scheduler/notifications, Calendar integration, Pomodoro, habit tracking, bookmarks and personal wiki.
+
+### E15 — Learning & Development Assistant
+**Status: Not implemented in EL_AI.**
+
+Gaps:
+- No EL_AI-owned curriculum, learning plan, practice/exercise engine, progress record, assessment or feedback loop was found.
+- The wider portfolio may own learning experiences in MR_SIAVASH_AI; that does not establish a Telegram/EL_AI integration.
+
+### E16 — Local Agent Interface
+**Status: Not implemented in EL_AI.**
+
+Portfolio boundary:
+- HUB ADR-0051 assigns Windows/Android device-local execution to the separate EL_AGENT product.
+- EL_AI must call a versioned, policy-controlled interface rather than directly controlling devices.
+
+Gaps:
+- No EL_AGENT registration/connection, device capability discovery, permission-aware command dispatch, result handoff or device session interface was found in EL_AI.
+- A `local|remote` planner selection is not device execution.
+
+### E17 — Memory Control & User Feedback
+**Status: Partial.**
+
+Evidence:
+- Owner-only note create/list and memory search/read/approve.
+- Duplicate-memory and memory-validation previews are read-only and avoid automatic changes.
+
+Gaps:
+- No complete user-facing edit/delete/export/retention-control lifecycle was found.
+- No consolidated memory review/forget controls or structured feedback capture and resolution flow was found.
+
+### E18 — Autonomous Operations
+**Status: Partial.**
+
+Evidence:
+- Persisted task plans, dependency-aware step advancement, explicit run/pause/resume/cancel, task watches and bounded retry/recovery behavior.
+
+Gaps:
+- No general schedule/cron-driven recurring workflow service with owner-defined triggers, durable execution windows, cancellation policy and end-to-end notification guarantees.
+- Plan advancement is deliberately bounded and only starts after explicit owner action.
+
+### E19 — Session Isolation & Privacy Interface
+**Status: Partial (strong privacy foundation).**
+
+Evidence:
+- Private-chat/owner identity checks, owner/public route separation, one-time Hub pairing and scoped access.
+- Keyring-backed credentials by default; encrypted-file option for supported headless POSIX deployments.
+- Public Gateway receives only the current public message; private memory/task context is not forwarded.
+- Business customer identity is kept separate from owner identity.
+
+Gaps:
+- No general multi-tenant/customer workspace, isolated durable conversation session, per-customer memory lifecycle or administrative privacy interface.
+- Business event processing is currently lifecycle/read-only oriented, not a complete customer-support session system.
+
+### E20 — Integration & Production
+**Status: Partial; production release blocked.**
+
+Evidence:
+- Versioned Hub API contract and scoped Hub client.
+- Public MR_SIAVASH_AI Gateway client.
+- Hub Todo backend PR #674 merged as `317f7d8feb33f7628e003573b703bc1bc0bed78a`.
+- EL_AI portfolio-scope alignment PR #161 and Todo integration PR #160 merged to EL_AI main; Todo contract fixture matches the current Hub manifest byte-for-byte.
+- Mainline CI/security/supply-chain workflows have prior successful runs.
+
+Gaps:
+- No verified live Telegram token, test-bot message round-trip, current webhook registration or production EL_AI deployment.
+- The current mainline workflow runs created after the Todo merge were still queued at the time of this audit snapshot; do not interpret a queued run as a pass.
+- Production secrets, webhook, hosting and external deployment must remain separate approved release operations.
+
+### E21 — Advanced Personal Intelligence
+**Status: Not implemented.**
+
+Gaps:
+- No Digital Twin specification/model, personal knowledge graph schema/index, evidence-based profile synthesis, evolution policy or user approval/control interface was found.
+- This phase depends on the earlier profile, context, memory, privacy and feedback foundations.
+
+## 3. Cross-project integration and portfolio boundaries
+
+HUB ADR-0051 is the accepted authority for the active four-product portfolio:
+- **HUB:** cross-product private intelligence/control plane, policy, approvals, task orchestration, shared memory and audit.
+- **EL_AI:** Telegram transport, identity, conversation, command/session UX and user-facing delivery.
+- **EL_AGENT:** Windows/Android local execution and device-local authority.
+- **MR_SIAVASH_AI:** public digital identity, website, learning/development experience and public Gateway.
+
+The former `MR_SIAVASH_EL_IR_BOT` repository and its external Bridge are excluded from active scope by ADR-0051. The Todo integration therefore uses EL_AI's canonical local polling path and does not extend the legacy Worker or claim a production transport.
+
+### Todo integration record
+- HUB PR #674 merged to HUB main: `317f7d8feb33f7628e003573b703bc1bc0bed78a`.
+- EL_AI PR #161 (ADR-0051 scope alignment) merged: `3ede3c57e38b8ec4bb98f891719980b74ddec5fc`.
+- EL_AI PR #160 (owner-scoped Todo client and Telegram commands) merged: `a411a19a9e5a90364cc81b64f7313e8c66d0fa00`.
+- EL_AI's `tests/fixtures/hub-hybrid-manifest-v1.json` was verified byte-for-byte identical to HUB's `contracts/hybrid/v1/manifest.json` (blob SHA `6ae3d763a080e8c0f14328eef127b3c30082a292`).
+- Todo permissions: `tasks:create`, `tasks:read`, `tasks:manage`. Creation uses Telegram update ID idempotency.
+- The final PR-head CI rerun was queued when merged. An earlier corrected feature commit passed Python 3.11 and 3.12 CI; the final head's Workflow Security Audit passed. The mainline workflows after the merge were also queued in this snapshot. This status is recorded transparently rather than labelled fully green.
+
+## 4. Release gates — not satisfied
+
+The following were not performed or verified during this audit:
+1. No Telegram Bot token or other production secret was read, changed or added.
+2. No live Telegram webhook was registered or changed.
+3. No real user message, production Todo or customer record was created.
+4. No EL_AI production service was deployed or modified.
+5. No live EL_AGENT device action was attempted.
+6. No external paid provider, email or social action was initiated.
+
+Before a test or production release, require:
+- A dedicated non-production bot and synthetic owner/test identities.
+- Validated local configuration and protected credential storage.
+- HUB pairing, least-privilege scopes and revocation tests.
+- Telegram end-to-end update/reply acceptance and webhook read-back if webhook transport is selected.
+- Privacy/isolation negative tests, rate-limit/abuse tests and delivery recovery tests.
+- Backup/restore, observability, rollback and documented release approval.
+- Fresh successful CI and Workflow Security Audit on the exact release commit.
+
+## 5. Recommended implementation order
+
+1. **Close E9/E10 acceptance:** complete callback UX, session boundaries, transport configuration and a non-production Telegram end-to-end test.
+2. **Complete E1–E5:** configurable identity/personality, structured profile/preferences, durable conversation sessions and a general intent/context contract.
+3. **Complete E7/E8 with HUB:** Agent catalogue, delegation/handoff, tool invocation under explicit scopes, budgets, idempotency and audit.
+4. **Expand E17/E14:** user-controlled memory edit/delete/export, reminders and notification scheduling after the Hub contracts and scheduler are accepted.
+5. **Implement E11/E12:** safe incoming media pipeline, OCR/document extraction, STT/TTS and voice response acceptance.
+6. **Integrate E15/E16 across product boundaries:** learning experience with MR_SIAVASH_AI and local device execution with EL_AGENT, both through versioned HUB contracts where private authority is required.
+7. **Build E18/E19:** recurring workflows and full tenant/session isolation only after privacy, consent and recovery contracts are established.
+8. **Design E21 last:** Digital Twin and Personal Knowledge Graph require stable, user-controlled profile, memory, provenance and privacy foundations.
+
+## 6. Source evidence index
+
+Primary implementation and acceptance files inspected:
+- `src/el_ai/config.py`
+- `src/el_ai/main.py`
+- `src/el_ai/capabilities.py`
+- `src/el_ai/integrations/hub.py`
+- `src/el_ai/integrations/identity.py`
+- `src/el_ai/integrations/secrets.py`
+- `src/el_ai/integrations/site_gateway.py`
+- `src/el_ai/telegram/router.py`
+- `src/el_ai/telegram/updates.py`
+- `src/el_ai/telegram/task_plan.py`
+- `src/el_ai/telegram/task_plan_orchestrator.py`
+- `src/el_ai/telegram/task_plan_evaluation.py`
+- `src/el_ai/telegram/task_watch.py`
+- `docs/architecture/overview.md`
+- `docs/security/threat-model.md`
+- `docs/OPERATIONAL_CAPABILITIES.md`
+- `docs/roadmap/implementation-plan.md`
+- `docs/roadmap/TELEGRAM_CAPABILITY_CATALOGUE_2026-11-29.md`
+- `docs/telegram/business-events-v1.md`
+- `docs/operations/observability.md`
+- `tests/test_hub_contract_compatibility.py`
+- `tests/test_portfolio_scope_alignment.py`
+- `tests/test_privacy_boundary.py`
+- `tests/test_task_plan_evaluation.py`
+- `tests/test_main.py`
+- `tests/test_hub_client.py`
+
+---
+**Audit conclusion:** EL_AI has a real and tested technical foundation, a substantial task-planning/memory/Telegram core, and an integrated initial Todo slice. It is not yet the fully autonomous personal agent described by E0–E21. The largest missing capabilities are delegation/tool execution, persistent conversational sessions/profile/intent, voice, learning and local-agent integration, full memory controls, and advanced personal intelligence. Production acceptance remains a separate, uncompleted gate.
