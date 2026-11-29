@@ -268,8 +268,13 @@ async def _read_persisted_execution_evidence(
             continue
         if state == "unknown":
             task_status = item.get("task_status")
-            evidence_status = "pending" if task_status in {"queued", "running", "waiting_approval"} else "unknown"
-            output.append(StepEvidence(index, task_status if evidence_status == "pending" else "unknown", evidence_status))
+            evidence_status = (
+                "pending"
+                if task_status in {"queued", "running", "waiting_approval"}
+                else "unknown"
+            )
+            reported_status = task_status if evidence_status == "pending" else "unknown"
+            output.append(StepEvidence(index, reported_status, evidence_status))
             continue
         if state != "verified":
             return None
