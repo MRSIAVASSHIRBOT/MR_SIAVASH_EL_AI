@@ -37,6 +37,22 @@ class BarcodeResult:
     format: str
 
 
+class _LimitedImageBuffer(BytesIO):
+    def __init__(self, maximum_bytes: int) -> None:
+        super().__init__()
+        self._maximum_bytes = maximum_bytes
+
+    def write(self, value: bytes) -> int:
+        view = super().getbuffer()
+        try:
+            current_size = view.nbytes
+        finally:
+            view.release()
+        if max(current_size, self.tell() + len(value)) > self._maximum_bytes:
+            raise ImageToolError("Encoded image exceeds the output size limit")
+        return super().write(value)
+
+
 def _load_image(payload: bytes, *, allow_gif: bool = False) -> Image.Image:
     if not isinstance(payload, bytes):
         raise TypeError("Image payload must be bytes")
@@ -83,7 +99,7 @@ def _load_image(payload: bytes, *, allow_gif: bool = False) -> Image.Image:
 def _encode_image(image: Image.Image, *, output_format: str = "PNG") -> bytes:
     if output_format not in {"PNG", "WEBP", "JPEG"}:
         raise ValueError("Image output format is not supported")
-    output = BytesIO()
+    output = _LimitedImageBuffer(MAX_IMAGE_OUTPUT_BYTES)
     try:
         if output_format == "JPEG" and image.mode not in {"RGB", "L"}:
             image = image.convert("RGB")
@@ -174,8 +190,11 @@ def add_watermark(payload: bytes, text: str) -> bytes:
             (x - 3, y - 2, min(image.width, x + width + 3), min(image.height, y + height + 2)),
             fill=(0, 0, 0, 140) if image.mode == "RGBA" else (0, 0, 0),
         )
-        draw.text((x, y), label, fill=(255, 255, 255), font=font)
-        return _encode_image(image)
+        try:
+            draw.text((x, y), label, fill=(255, 255, 255), font=font)
+            return _encode_image(image)
+        except (UnicodeError, OSError, ValueError) as exc:
+            raise ImageToolError("Watermark text is not supported by the configured font") from exc
     finally:
         image.close()
 
@@ -235,7 +254,7 @@ def gif_to_animated_webp(payload: bytes) -> bytes:
     ) as exc:
         raise ImageToolError("GIF is malformed or exceeds decoder safety limits") from exc
 
-    output = BytesIO()
+    output = _LimitedImageBuffer(MAX_IMAGE_OUTPUT_BYTES)
     try:
         frames[0].save(
             output,
