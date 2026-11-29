@@ -49,7 +49,7 @@ cp .env.example .env
 python -m el_ai
 ```
 
-The default Python transport is local Telegram long polling. The merged Cloudflare bridge runtime is an alternative: it consumes the signed queue from the deployed `mr-siavash-el-ir-bot` Worker and deliberately does not start `getUpdates`. The Worker has webhook ingress, encrypted queued jobs, update deduplication, and signed bridge pull/complete routes (see [observed Cloudflare edge state](docs/architecture/cloudflare-telegram-edge-bridge.md)). The Python consumer must still be started on a trusted host with Hub reachability and protected credential storage. Local installations use a trusted OS keyring; POSIX headless hosts can use the explicitly configured AES-GCM encrypted file backend. Windows hosts must retain the OS keyring. A deployed Worker and green repository CI do **not** prove Telegram webhook registration, token validity, private Hub pairing, or end-to-end message delivery.
+The canonical Telegram runtime is EL_AI's local Bot API long-polling mode (`TELEGRAM_TRANSPORT=local_polling`). The `cloudflare_bridge` selector and its Worker/D1 documentation remain in the source tree only as a **legacy compatibility path for isolated migration and parity testing**. They are not an active dependency or an accepted production target in the four-product architecture. Do not point the legacy bridge at the production bot token, register a production webhook, or run a second Telegram ingress. Any future reactivation requires a separately approved architecture decision, isolated test-bot credentials, exact-head CI, and end-to-end acceptance. See the [historical Cloudflare edge reference](docs/architecture/cloudflare-telegram-edge-bridge.md). Local canonical operation uses a trusted OS keyring; POSIX headless hosts may use the explicitly configured AES-GCM encrypted file backend. Windows hosts must retain the OS keyring. A green repository CI run does **not** prove token validity, Hub pairing, or end-to-end message delivery.
 
 Run the read-only local preflight before configuring or starting the bot:
 
@@ -64,11 +64,11 @@ The preflight does not contact Telegram, Hub, or the public Gateway, does not wr
 
 ## Configuration
 
-- TELEGRAM_BOT_TOKEN: required only for `TELEGRAM_TRANSPORT=local_polling`; the Cloudflare Worker owns Telegram ingress and delivery in bridge mode.
-- TELEGRAM_TRANSPORT: `local_polling` (default) or `cloudflare_bridge`. Select exactly one; bridge mode never starts the local Telegram update poller.
-- TELEGRAM_BRIDGE_URL: HTTPS base URL of the Cloudflare Telegram Worker; required in bridge mode.
-- TELEGRAM_BRIDGE_SHARED_SECRET: bridge HMAC secret, at least 32 characters; keep it only in the local runtime secret environment and Cloudflare secret binding, never in Git.
-- TELEGRAM_BRIDGE_TIMEOUT_SECONDS: bridge HTTP timeout from 3 to 30 seconds (default 8).
+- TELEGRAM_BOT_TOKEN: required for the canonical `TELEGRAM_TRANSPORT=local_polling` runtime; provide it only through the trusted local secret environment.
+- TELEGRAM_TRANSPORT: `local_polling` (default and canonical) or `cloudflare_bridge` (legacy compatibility/testing only; not an approved production transport). Select exactly one; bridge mode never starts the local Telegram update poller.
+- TELEGRAM_BRIDGE_URL: legacy bridge-test HTTPS endpoint only; do not configure it as the current production ingress.
+- TELEGRAM_BRIDGE_SHARED_SECRET: legacy compatibility-test HMAC secret, at least 32 characters; keep it only in isolated test secret stores, never in Git or a production deployment.
+- TELEGRAM_BRIDGE_TIMEOUT_SECONDS: legacy compatibility-test timeout from 3 to 30 seconds (default 8).
 - TELEGRAM_OWNER_IDS: comma-separated numeric Telegram user IDs allowed to use owner commands.
 - TELEGRAM_PUBLIC_ENABLED: whether public conversations are enabled (default false).
 - EL_AI_ENVIRONMENT: development, test or production.
@@ -77,17 +77,17 @@ The preflight does not contact Telegram, Hub, or the public Gateway, does not wr
 - HUB_INTEGRATION_ENABLED: opt-in for paired Hub commands; defaults to false.
 - HUB_ALLOW_REMOTE: defaults to false; enabling remote Hub URLs requires a separate hosting/security decision and HTTPS.
 - HUB_ALLOW_RENDER_PRIVATE_NETWORK: defaults to false; when enabled, accepts only Render's bare private `host:port` binding. Public DNS names, IP literals, localhost, and arbitrary HTTP URLs remain rejected.
-- Bridge mode additionally requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, `HUB_INTEGRATION_ENABLED=true`, a reachable Hub URL, and protected credential storage. The Python owner ID must match the Worker’s `ALLOWED_TELEGRAM_USER_ID`.
+- Legacy bridge compatibility additionally requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, `HUB_INTEGRATION_ENABLED=true`, a reachable Hub URL, and protected credential storage. These settings do not authorize production webhook use.
 - SITE_PUBLIC_API_BASE_URL: public-only MR_SIAVASH_AI Gateway URL.
 - SITE_PUBLIC_WEB_BASE_URL: base URL used to validate and render public source links.
 
 ## Zero-cost local operation
 
-The default zero-cost topology keeps `MR_SIAVASH_HUB_AI` and the EL_AI Python consumer on the same owner-controlled Windows PC. Start the Hub with `scripts/start-local.ps1`; keep its API loopback-only at `http://127.0.0.1:8000`. For Cloudflare bridge mode, the local consumer pulls signed jobs over outbound HTTPS and calls the Hub over loopback. No public tunnel or inbound access to the PC is required.
+The default zero-cost topology keeps `MR_SIAVASH_HUB_AI` and the canonical EL_AI runtime on the same owner-controlled Windows PC. Start the Hub with `scripts/start-local.ps1`; keep its API loopback-only at `http://127.0.0.1:8000`. EL_AI uses its canonical local Telegram long-polling transport; no Cloudflare Worker, webhook, bridge secret, public tunnel, or inbound access to the PC is required.
 
-For this mode, set `HUB_API_BASE_URL=http://127.0.0.1:8000`, keep `HUB_ALLOW_REMOTE=false`, retain the Windows OS Keyring, and set `TELEGRAM_TRANSPORT=cloudflare_bridge`, `HUB_INTEGRATION_ENABLED=true`, the Worker URL, a shared bridge secret, and the matching owner-ID allowlist. The bridge consumer does not need a local Telegram Bot API token; the edge Worker owns Telegram ingress and delivery. See the [zero-cost bridge runbook](docs/operations/cloudflare-telegram-bridge-runbook.md) for the exact configuration and restart procedure.
+Configure the trusted local `.env` with `TELEGRAM_TRANSPORT=local_polling`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_IDS`, `HUB_INTEGRATION_ENABLED=true`, `HUB_API_BASE_URL=http://127.0.0.1:8000`, `HUB_ALLOW_REMOTE=false`, and `EL_AI_CREDENTIAL_STORE=keyring`. Keep token and any other credential out of Git, screenshots, logs, and chat. The local bot process must be running for polling and Hub commands to work. This is a local development profile, not production activation.
 
-When the PC is offline, local Hub execution and inference are unavailable. The edge may buffer updates within provider limits, but this is not a 24/7 availability guarantee. Do not expose the local Hub API publicly, configure a paid Render service, or enable a paid model fallback for the zero-cost profile.
+When the PC is offline, Telegram polling, local Hub execution, and local inference are unavailable. Do not expose the local Hub API publicly, configure a paid Render service, or enable a paid model fallback for the zero-cost profile.
 
 ## Owner Telegram commands
 
