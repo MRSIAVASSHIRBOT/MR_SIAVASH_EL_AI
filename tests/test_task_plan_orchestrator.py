@@ -635,3 +635,23 @@ async def test_persisted_plan_binding_conflict_blocks_dependent_dispatch(tmp_pat
     assert events == ()
     assert hub.create_attempts == 0
     assert hub.get_calls == []
+
+
+async def test_persisted_plan_rejects_remote_only_step_binding(tmp_path):
+    plans = TaskPlanStore(tmp_path / "plans.json")
+    plan = plans.create_from_contract(
+        123,
+        "demo.echo",
+        _versioned_plan_contract(),
+        now=100,
+        hub_plan_id=HUB_PLAN_ID,
+    )
+    hub = FakeHub()
+    hub.bindings["review"] = TASK_B
+    hub.tasks[TASK_B] = {"status": "succeeded"}
+
+    events = await advance_ready_plan_steps(hub, plans, None, {123}, now=101)
+
+    assert events == ()
+    assert hub.create_attempts == 0
+    assert hub.get_calls == []
