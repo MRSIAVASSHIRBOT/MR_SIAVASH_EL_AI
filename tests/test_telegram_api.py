@@ -29,6 +29,40 @@ async def test_get_updates_and_send_message_use_bot_api():
 
 
 @pytest.mark.asyncio
+async def test_get_updates_subscribes_to_callback_queries_only_when_opted_in():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.read()))
+        return httpx.Response(200, json={"ok": True, "result": []})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    await api.get_updates(offset=None, timeout=1)
+    await api.get_updates(
+        offset=None,
+        timeout=1,
+        include_callback_queries=True,
+    )
+    assert calls[0]["allowed_updates"] == ["message"]
+    assert calls[1]["allowed_updates"] == ["message", "callback_query"]
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_get_updates_rejects_non_boolean_callback_subscription():
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"ok": True, "result": []})),
+    )
+    with pytest.raises(ValueError, match="callback update selection"):
+        await api.get_updates(offset=None, timeout=1, include_callback_queries=1)
+    await api.close()
+
+
+@pytest.mark.asyncio
 async def test_get_updates_subscribes_to_business_variants_only_when_opted_in():
     calls = []
 
