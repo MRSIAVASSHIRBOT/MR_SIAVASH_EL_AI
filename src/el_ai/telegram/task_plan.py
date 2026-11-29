@@ -163,7 +163,7 @@ class TaskPlanStore:
                 hub_plan_id = item.get("hub_plan_id")
                 hub_plan_digest = item.get("hub_plan_digest")
                 self._validate_hub_plan_link(hub_plan_id, hub_plan_digest)
-                if (hub_plan_id is not None) != (contract_version is not None):
+                if hub_plan_id is not None and contract_version is None:
                     raise TaskPlanError("A HUB plan link requires a versioned planning contract")
                 if not isinstance(paused, bool):
                     raise TaskPlanError("Stored Telegram task-plan pause state is invalid")
