@@ -150,7 +150,10 @@ class HabitStore:
                 or len(raw_habits) > MAX_HABITS_PER_USER
             ):
                 raise HabitError("Stored habit owner fields failed validation")
-            self._validate_timezone(timezone_name)
+            try:
+                self._validate_timezone(timezone_name)
+            except ValueError as exc:
+                raise HabitError("Stored habit timezone is invalid") from exc
             seen_users.add(user_id)
             habits: list[Habit] = []
             seen_names: set[str] = set()
@@ -169,7 +172,7 @@ class HabitStore:
                     or habit_id in seen_habit_ids
                     or isinstance(created_at, bool)
                     or not isinstance(created_at, int)
-                    or created_at <= 0
+                    or not 1 <= created_at <= 253_402_300_799
                     or not isinstance(raw_checkins, list)
                     or len(raw_checkins) > MAX_CHECKINS_PER_HABIT
                 ):
