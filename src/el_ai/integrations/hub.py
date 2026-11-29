@@ -1327,7 +1327,7 @@ class HubClient:
             f"/integrations/telegram/agent/plans/{normalized_hub_plan}/bindings?"
             + urlencode({"el_ai_plan_id": normalized_local_plan})
         )
-        result = await self._authorized("GET", path, telegram_user_id, {})
+        result = await self._authorized("GET", path, telegram_user_id)
         bindings = result.get("bindings")
         if (
             result.get("contract_version") != "telegram_task_plan_bindings.v1"
