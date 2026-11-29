@@ -68,6 +68,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/irnid کد ملی" in owner_help
     assert "/note TAGS | CONTENT" in owner_help
     assert "/notes [LIMIT]" in owner_help
+    assert "/todo add [priority]" in owner_help
+    assert "/todo list [all|queued|succeeded|cancelled]" in owner_help
     assert "/draw توضیح تصویر" in owner_help
     public_help = router.route(_message("/help", user_id=456))
     assert "ارسال پرسش متنی" in public_help
@@ -84,6 +86,7 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/irnid کد ملی" in public_help
     assert "/note TAGS" not in public_help
     assert "/notes" not in public_help
+    assert "/todo" not in public_help
     assert "/draw توضیح تصویر" in public_help
 
 
@@ -97,7 +100,8 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 48).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 22).status == "implemented"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 22, 48})
+    assert next(item for item in CATALOGUE if item.id == 23).status == "partial"
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 22, 23, 48})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
@@ -110,6 +114,7 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "7. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
     assert "48. اعتبارسنجی الگوریتمی کد ملی — فعال" in owner_view
     assert "22. یادداشت برچسب‌دار — فعال" in owner_view
+    assert "23. فهرست کارها و یادآورها — نسخهٔ اولیه" in owner_view
     assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view
     assert "جایگزین #" not in public_view

@@ -145,3 +145,16 @@ Capability #22 is implemented across EL_AI and HUB:
 - Creation requires the paired client's explicit `memory:write` scope; listing/search requires `memory:search`.
 - Telegram update IDs are used as idempotency keys. Replaying an identical update returns the same memory record; reusing the key with different content is rejected.
 - Notes are private, owner-scoped and audit-recorded. Content cannot be submitted as already approved.
+
+## Fifth executable slice — personal Todo (initial version)
+ 
+ Capability #23 is implemented as an **initial Todo version**, not a complete reminder system:
+ - Owner command: `/todo add [low|normal|high|urgent] | TITLE | [DEADLINE_ISO]` creates a personal Todo.
+ - `/todo list [all|queued|succeeded|cancelled]` lists the paired owner's Todo entries.
+ - `/todo done TODO_ID` and `/todo cancel TODO_ID` complete or cancel one open item.
+ - Todos use the canonical HUB task store and are scoped to the exact paired Telegram client.
+ - Create uses the Telegram update ID as an idempotency key; replay returns the same Todo instead of duplicating it.
+ - Hub stores optional timezone-aware ISO-8601 deadlines, but does not yet send scheduled notifications or parse natural-language due dates.
+ - Personal Todo task type is explicitly excluded from Worker dispatch.
+ - Scopes: `tasks:create` to add, `tasks:read` to list, and `tasks:manage` to complete/cancel.
+ - The owner-only `/todo` command is available through EL_AI's canonical local Telegram polling runtime. The historical EL_IR_BOT Worker is not extended by this feature.
