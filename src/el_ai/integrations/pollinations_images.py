@@ -12,6 +12,8 @@ import httpx
 
 MAX_PROMPT_CHARS = 600
 MAX_IMAGE_BYTES = 10_000_000
+_PNG_SIGNATURE = bytes.fromhex("89504e470d0a1a0a")
+_JPEG_SIGNATURE = bytes.fromhex("ffd8ff")
 _MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+){0,2}$")
 
 
