@@ -241,3 +241,12 @@ Capabilities #32–#35 are implemented in the Wordle-enabled branch:
 - \`/profile\`, \`/achievements\` and \`/leaderboard\` are available in private chats.
 - Leaderboard labels are deterministic anonymous aliases; Telegram user IDs and message text are never included.
 - User state is bounded, versioned, private and atomically persisted with replay IDs for deduplication.
+
+
+## Thirteenth executable slice — Aggregate analytics and personal JSON export
+
+- Capability #51 is **partial**: \`/analytics\` is an owner-only 30-day summary. The persistent analytics store contains only UTC day/category counters; it never stores a user ID, update ID, command text or message content. A full web dashboard remains planned.
+- Capability #52 is implemented: \`/export\` returns a versioned JSON export of the requesting account's local bookmarks, habits, reminders, Pomodoro sessions, gamification profile and Wordle game history. The export is scoped by the authenticated Telegram user ID and omits that ID from the exported document.
+- Export uses the existing durable Telegram response path, split into bounded messages, so update replay does not duplicate confirmed chunks.
+- The export schema is \`mr-siavash-el-ai.personal-export.v1\`. It is read-only and does not modify stored records.
+- Capability #53 (file-based import/restore) remains planned until a bounded Telegram document-ingress path and full versioned restore validation are accepted.
