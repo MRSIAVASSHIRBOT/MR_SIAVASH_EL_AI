@@ -85,6 +85,55 @@ async def advance_ready_plan_steps(
             if plan.submitted_count == 0 or plan.paused:
                 continue
 
+            if plan.hub_plan_id:
+                # Reconcile durable Hub bindings before reading completion or dispatching
+                # dependent steps. A local checkpoint never substitutes for remote evidence.
+                if any(step.task_id is not None and not step.step_id for step in plan.steps):
+                    LOGGER.error(
+                        "Persisted Hub plan %s has a submitted step without a stable step ID",
+                        plan.hub_plan_id,
+                    )
+                    continue
+                try:
+                    remote = await hub.list_agent_plan_bindings(
+                        owner_id, plan.hub_plan_id, plan.plan_id
+                    )
+                    remote_bindings = {
+                        item["step_id"]: item["task_id"]
+                        for item in remote["bindings"]
+                    }
+                    if len(remote_bindings) != len(remote["bindings"]):
+                        raise HubClientError("Hub returned duplicate plan-step bindings")
+                    binding_conflict = False
+                    for step in plan.steps:
+                        if step.task_id is None or step.step_id is None:
+                            continue
+                        bound_task_id = remote_bindings.get(step.step_id)
+                        if bound_task_id is not None and bound_task_id != step.task_id:
+                            LOGGER.error(
+                                "Persisted Hub plan %s step %s conflicts with the local task checkpoint",
+                                plan.hub_plan_id,
+                                step.step_id,
+                            )
+                            binding_conflict = True
+                            break
+                        if bound_task_id is None:
+                            await hub.bind_agent_plan_task(
+                                owner_id,
+                                plan.hub_plan_id,
+                                plan.plan_id,
+                                step.step_id,
+                                step.task_id,
+                            )
+                except (HubClientError, KeyError, TypeError, ValueError):
+                    LOGGER.warning(
+                        "Persisted Hub plan bindings are not reconciled; dependent dispatch is paused for plan %s",
+                        plan.plan_id,
+                    )
+                    continue
+                if binding_conflict:
+                    continue
+
             statuses: dict[int, str] = {}
             for index, step in enumerate(plan.steps):
                 if step.blocked_reason:
