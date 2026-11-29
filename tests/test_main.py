@@ -467,7 +467,8 @@ def test_tools_command_rejects_arguments_and_is_owner_bridge_allowlisted():
 
 
 def test_owner_hub_dispatch_allowlist_covers_all_implemented_task_commands():
-    assert {"/tasks", "/taskstatus", "/taskhistory", "/taskresult", "/taskcancel", "/memoryentry", "/memoryapprove"} <= OWNER_HUB_COMMANDS
+    assert {"/tasks", "/taskstatus", "/taskhistory", "/taskresult", "/taskcancel", "/memoryentry", "/memoryapprove", "/note", "/notes"} <= OWNER_HUB_COMMANDS
+    assert {"/note", "/notes"} <= BRIDGE_OWNER_COMMANDS
 
 
 
