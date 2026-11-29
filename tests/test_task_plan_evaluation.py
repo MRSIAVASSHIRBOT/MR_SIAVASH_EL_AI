@@ -61,7 +61,7 @@ class FakeHub:
                 "step_id": binding["step_id"],
                 "binding_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
                 "task_id": task_id,
-                "status": "verified",
+                "binding_status": "verified",
                 "execution_status": execution_status,
                 "task_status": task_status,
                 "attempt_count": result.get("attempt_count") if result else None,
