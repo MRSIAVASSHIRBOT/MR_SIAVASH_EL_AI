@@ -145,10 +145,10 @@ class HubClient:
             if (
                 len(suffix) == 2
                 and suffix[0]
-                and suffix[1] == "bindings"
+                and suffix[1] in {"bindings", "evidence"}
                 and _canonical_request_id(suffix[0]) is not None
             ):
-                return f"{agent_plan_prefix}{{plan_id}}/bindings"
+                return f"{agent_plan_prefix}{{plan_id}}/{suffix[1]}"
         todo_prefix = "/integrations/telegram/todos/"
         if path_only.startswith(todo_prefix):
             suffix = path_only[len(todo_prefix):].split("/")
