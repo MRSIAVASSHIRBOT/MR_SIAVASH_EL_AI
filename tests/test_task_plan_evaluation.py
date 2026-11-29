@@ -26,6 +26,7 @@ class FakeHub:
         self.result_errors = result_errors or {}
         self.bindings = bindings or []
         self.binding_reads = []
+        self.execution_reads = []
         self.task_reads = []
         self.result_reads = []
 
@@ -43,6 +44,46 @@ class FakeHub:
             "goal_satisfaction": "not_evaluated",
         }
 
+    async def get_agent_plan_execution_evidence(self, owner_id, *, hub_plan_id, el_ai_plan_id):
+        assert owner_id == OWNER_ID
+        self.execution_reads.append((hub_plan_id, el_ai_plan_id))
+        steps = []
+        for binding in self.bindings:
+            task_id = binding["task_id"]
+            task_status = self.tasks.get(task_id, {}).get("status", "unknown")
+            result = self.results.get(task_id)
+            terminal = task_status in {"succeeded", "failed", "cancelled", "rejected"}
+            execution_status = (
+                "succeeded" if task_status == "succeeded" and result is not None
+                else "failed" if task_status in {"failed", "cancelled", "rejected"}
+                else "unknown"
+            )
+            steps.append({
+                "step_id": binding["step_id"],
+                "binding_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                "task_id": task_id,
+                "status": "verified",
+                "execution_status": execution_status,
+                "task_status": task_status,
+                "attempt_count": result.get("attempt_count") if result else None,
+                "task_type": "demo.echo",
+                "task_description_digest": binding["task_description_digest"],
+                "result_digest": "f" * 64 if execution_status in {"succeeded", "failed"} else None,
+                "verifies_criteria": binding["verifies_criteria"],
+                "finished_at": result.get("finished_at") if result else None,
+            })
+        return {
+            "contract_version": "telegram_task_execution_evidence.v1",
+            "hub_plan_id": hub_plan_id,
+            "hub_plan_digest": "c" * 64,
+            "el_ai_plan_id": el_ai_plan_id,
+            "steps": steps,
+            "count": len(steps),
+            "goal_satisfaction": "not_evaluated",
+            "read_only": True,
+            "execution_started": False,
+            "permissions_changed": False,
+        }
     async def get_task(self, owner_id, task_id):
         assert owner_id == OWNER_ID
         self.task_reads.append(task_id)
@@ -373,9 +414,9 @@ async def test_persisted_plan_requires_exact_hub_bindings_before_reading_task_ev
     report = await evaluate_task_plan_evidence(hub, OWNER_ID, plan)
 
     assert report.status == "evidence_complete"
-    assert hub.binding_reads == [(HUB_PLAN_ID, plan.plan_id)]
-    assert hub.task_reads == [TASK_A, TASK_B]
-    assert hub.result_reads == [TASK_A, TASK_B]
+    assert hub.execution_reads == [(HUB_PLAN_ID, plan.plan_id)]
+    assert hub.task_reads == []
+    assert hub.result_reads == []
     assert report.as_dict()["goal_satisfaction"] == "not_evaluated"
 
 
@@ -410,13 +451,13 @@ async def test_persisted_plan_digest_mismatch_blocks_task_evidence_reads():
             _binding("review", TASK_B, "review", ("ac_001", "ac_002")),
         ],
     )
-    original = hub.list_agent_plan_bindings
+    original = hub.get_agent_plan_execution_evidence
 
     async def mismatched_digest(owner_id, *, hub_plan_id, el_ai_plan_id):
         result = await original(owner_id, hub_plan_id=hub_plan_id, el_ai_plan_id=el_ai_plan_id)
         return result | {"hub_plan_digest": "e" * 64}
 
-    hub.list_agent_plan_bindings = mismatched_digest
+    hub.get_agent_plan_execution_evidence = mismatched_digest
 
     report = await evaluate_task_plan_evidence(hub, OWNER_ID, plan)
 
