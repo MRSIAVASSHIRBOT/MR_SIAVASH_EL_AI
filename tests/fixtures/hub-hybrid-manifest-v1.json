@@ -294,6 +294,20 @@
         "auth_mode": "paired_bearer",
         "required_scope": "video:cancel",
         "purpose": "Cancel only the paired owner's queued or running local scene-analysis job."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/memory",
+        "auth_mode": "paired_bearer",
+        "required_scope": "memory:search",
+        "purpose": "List bounded, non-expired private memory entries for the exact paired owner."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/memory",
+        "auth_mode": "paired_bearer",
+        "required_scope": "memory:write",
+        "purpose": "Create one owner-authored private memory note with a stable idempotent replay key."
       }
     ],
     "request_constraints": {
