@@ -561,7 +561,7 @@ async def _owner_hub_command(
             if not argument:
                 return (
                     "روش استفاده:\n"
-                    "/todo add [low|normal|high|urgent] | عنوان | DEADLINE_ISO\n"
+                    "/todo add [low|normal|high|urgent] | عنوان | [DEADLINE_ISO]\n"
                     "/todo list [all|queued|succeeded|cancelled]\n"
                     "/todo done TODO_ID\n"
                     "/todo cancel TODO_ID"
@@ -572,7 +572,7 @@ async def _owner_hub_command(
             if action == "add":
                 segments = [part.strip() for part in tail.split("|", 2)]
                 if len(segments) < 2:
-                    return "روش استفاده: /todo add [priority] | عنوان کار | DEADLINE_ISO"
+                    return "روش استفاده: /todo add [priority] | عنوان کار | [DEADLINE_ISO]"
                 header, title = segments[0], segments[1]
                 header_parts = header.split()
                 priority = "normal"
@@ -604,7 +604,7 @@ async def _owner_hub_command(
                         return "Hub ورودی Todo را نپذیرفت؛ عنوان و زمان سررسید را بررسی کن."
                     raise
                 task_id = result.get("task_id", "نامشخص")
-                state = "Todo قبلاً ثبت شده بود؛ مورد تکراری ساخته نشد." if result.get("status") != "queued" else "Todo در فهرست شخصی ثبت شد."
+                state = "Todo در فهرست شخصی قرار دارد؛ ارسال تکراری ایجاد نشد."
                 return (
                     f"{state}\n"
                     f"شناسه: {task_id}\n"
