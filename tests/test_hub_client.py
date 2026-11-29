@@ -1855,3 +1855,50 @@ async def test_todo_client_rejects_invalid_input_before_network_io():
         await client.complete_todo(123, "not-a-uuid")
     assert calls == []
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_binding_reconciliation_rejects_non_string_criterion_metadata():
+    store = MemoryStore()
+    store.save("client-bad-bindings", {
+        "access_token": "binding-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        "refresh_token": "binding-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["tasks:result"],
+    })
+    hub_plan_id = "11111111-1111-4111-8111-111111111111"
+    el_plan_id = "22222222-2222-4222-8222-222222222222"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "contract_version": "telegram_task_plan_bindings.v1",
+            "hub_plan_id": hub_plan_id,
+            "hub_plan_digest": "c" * 64,
+            "el_ai_plan_id": el_plan_id,
+            "bindings": [{
+                "step_id": "collect",
+                "task_id": "33333333-3333-4333-8333-333333333333",
+                "step_digest": "d" * 64,
+                "task_description_digest": "e" * 64,
+                "required_capabilities": [],
+                "verifies_criteria": [{"not": "a criterion ID"}],
+            }],
+            "count": 1,
+            "execution_authorized": False,
+            "goal_satisfaction": "not_evaluated",
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-bad-bindings",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(HubClientError, match="malformed task-plan bindings"):
+        await client.list_agent_plan_bindings(
+            123456,
+            hub_plan_id=hub_plan_id,
+            el_ai_plan_id=el_plan_id,
+        )
+    await client.close()
