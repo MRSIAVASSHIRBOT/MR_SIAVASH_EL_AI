@@ -187,3 +187,19 @@ Capability #26 now has a local, owner-only implementation in EL_AI:
 - Public users and group chats do not receive the private bookmark commands.
 - Tests cover persistence, owner isolation, duplicate prevention, search, deletion, malformed URLs and command-menu privacy.
 - This slice runs in EL_AI's canonical local polling runtime and does not modify production deployment or the Bridge.
+
+
+## Eighth executable slice — Private daily habit tracker
+
+Capability #25 now has a local, owner-only implementation in EL_AI:
+- \`/habit add NAME\` creates a personal habit.
+- \`/habit check NAME\` records one check-in for the current calendar day.
+- \`/habit list\` shows the owner's habits, current streak and total check-ins.
+- \`/habit stats NAME\` reports current and longest streak, total check-ins and last check-in date.
+- \`/habit delete NAME\` removes only the named habit owned by the requesting account.
+- \`/habit timezone IANA\` sets the owner's own IANA timezone; UTC is the default.
+- The store is bounded, versioned, owner-scoped, schema-validated and persisted with restrictive permissions, symlink-safe reads and atomic replacement.
+- Check-ins are idempotent for each habit and local calendar date. The current streak expires after a missed day; the longest streak remains in history.
+- No health, calorie, weight, exercise-target or body metrics are collected. The tracker is for general personal routines only.
+- Commands are available only to the owner in the canonical EL_AI local polling runtime; they are not bridged to a second Telegram consumer.
+- Tests cover timezone boundaries, persistence/reload, streak calculations, duplicate check-ins, invalid timezones, malformed state and owner isolation.
