@@ -21,6 +21,13 @@ async def generate_and_send_image(
     prompt: str,
 ) -> str:
     """Generate and send one image; uncertain outcomes are quarantined, never replayed."""
+    if (
+        not isinstance(prompt, str)
+        or not prompt.strip()
+        or len(prompt) > 600
+        or any(ord(char) < 0x20 or ord(char) == 0x7F for char in prompt)
+    ):
+        return "invalid_input"
     marker = json.dumps(
         {
             "action": "pollinations-image-v1",
