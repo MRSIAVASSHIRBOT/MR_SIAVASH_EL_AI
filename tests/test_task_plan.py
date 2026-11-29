@@ -634,6 +634,7 @@ def test_task_plan_store_migrates_v4_steps_to_dispatch_budget_defaults(tmp_path)
     for step in payload["plans"][0]["steps"]:
         step.pop("dispatch_attempts")
         step.pop("next_dispatch_at")
+        step.pop("binding_synced")
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     restored = TaskPlanStore(path)
@@ -776,7 +777,7 @@ def test_task_plan_v5_store_migrates_to_v6_without_losing_dispatch_state(tmp_pat
     path = tmp_path / "task-plans.json"
     store = TaskPlanStore(path)
     plan = store.create(123, "demo.echo", ["step one", "step two"], now=100)
-    store.reserve_dispatch_attempt(plan.plan_id, 123, 0, now=100)
+    store.reserve_dispatch_attempt(plan.plan_id, 123, 0, now=100, retry_at=105)
     store.downgrade_to_v5()
 
     raw_before = json.loads(path.read_text(encoding="utf-8"))
