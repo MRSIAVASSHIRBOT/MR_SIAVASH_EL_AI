@@ -7,6 +7,7 @@ objects, file identifiers and unrecognized rights are never forwarded to applica
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 
 class TelegramUpdateError(RuntimeError):
@@ -26,6 +27,10 @@ _CHAT_TYPES = frozenset({"private", "group", "supergroup", "channel"})
 _MAX_TELEGRAM_ID = (1 << 63) - 1
 _MAX_TELEGRAM_SAFE_INTEGER = (1 << 53) - 1
 _MAX_TEXT_UNITS = 4096
+_MAX_CAPTION_UNITS = 1024
+_MAX_MEDIA_BYTES = 20_000_000
+_MAX_FILE_ID_LENGTH = 512
+_MAX_PHOTO_SIZES = 10
 _MAX_BUSINESS_CONNECTION_ID_LENGTH = 256
 _MAX_DELETED_MESSAGE_IDS = 1000
 _BUSINESS_CONTRACT_VERSION = "telegram-business-event.v1"
@@ -265,6 +270,88 @@ def _normalize_deleted_business_messages(value: object) -> dict[str, object] | N
     }
 
 
+def _normalize_file_id(value: object) -> str | None:
+    if (
+        not isinstance(value, str)
+        or not 1 <= len(value) <= _MAX_FILE_ID_LENGTH
+        or re.fullmatch(r"[A-Za-z0-9_=-]+", value) is None
+    ):
+        return None
+    return value
+
+
+def _normalize_optional_file_size(value: object) -> int | None | bool:
+    if value is None:
+        return None
+    if (
+        not _is_integer(value)
+        or not 1 <= value <= _MAX_MEDIA_BYTES
+    ):
+        return False
+    return value
+
+
+def _normalize_regular_document(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    file_id = _normalize_file_id(value.get("file_id"))
+    file_size = _normalize_optional_file_size(value.get("file_size"))
+    mime_type = value.get("mime_type")
+    if file_id is None or file_size is False:
+        return None
+    result: dict[str, object] = {"file_id": file_id}
+    if file_size is not None:
+        result["file_size"] = file_size
+    if mime_type is not None:
+        if (
+            not isinstance(mime_type, str)
+            or not 1 <= len(mime_type) <= 128
+            or re.fullmatch(
+                r"[A-Za-z0-9!#def _normalize_regular_message(
+    value: object,
+) -> tuple[dict[str, object] | None, str | None]:^_.+-]+/[A-Za-z0-9!#def _normalize_regular_message(
+    value: object,
+) -> tuple[dict[str, object] | None, str | None]:^_.+-]+",
+                mime_type,
+            ) is None
+        ):
+            return None
+        result["mime_type"] = mime_type.lower()
+    return result
+
+
+def _normalize_regular_photo(value: object) -> dict[str, object] | None:
+    if (
+        not isinstance(value, list)
+        or not 1 <= len(value) <= _MAX_PHOTO_SIZES
+    ):
+        return None
+    candidates: list[tuple[int, dict[str, object]]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        file_id = _normalize_file_id(item.get("file_id"))
+        width = item.get("width")
+        height = item.get("height")
+        file_size = _normalize_optional_file_size(item.get("file_size"))
+        if (
+            file_id is None
+            or not _positive_integer(width, maximum=20_000)
+            or not _positive_integer(height, maximum=20_000)
+            or file_size is False
+        ):
+            return None
+        normalized: dict[str, object] = {
+            "file_id": file_id,
+            "width": width,
+            "height": height,
+        }
+        if file_size is not None:
+            normalized["file_size"] = file_size
+        candidates.append((width * height, normalized))
+    return max(candidates, key=lambda item: item[0])[1]
+
+
 def _normalize_regular_message(
     value: object,
 ) -> tuple[dict[str, object] | None, str | None]:
@@ -285,6 +372,9 @@ def _normalize_regular_message(
         normalized["from"] = {"id": user_id}
 
     text = value.get("text")
+    caption = value.get("caption")
+    if text is not None and caption is not None:
+        return None, "invalid_text"
     if text is not None:
         if not isinstance(text, str):
             return None, "invalid_text"
@@ -295,6 +385,31 @@ def _normalize_regular_message(
         if text_units > _MAX_TEXT_UNITS:
             return None, "invalid_text"
         normalized["text"] = text
+    if caption is not None:
+        if not isinstance(caption, str):
+            return None, "invalid_caption"
+        try:
+            caption_units = _utf16_length(caption)
+        except UnicodeEncodeError:
+            return None, "invalid_caption"
+        if caption_units > _MAX_CAPTION_UNITS:
+            return None, "invalid_caption"
+        normalized["caption"] = caption
+
+    document = value.get("document")
+    photo = value.get("photo")
+    if document is not None and photo is not None:
+        return None, "invalid_media"
+    if document is not None:
+        normalized_document = _normalize_regular_document(document)
+        if normalized_document is None:
+            return None, "invalid_document"
+        normalized["document"] = normalized_document
+    if photo is not None:
+        normalized_photo = _normalize_regular_photo(photo)
+        if normalized_photo is None:
+            return None, "invalid_photo"
+        normalized["photo"] = normalized_photo
 
     return normalized, None
 
