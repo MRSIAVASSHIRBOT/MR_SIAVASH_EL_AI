@@ -710,9 +710,9 @@ def test_task_plan_v6_persists_durable_hub_plan_identity_and_digest(tmp_path):
     path = tmp_path / "task-plans.json"
     store = TaskPlanStore(path)
     plan = store.create_from_contract(
-        OWNER_ID,
+        123,
         "demo.echo",
-        _valid_plan_contract(),
+        _telegram_agent_plan_contract(),
         now=100,
         hub_plan_id="11111111-1111-4111-8111-111111111111",
         hub_plan_digest="a" * 64,
@@ -746,9 +746,9 @@ def test_task_plan_rejects_incomplete_or_invalid_hub_plan_link(
     store = TaskPlanStore(tmp_path / "task-plans.json")
     with pytest.raises(TaskPlanError):
         store.create_from_contract(
-            OWNER_ID,
+            123,
             "demo.echo",
-            _valid_plan_contract(),
+            _telegram_agent_plan_contract(),
             now=100,
             hub_plan_id=hub_plan_id,
             hub_plan_digest=hub_plan_digest,
@@ -758,9 +758,9 @@ def test_task_plan_rejects_incomplete_or_invalid_hub_plan_link(
 def test_task_plan_downgrade_refuses_to_discard_durable_hub_link(tmp_path):
     store = TaskPlanStore(tmp_path / "task-plans.json")
     store.create_from_contract(
-        OWNER_ID,
+        123,
         "demo.echo",
-        _valid_plan_contract(),
+        _telegram_agent_plan_contract(),
         now=100,
         hub_plan_id="11111111-1111-4111-8111-111111111111",
         hub_plan_digest="b" * 64,
@@ -775,8 +775,8 @@ def test_task_plan_downgrade_refuses_to_discard_durable_hub_link(tmp_path):
 def test_task_plan_v5_store_migrates_to_v6_without_losing_dispatch_state(tmp_path):
     path = tmp_path / "task-plans.json"
     store = TaskPlanStore(path)
-    plan = store.create(OWNER_ID, "demo.echo", ["step one", "step two"], now=100)
-    store.reserve_dispatch_attempt(plan.plan_id, OWNER_ID, 0, now=100)
+    plan = store.create(123, "demo.echo", ["step one", "step two"], now=100)
+    store.reserve_dispatch_attempt(plan.plan_id, 123, 0, now=100)
     store.downgrade_to_v5()
 
     raw_before = json.loads(path.read_text(encoding="utf-8"))
