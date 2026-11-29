@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from el_ai.config import ConfigurationError, Settings
 from el_ai.integrations.hub import HubClient, HubClientError
+from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
 from el_ai.integrations.secrets import KeyringCredentialStore, build_credential_store
 from el_ai.integrations.site_gateway import SiteGatewayClient, SiteGatewayError
@@ -1736,6 +1737,7 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "help", "description": "راهنمای امکانات"},
     {"command": "poll", "description": "ساخت نظرسنجی"},
     {"command": "quiz", "description": "ساخت آزمون"},
+    {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2109,7 +2111,15 @@ async def run(settings: Settings) -> None:
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if user_id is not None and access.is_owner(user_id):
+                    if command_name == "/irnid":
+                        national_id = normalized_text.partition(" ")[2].strip()
+                        if not national_id:
+                            response = "روش استفاده: /irnid ۱۰ رقم کد ملی\\nفقط قالب و رقم کنترلی بررسی می‌شود؛ هویت شخص استعلام نمی‌شود."
+                        elif is_valid_iranian_national_id(national_id):
+                            response = "قالب و رقم کنترلی کد ملی معتبر است؛ این نتیجه هویت یا مالکیت کد را تأیید نمی‌کند."
+                        else:
+                            response = "قالب یا رقم کنترلی کد ملی نامعتبر است."
+                    elif user_id is not None and access.is_owner(user_id):
                         if command_name == "/health":
                             response = _runtime_health_response(metrics)
                         elif command_name in OWNER_HUB_COMMANDS:
