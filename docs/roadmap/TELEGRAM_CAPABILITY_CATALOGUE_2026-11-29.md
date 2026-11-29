@@ -229,3 +229,15 @@ Capability #37 is implemented as a daily, private-chat word game:
 - Guesses and game state are stored locally in a bounded, versioned private file with schema validation, symlink-safe reads, restrictive permissions and atomic replacement.
 - The command is exposed to public private-chat users through the normal access controller; group chats remain rejected. Game state is separated by Telegram user ID.
 - This slice does not yet add XP, levels, leaderboard or achievements.
+
+
+## Eleventh executable slice — Daily Persian trivia
+
+Capability #36 is implemented as a private daily four-option trivia game:
+- \`/trivia\` displays the shared question for the current UTC date.
+- \`/trivia A\` records one answer; options B–D and numeric aliases 1–4 are also accepted.
+- Each user gets one answer per UTC day. The selected option, correctness and answer time are persisted, and the explanation is revealed after the answer.
+- The question is selected deterministically from a reviewed built-in Persian question bank. The engine has no external API dependency.
+- User attempts are separated by Telegram user ID and stored in a bounded, versioned private file with strict schema checks, symlink-safe reads, restrictive permissions and atomic replacement.
+- The command is exposed only through the existing private-chat access path; group chats remain rejected.
+- This slice does not yet award XP, levels, achievements, leaderboard points or streak bonuses.
