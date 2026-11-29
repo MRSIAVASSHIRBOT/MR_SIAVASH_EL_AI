@@ -2282,9 +2282,12 @@ async def run(settings: Settings) -> None:
                                 str(callback_query["id"]),
                                 text="این دکمه در نسخهٔ فعلی پشتیبانی نمی‌شود.",
                             )
-                        except TelegramAPIError:
-                            # Callback acknowledgements expire quickly. Do not let one
-                            # stale callback block the durable polling cursor forever.
+                        except TelegramAPIError as exc:
+                            # A 429 is an explicit rejection and must retain normal
+                            # backoff semantics. Other callback failures are non-replayable:
+                            # callback tokens expire quickly and carry no state-changing action.
+                            if exc.retry_after_seconds is not None:
+                                raise
                             LOGGER.info("Telegram callback acknowledgement was unavailable")
                         metrics.record_ignored_update()
                         offset = _advance_update_cursor(cursor, offset, update_id)
