@@ -299,6 +299,8 @@ def _normalize_callback_query(value: object) -> dict[str, object] | None:
     message = value.get("message")
     inline_message_id = value.get("inline_message_id")
     if message is not None:
+        if inline_message_id is not None:
+            return None
         if not isinstance(message, dict):
             return None
         chat = _normalize_chat(message.get("chat"))
