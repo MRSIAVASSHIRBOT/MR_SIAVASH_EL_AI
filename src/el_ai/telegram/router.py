@@ -1,7 +1,8 @@
-"""Minimal command router. Private Hub operations are intentionally unavailable."""
+"""Telegram message router with explicit public/owner command boundaries."""
 
 from __future__ import annotations
 
+from el_ai.capabilities import format_capability_catalogue
 from el_ai.telegram.access import AccessController
 
 
@@ -32,7 +33,7 @@ class MessageRouter:
                 else "سلام! به MR_SIAVASH_EL_AI خوش آمدی. برای راهنما /help را بفرست."
             )
         if command == "/help":
-            common = "/start — شروع\n/help — راهنما"
+            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"
@@ -68,8 +69,7 @@ class MessageRouter:
                 "\n/taskresult TASK_ID — دریافت نتیجه نهایی وظیفه"
                 "\n/taskcancel TASK_ID — لغو وظیفه در صف یا منتظر تأیید"
                 "\n/videoproviders — وضعیت ارائه‌دهندگان تولید ویدئو"
-                "\n/videoroute SECONDS ASPECT [720p|1080p] [remote-ok spend-ok USD_CAP] "
-                "— پیش‌نمایش مسیر؛ تولید شروع نمی‌شود"
+                "\n/videoroute SECONDS ASPECT [720p|1080p] [remote-ok spend-ok USD_CAP] — پیش‌نمایش مسیر"
                 "\n/videohistory [CURSOR] — تاریخچه صفحه‌بندی‌شده تولید ویدئو"
                 "\n/videostatus GENERATION_ID — وضعیت یک تولید ویدئو"
                 "\n/videocancel GENERATION_ID — لغو تولید پیش از ارسال به ارائه‌دهنده"
@@ -80,16 +80,18 @@ class MessageRouter:
                 "\n/videorenderdownload RENDER_ID — ارسال فایل MP4 خصوصی در تلگرام"
                 "\n/videorenderstatus RENDER_ID — وضعیت رندر محلی"
                 "\n/videorendercancel RENDER_ID — لغو یا توقف رندر محلی"
-                "\n/videoscenes ASSET_ID [THRESHOLD] [MAX_CHANGES] — شروع تحلیل برش‌های محلی ویدئو"
-                "\n/videoscenestatus JOB_ID — وضعیت و زمان‌های برش تحلیل صحنه"
+                "\n/videoscenes ASSET_ID [THRESHOLD] [MAX_CHANGES] — تحلیل برش‌های محلی ویدئو"
+                "\n/videoscenestatus JOB_ID — وضعیت تحلیل صحنه"
                 "\n/videoscenecancel JOB_ID — لغو تحلیل صحنه"
-                "\n/videoscenehistory [CURSOR] — تاریخچه صفحه‌بندی‌شده تحلیل صحنه"
+                "\n/videoscenehistory [CURSOR] — تاریخچه تحلیل صحنه"
                 "\n/videosceneexport JOB_ID — خروجی CSV زمان‌های برش"
                 "\n/health — وضعیت و آمار زنده ربات (فقط مالک)"
                 "\n/site QUERY — پرسش عمومی از دانش سایت"
             )
             public_help = "\nارسال پرسش متنی — دریافت پاسخ از دانش عمومی سایت"
             return common + (owner_commands if owner else public_help)
+        if command == "/capabilities":
+            return format_capability_catalogue(include_aliases=owner)
         if command == "/pairinfo":
             if not owner:
                 return None

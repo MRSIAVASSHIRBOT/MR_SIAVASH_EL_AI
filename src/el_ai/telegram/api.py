@@ -232,6 +232,60 @@ class TelegramBotAPI:
         return await self.call("sendMessage", {"chat_id": chat_id, "text": text})
 
 
+    async def send_poll(
+        self,
+        chat_id: int,
+        question: str,
+        options: list[str] | tuple[str, ...],
+        *,
+        poll_type: str = "regular",
+        is_anonymous: bool = True,
+        allows_multiple_answers: bool = False,
+        correct_option_id: int | None = None,
+    ) -> Any:
+        """Create a validated native Telegram poll or quiz."""
+        if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id <= 0:
+            raise ValueError("Telegram chat ID must be a positive integer")
+        if not isinstance(question, str) or not question.strip() or _utf16_length(question) > 300:
+            raise ValueError("Telegram poll question must contain 1 to 300 UTF-16 code units")
+        if not isinstance(options, (list, tuple)) or not 2 <= len(options) <= 12:
+            raise ValueError("Telegram poll must contain between 2 and 12 options")
+        for option in options:
+            if (
+                not isinstance(option, str)
+                or not option.strip()
+                or _utf16_length(option) > 100
+            ):
+                raise ValueError("Each Telegram poll option must contain 1 to 100 UTF-16 code units")
+        if poll_type not in {"regular", "quiz"}:
+            raise ValueError("Telegram poll type must be regular or quiz")
+        if type(is_anonymous) is not bool or type(allows_multiple_answers) is not bool:
+            raise ValueError("Telegram poll flags must be boolean values")
+        if poll_type == "quiz":
+            if (
+                isinstance(correct_option_id, bool)
+                or not isinstance(correct_option_id, int)
+                or not 0 <= correct_option_id < len(options)
+            ):
+                raise ValueError("Telegram quiz must identify one valid correct option")
+            if allows_multiple_answers:
+                raise ValueError("Telegram quiz cannot allow multiple answers")
+        elif correct_option_id is not None:
+            raise ValueError("A regular poll cannot define a correct option")
+
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "question": question.strip(),
+            "options": list(options),
+            "type": poll_type,
+            "is_anonymous": is_anonymous,
+            "allows_multiple_answers": allows_multiple_answers,
+        }
+        if correct_option_id is not None:
+            payload["correct_option_id"] = correct_option_id
+        return await self.call("sendPoll", payload)
+
+
     async def send_video(
         self,
         chat_id: int,

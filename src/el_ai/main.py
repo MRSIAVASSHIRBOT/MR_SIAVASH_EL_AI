@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from el_ai.config import ConfigurationError, Settings
 from el_ai.integrations.hub import HubClient, HubClientError
+from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
 from el_ai.integrations.secrets import KeyringCredentialStore, build_credential_store
 from el_ai.integrations.site_gateway import SiteGatewayClient, SiteGatewayError
@@ -32,6 +33,7 @@ from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
 from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
 from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
@@ -1733,6 +1735,9 @@ async def _owner_hub_command(
 PUBLIC_BOT_COMMANDS = (
     {"command": "start", "description": "شروع گفتگو"},
     {"command": "help", "description": "راهنمای امکانات"},
+    {"command": "poll", "description": "ساخت نظرسنجی"},
+    {"command": "quiz", "description": "ساخت آزمون"},
+    {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2106,7 +2111,15 @@ async def run(settings: Settings) -> None:
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if user_id is not None and access.is_owner(user_id):
+                    if command_name == "/irnid":
+                        national_id = normalized_text.partition(" ")[2].strip()
+                        if not national_id:
+                            response = "روش استفاده: /irnid ۱۰ رقم کد ملی\\nفقط قالب و رقم کنترلی بررسی می‌شود؛ هویت شخص استعلام نمی‌شود."
+                        elif is_valid_iranian_national_id(national_id):
+                            response = "قالب و رقم کنترلی کد ملی معتبر است؛ این نتیجه هویت یا مالکیت کد را تأیید نمی‌کند."
+                        else:
+                            response = "قالب یا رقم کنترلی کد ملی نامعتبر است."
+                    elif user_id is not None and access.is_owner(user_id):
                         if command_name == "/health":
                             response = _runtime_health_response(metrics)
                         elif command_name in OWNER_HUB_COMMANDS:
@@ -2149,6 +2162,29 @@ async def run(settings: Settings) -> None:
                             response = "پرسش عمومی باید بین ۱ تا ۱۲۰۰ نویسه باشد."
                         except SiteGatewayError:
                             response = "دستیار عمومی سایت فعلاً در دسترس نیست؛ کمی بعد دوباره تلاش کن."
+                    if command_name in {"/poll", "/quiz"}:
+                        try:
+                            poll_spec = parse_poll_command(normalized_text)
+                        except ValueError as exc:
+                            response = str(exc)
+                        else:
+                            poll_outcome = await send_update_poll(
+                                api,
+                                delivery_store,
+                                update_id=update_id,
+                                chat_id=chat_id,
+                                spec=poll_spec,
+                            )
+                            if poll_outcome == "quarantined":
+                                LOGGER.warning(
+                                    "Telegram poll delivery was quarantined; no automatic resend; update=%s",
+                                    update_id,
+                                )
+                            else:
+                                metrics.record_reply()
+                            offset = _advance_update_cursor(cursor, offset, update_id)
+                            continue
+
                     delivery_outcome = await send_update_response(
                         api,
                         delivery_store,

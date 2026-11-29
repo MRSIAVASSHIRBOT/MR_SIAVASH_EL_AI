@@ -1,0 +1,123 @@
+# Telegram capability catalogue and rollout plan
+
+Status: owner-requested backlog, not a claim that all features are implemented.
+Source: 58-item capability brief and Telegram screenshots, 2026-11-29.
+Canonical runtime: MR_SIAVASH_EL_AI. Supporting repository: MR_SIAVASH_EL_IR_BOT. Private control plane: MR_SIAVASH_HUB_AI.
+
+## Architecture
+- EL_AI owns Telegram update intake, identity, conversation, commands, Inline UX, media normalization and user-facing delivery.
+- EL_IR_BOT maintains compatibility adapters, reusable media/format/provider adapters, legacy behavior fixtures and migration/parity tests. It is not a second production bot.
+- HUB owns cross-product private memory, durable tasks, orchestration, policy, approvals, tool grants and audit.
+- EL_AGENT owns device-local execution; bot requests go through versioned HUB contracts and explicit scopes.
+- MR_SIAVASH_AI exposes public knowledge only. Private memory and owner context must never be sent to its public Gateway.
+
+## Complete 58-item inventory
+
+| # | Capability | Domain | Owner / acceptance focus |
+|---:|---|---|---|
+| 1 | Telegram Inline Mode | Telegram | EL_AI; bounded inline results, privacy and cache tests |
+| 2 | AI image generation | Media | EL_AI provider adapter; quota, timeout and safe artifact delivery |
+| 3 | Persian TTS | Media | EL_AI speech adapter; Persian audio fixtures |
+| 4 | Persian OCR | Media | EL_AI OCR adapter; RTL fixtures, confidence and image limits |
+| 5 | Image crop/rotate/watermark/filter | Media | Deterministic image pipeline and fixtures |
+| 6 | Background removal | Media | Optional local/provider adapter; no hidden upload |
+| 7 | Native Telegram Poll/Quiz | Telegram | Bot API poll creation and result handling |
+| 8 | GIF to animated WebP sticker | Media | Telegram sticker constraints and format tests |
+| 9 | RSS reader | Monitoring | Safe URL validation, ETag and duplicate suppression |
+| 10 | URL monitor | Monitoring | SSRF-safe fetch, bounded interval and change digest |
+| 11 | Crypto alerts | Monitoring | Typed market data, source timestamp and stale-data handling |
+| 12 | Weather/prayer times | Monitoring | Explicit location consent, timezone and alert tests |
+| 13 | Iran Post tracking | Iran services | Official/authorized provider contract; no fabricated results |
+| 14 | Digikala/Torob price watch | Iran services | Terms-compliant provider, price history and freshness |
+| 15 | X/Instagram monitor | Monitoring | Official API/webhook, user authorization and opt-out |
+| 16 | PDF merge/split/compress | Files | File/page limits and integrity tests |
+| 17 | DOCX/PDF, HEIC/JPG, MP4/MP3 conversion | Files | Isolated workers and resource limits |
+| 18 | ZIP create/extract | Files | Zip-slip protection and entry/size limits |
+| 19 | Persian text to PDF | Files | RTL shaping, embedded font and visual fixture |
+| 20 | QR/Barcode reader | Files | Synthetic fixtures, payload bounds and no auto-open |
+| 21 | Natural-language reminders | Productivity | Timezone/ambiguity confirmation and durable scheduling |
+| 22 | Tagged searchable notes | Productivity | HUB private storage, owner isolation and retention |
+| 23 | Todo + reminders | Productivity | HUB task authority, idempotency and due notifications |
+| 24 | Pomodoro | Productivity | Local timer state and restart recovery |
+| 25 | Habit tracker/streaks | Productivity | HUB durable state and timezone boundaries |
+| 26 | Bookmark manager | Productivity | HUB private data, URL validation, tags and search |
+| 27 | Personal wiki | Productivity | HUB private knowledge, ownership and search |
+| 28 | Email send | Productivity | Scoped connector, draft preview and explicit send confirmation |
+| 29 | Auto-detect translation | Language | Translation adapter, size limits and fixtures |
+| 30 | Persian/English proofreading | Language | Preserve meaning; preview changes |
+| 31 | Multilingual TTS/voice selection | Language | Voice catalog, locale and fallback tests |
+| 32 | XP and levels | Gamification | Idempotent events and anti-farming limits |
+| 33 | Achievements | Gamification | Deterministic criteria and unlock tests |
+| 34 | Daily streak | Gamification | Timezone and missed-day boundaries |
+| 35 | Leaderboard | Gamification | Opt-in and pseudonymous display |
+| 36 | Daily trivia | Gamification | Answer validation and repeat prevention |
+| 37 | Persian Wordle | Gamification | Persian normalization and deterministic tests |
+| 38 | Welcome messages | Groups | New-member events and per-group settings |
+| 39 | Anti-bot captcha | Groups | Join challenge, timeout and admin bypass |
+| 40 | Anti-spam/flood | Groups | Per-chat limits and false-positive tests |
+| 41 | Warn/mute/ban | Groups | Bot admin-right checks, audit and reversible actions |
+| 42 | Rules + accept | Groups | Versioned rules and member acceptance state |
+| 43 | Chained commands | Agent | EL_AI intent parser + HUB planner, preview and approval |
+| 44 | Context-aware auto-reply | Agent | Scoped context and strict owner/public isolation |
+| 45 | AI planner | Agent | HUB planner, bounded plans and no implicit execution |
+| 46 | Iran Post tracking duplicate | Iran services | Alias to #13, one implementation |
+| 47 | Card BIN checker | Iran services | BIN prefix only; never accept/store full card number |
+| 48 | National ID validation | Iran services | Local checksum/format only; no identity lookup |
+| 49 | Vehicle plate inquiry | Iran services | Official authorized API only; no private owner lookup |
+| 50 | Digikala/Torob duplicate | Iran services | Alias to #14, one implementation |
+| 51 | Analytics dashboard | Data | Aggregate-only metrics; no message/secret leakage |
+| 52 | JSON export | Data | Owner authorization, schema version and redaction |
+| 53 | File import/restore | Data | Dry-run, validation, backup and explicit apply |
+| 54 | Encrypted notes | Data | Authenticated encryption, key lifecycle and recovery |
+| 55 | Per-tier rate limits | Platform | HUB policy + EL_AI enforcement tests |
+| 56 | Per-user daily quotas | Platform | Atomic usage accounting and timezone reset |
+| 57 | Public API endpoint | Platform | Auth, scopes, rate limits, versioning and abuse controls |
+| 58 | Web dashboard | Platform | Authenticated EL_AI/HUB API, CSRF, role isolation and audit |
+
+## Screenshot-derived UX inventory
+The screenshots also show account/profile summaries, active-user count, trial/subscription flow, phone verification, a Telegram login-code and 2FA sequence, and a Persian inline menu containing status, clock, chat monitoring, ping, logo, locks, actions, friends/enemies, filters, auto-reply, forced membership, downloader, stickers, silence, information, anonymous mode, blacklist, delete, auto-seen, AI, animation, text-to-voice, ready voice, music voice, emoji, spaces, first comment, tools and currency price.
+
+Security boundary: the bot must never request or store Telegram login codes, passwords, 2FA codes or user session strings. User-account automation based on session scraping is not included. Group actions require bot admin rights and explicit group configuration.
+
+## Delivery phases
+### P0 — Foundation
+Capability registry; versioned EL_AI/EL_IR_BOT contracts; authorization/tier/quota middleware; menu and read-only capability catalogue; SSRF-safe URL validation; file/archive limits; synthetic fixtures; negative authorization matrix.
+
+### P1 — Local utilities and productivity
+Notes, todos, reminders, Pomodoro, habits, bookmarks/wiki; PDF/image/QR/ZIP/RTL-PDF utilities; translation/proofreading; trivia and Wordle.
+
+### P2 — Media and communications
+Inline Mode, polls/quizzes, OCR/TTS, image generation/editing/background removal, sticker conversion, email draft/send confirmation.
+
+### P3 — Monitoring and Iranian integrations
+RSS/URL/crypto/weather/prayer/postal/price/social monitors using authorized sources only. Every result includes source, timestamp and freshness.
+
+### P4 — Agent, groups and platform
+Chained commands and planning through HUB; group welcome/captcha/anti-spam/moderation; gamification; analytics; JSON export/import; encrypted notes; tiers/quotas; public API and web dashboard.
+
+### P5 — Release
+Isolated test bot, synthetic users, non-production HUB and test providers; security review, backup/restore, abuse/rate-limit tests and RTL/accessibility review. Live webhook, email, social publishing, paid providers and production deployment require separate explicit authorization.
+
+## Definition of done
+A capability is complete only when source, configuration/schema, authorization, unit/integration/negative tests, documentation, observability, retry/error handling, privacy/retention and user-facing UX are present. A README entry, mock response, provider placeholder, branch or green CI alone is not completion.
+
+
+## First executable vertical slice — native Telegram polls and quizzes
+
+Capability #7 is implemented on the EL_AI feature branch:
+- `/poll Question? | Option A ; Option B` creates a native regular Telegram poll.
+- `/quiz Question? | Correct answer ; Wrong answer` creates a native quiz; the first option is explicitly treated as the correct answer.
+- Both commands accept 2–12 non-empty options, enforce Telegram UTF-16 length limits and use the Bot API `sendPoll` method.
+- Delivery uses the durable Telegram outbox keyed by update ID. Confirmed sends are not repeated; changed payloads or ambiguous network outcomes are quarantined.
+- The feature is currently available through EL_AI local polling in private chats. Group targeting, inline mode and the webhook/bridge transport are not claimed by this slice.
+- Tests cover parsing, option limits, Bot API payloads, successful idempotent delivery, changed-payload quarantine and ambiguous-send quarantine.
+
+
+## Second executable slice — Iranian national ID checksum validation
+
+Capability #48 is implemented as an offline format/checksum validator in EL_AI:
+- `/irnid 10-digit-number` accepts ASCII, Persian and Arabic-Indic digits.
+- It checks exactly ten digits, rejects repeated-digit placeholders and verifies the checksum digit.
+- It does not query any identity registry, infer a person's identity, or store the submitted value.
+- The response says only whether the format/checksum is valid; this does not establish that the identifier was issued or belongs to a person.
+- Tests cover known checksum vectors, malformed values and Persian/Arabic digit normalization.
