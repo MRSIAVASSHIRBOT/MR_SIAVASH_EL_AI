@@ -2274,6 +2274,22 @@ async def run(settings: Settings) -> None:
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
 
+
+                    callback_query = parsed_update.callback_query
+                    if callback_query is not None:
+                        try:
+                            await api.answer_callback_query(
+                                str(callback_query["id"]),
+                                text="این دکمه در نسخهٔ فعلی پشتیبانی نمی‌شود.",
+                            )
+                        except TelegramAPIError:
+                            # Callback acknowledgements expire quickly. Do not let one
+                            # stale callback block the durable polling cursor forever.
+                            LOGGER.info("Telegram callback acknowledgement was unavailable")
+                        metrics.record_ignored_update()
+                        offset = _advance_update_cursor(cursor, offset, update_id)
+                        continue
+
                     message = parsed_update.message
                     if message is None:
                         metrics.record_ignored_update()
