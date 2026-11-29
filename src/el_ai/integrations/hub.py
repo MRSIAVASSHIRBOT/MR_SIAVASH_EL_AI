@@ -1431,7 +1431,7 @@ class HubClient:
             if not isinstance(item, dict):
                 raise HubClientError("Hub returned an invalid Telegram execution-evidence step")
             step_id = item.get("step_id")
-            state = item.get("status")
+            state = item.get("binding_status")
             execution_state = item.get("execution_status")
             task_id = item.get("task_id")
             if (
