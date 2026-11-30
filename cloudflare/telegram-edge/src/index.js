@@ -242,7 +242,7 @@ function validateTelegramEnvironment(env) {
     return "Telegram bot credentials are missing";
   }
   if (!getTelegramWebhookUrl(env)) return "Telegram webhook URL is invalid";
-  if (!env.DB || typeof env.DB.prepare !== "function") return "D1 database binding is missing";
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return "Native D1 database binding is missing";
   if (!/^\d{1,20}$/.test(String(env.ALLOWED_TELEGRAM_USER_ID || ""))) return "Owner Telegram ID is invalid";
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(String(env.TELEGRAM_WEBHOOK_SECRET))) return "Telegram webhook secret format is invalid";
   return null;
