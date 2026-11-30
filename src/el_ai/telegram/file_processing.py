@@ -197,6 +197,13 @@ async def process_telegram_attachment(
             response="حجم فایل از سقف دانلود ربات تلگرام (۲۰ مگابایت) بیشتر است.",
         )
 
+    command, arguments = _caption_command(message.get("caption"))
+    if command is not None and command not in _SUPPORTED_COMMANDS:
+        return await send_update_response(
+            api, store, update_id=update_id, chat_id=chat_id,
+            response="دستور پیوست ناشناخته است. از /help برای دیدن فرمان‌های فایل استفاده کن.",
+        )
+
     payload = await api.download_file(
         file_id,
         max_bytes=MAX_TELEGRAM_DOWNLOAD_BYTES,
@@ -214,13 +221,6 @@ async def process_telegram_attachment(
                 "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF و WebP. "
                 "فایل‌های اجرایی یا ناشناخته اجرا نمی‌شوند."
             ),
-        )
-
-    command, arguments = _caption_command(message.get("caption"))
-    if command is not None and command not in _SUPPORTED_COMMANDS:
-        return await send_update_response(
-            api, store, update_id=update_id, chat_id=chat_id,
-            response="دستور پیوست ناشناخته است. از /help برای دیدن فرمان‌های فایل استفاده کن.",
         )
 
     if command == "/zipinfo" or (command is None and kind == "zip"):
