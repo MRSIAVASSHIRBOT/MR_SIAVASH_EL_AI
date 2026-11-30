@@ -535,20 +535,23 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   return { status: "replied" };
 }
 
-export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}) {
+export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, options = {}) {
   const db = env.NATIVE_DB;
   if (!db || typeof db.prepare !== "function") return;
   const nowSeconds = Math.floor(nowMs / 1000);
-  const cutoff = nowSeconds - CONVERSATION_RETENTION_SECONDS;
-  const oldRateWindow = Math.floor(nowMs / 60_000) - 24 * 60;
-
-  await Promise.all([
-    db.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
-    db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
-    db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
-    db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
-    db.prepare("UPDATE native_reminders SET status = 'failed', failure_reason = 'delivery_unknown', lease_until = 0, updated_at = ? WHERE owner_scope = ? AND status = 'sending' AND lease_until < ?").bind(nowSeconds, OWNER_SCOPE, nowSeconds).run(),
-  ]);
+  if (options.cleanup !== false) {
+    const cutoff = nowSeconds - CONVERSATION_RETENTION_SECONDS;
+    const oldRateWindow = Math.floor(nowMs / 60_000) - 24 * 60;
+    await Promise.all([
+      db.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
+      db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
+      db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
+      db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
+    ]);
+  }
+  await db.prepare(
+    "UPDATE native_reminders SET status = 'failed', failure_reason = 'delivery_unknown', lease_until = 0, updated_at = ? WHERE owner_scope = ? AND status = 'sending' AND lease_until < ?",
+  ).bind(nowSeconds, OWNER_SCOPE, nowSeconds).run();
 
   const due = await db.prepare(
     "SELECT reminder_id, payload_ciphertext FROM native_reminders WHERE owner_scope = ? AND status = 'pending' AND due_at <= ? ORDER BY due_at ASC LIMIT 10",
