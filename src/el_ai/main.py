@@ -2387,6 +2387,7 @@ async def run(settings: Settings) -> None:
                     offset=offset,
                     timeout=settings.poll_timeout_seconds,
                     include_business_updates=settings.telegram_business_updates_enabled,
+                    include_callback_queries=True,
                 )
                 metrics.record_poll(len(updates))
                 backoff = 1
@@ -2424,6 +2425,25 @@ async def run(settings: Settings) -> None:
                             business_result.event_type,
                             business_result.status,
                         )
+                        offset = _advance_update_cursor(cursor, offset, update_id)
+                        continue
+
+
+                    callback_query = parsed_update.callback_query
+                    if callback_query is not None:
+                        try:
+                            await api.answer_callback_query(
+                                str(callback_query["id"]),
+                                text="این دکمه در نسخهٔ فعلی پشتیبانی نمی‌شود.",
+                            )
+                        except TelegramAPIError as exc:
+                            # A 429 is an explicit rejection and must retain normal
+                            # backoff semantics. Other callback failures are non-replayable:
+                            # callback tokens expire quickly and carry no state-changing action.
+                            if exc.retry_after_seconds is not None:
+                                raise
+                            LOGGER.info("Telegram callback acknowledgement was unavailable")
+                        metrics.record_ignored_update()
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
 

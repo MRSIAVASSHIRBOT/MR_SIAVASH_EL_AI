@@ -45,8 +45,8 @@ def test_parser_preserves_acknowledgeable_unsupported_update_ids():
     parsed = parse_telegram_update({"update_id": 13, "callback_query": {"id": "opaque"}})
     assert parsed.update_id == 13
     assert parsed.message is None
-    assert parsed.ignored_reason == "unsupported_update"
-    assert parsed.event_type == "unsupported"
+    assert parsed.ignored_reason == "invalid_callback_query"
+    assert parsed.event_type == "callback_query"
 
 
 def test_explicit_null_regular_message_keeps_legacy_unsupported_behavior():
@@ -322,3 +322,59 @@ def test_business_events_never_populate_regular_message_field():
     })
     assert parsed.message is None
     assert parsed.business_event is not None
+
+
+def test_callback_query_is_projected_without_forwarding_raw_message_or_user_fields():
+    parsed = parse_telegram_update({
+        "update_id": 220,
+        "callback_query": {
+            "id": "callback-opaque-220",
+            "from": {"id": 123, "username": "must-not-leak"},
+            "message": {
+                "message_id": 9,
+                "chat": {"id": 123, "type": "private", "title": "must-not-leak"},
+                "text": "private source text",
+            },
+            "data": "menu:help",
+            "chat_instance": "must-not-leak",
+        },
+    })
+    assert parsed.event_type == "callback_query"
+    assert parsed.message is None
+    assert parsed.callback_query == {
+        "id": "callback-opaque-220",
+        "from": {"id": 123},
+        "data": "menu:help",
+        "chat": {"id": 123, "type": "private"},
+        "message_id": 9,
+    }
+    assert "must-not-leak" not in repr(parsed.callback_query)
+    assert "private source text" not in repr(parsed.callback_query)
+
+
+@pytest.mark.parametrize(
+    "callback",
+    [
+        None,
+        {"id": "q", "from": {"id": 1}, "data": ""},
+        {"id": "q", "from": {"id": True}, "data": "menu:help"},
+        {"id": "q", "from": {"id": 1}, "data": "😀" * 17},
+        {"id": "q", "from": {"id": 1}, "data": "menu:help", "message": {"message_id": True, "chat": {"id": 1, "type": "private"}}},
+        {"id": "q", "from": {"id": 1}, "data": "menu:help", "inline_message_id": "inline", "message": {"message_id": 1, "chat": {"id": 1, "type": "private"}}},
+    ],
+)
+def test_invalid_callback_query_is_ignored_without_losing_update_id(callback):
+    parsed = parse_telegram_update({"update_id": 221, "callback_query": callback})
+    assert parsed.update_id == 221
+    assert parsed.event_type == "callback_query"
+    assert parsed.callback_query is None
+    assert parsed.ignored_reason == "invalid_callback_query"
+
+
+def test_callback_query_must_be_the_only_update_variant():
+    with pytest.raises(TelegramUpdateError, match="multiple event variants"):
+        parse_telegram_update({
+            "update_id": 222,
+            "message": {"chat": {"id": 1, "type": "private"}, "text": "hello"},
+            "callback_query": {"id": "q", "from": {"id": 1}, "data": "menu:help"},
+        })

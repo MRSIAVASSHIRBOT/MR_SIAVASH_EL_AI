@@ -20,6 +20,7 @@ class ParsedTelegramUpdate:
     ignored_reason: str | None = None
     event_type: str = "unsupported"
     business_event: dict[str, object] | None = None
+    callback_query: dict[str, object] | None = None
 
 
 _CHAT_TYPES = frozenset({"private", "group", "supergroup", "channel"})
@@ -69,6 +70,7 @@ _BUSINESS_MEDIA_FIELDS = (
 
 _RECOGNIZED_UPDATE_FIELDS = (
     "message",
+    "callback_query",
     "business_connection",
     "business_message",
     "edited_business_message",
@@ -265,6 +267,58 @@ def _normalize_deleted_business_messages(value: object) -> dict[str, object] | N
     }
 
 
+
+def _normalize_callback_query(value: object) -> dict[str, object] | None:
+    """Project a callback query into bounded, non-executable interaction metadata."""
+    if not isinstance(value, dict):
+        return None
+    query_id = value.get("id")
+    sender = value.get("from")
+    data = value.get("data")
+    if (
+        not isinstance(query_id, str)
+        or not 1 <= len(query_id) <= 256
+        or query_id != query_id.strip()
+        or any(character.isspace() for character in query_id)
+        or not isinstance(sender, dict)
+        or not _positive_integer(sender.get("id"))
+        or not isinstance(data, str)
+    ):
+        return None
+    try:
+        data_size = len(data.encode("utf-8"))
+    except UnicodeEncodeError:
+        return None
+    if not 1 <= data_size <= 64:
+        return None
+    normalized: dict[str, object] = {
+        "id": query_id,
+        "from": {"id": sender["id"]},
+        "data": data,
+    }
+    message = value.get("message")
+    inline_message_id = value.get("inline_message_id")
+    if message is not None:
+        if inline_message_id is not None:
+            return None
+        if not isinstance(message, dict):
+            return None
+        chat = _normalize_chat(message.get("chat"))
+        message_id = message.get("message_id")
+        if chat is None or not _positive_integer(message_id):
+            return None
+        normalized["chat"] = chat
+        normalized["message_id"] = message_id
+    elif (
+        not isinstance(inline_message_id, str)
+        or not 1 <= len(inline_message_id) <= 256
+        or inline_message_id != inline_message_id.strip()
+        or any(character.isspace() for character in inline_message_id)
+    ):
+        return None
+    return normalized
+
+
 def _normalize_regular_message(
     value: object,
 ) -> tuple[dict[str, object] | None, str | None]:
@@ -335,6 +389,23 @@ def parse_telegram_update(value: object) -> ParsedTelegramUpdate:
                 event_type="message",
             )
         return ParsedTelegramUpdate(update_id, normalized, event_type="message")
+
+
+    if field_name == "callback_query":
+        normalized_callback = _normalize_callback_query(value.get(field_name))
+        if normalized_callback is None:
+            return ParsedTelegramUpdate(
+                update_id,
+                None,
+                "invalid_callback_query",
+                event_type="callback_query",
+            )
+        return ParsedTelegramUpdate(
+            update_id,
+            None,
+            event_type="callback_query",
+            callback_query=normalized_callback,
+        )
 
     if field_name == "business_connection":
         normalized_event = _normalize_business_connection(value.get(field_name))

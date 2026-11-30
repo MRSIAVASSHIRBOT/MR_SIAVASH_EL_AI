@@ -33,8 +33,10 @@ def test_owner_private_text_never_reaches_public_gateway(monkeypatch, tmp_path):
             offset=None,
             timeout=25,
             include_business_updates=False,
+            include_callback_queries=False,
         ):
             assert include_business_updates is False
+            assert include_callback_queries is True
             self.poll_count += 1
             if self.poll_count == 1:
                 return [_update(1, 123, "private owner note")]
@@ -108,8 +110,10 @@ def test_owner_hub_results_and_task_context_never_reach_public_gateway(monkeypat
             offset=None,
             timeout=25,
             include_business_updates=False,
+            include_callback_queries=False,
         ):
             assert include_business_updates is False
+            assert include_callback_queries is True
             self.poll_count += 1
             if self.poll_count == 1:
                 return [_update(1, 123, f"/taskresult {task_id}")]

@@ -29,6 +29,40 @@ async def test_get_updates_and_send_message_use_bot_api():
 
 
 @pytest.mark.asyncio
+async def test_get_updates_subscribes_to_callback_queries_only_when_opted_in():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.read()))
+        return httpx.Response(200, json={"ok": True, "result": []})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    await api.get_updates(offset=None, timeout=1)
+    await api.get_updates(
+        offset=None,
+        timeout=1,
+        include_callback_queries=True,
+    )
+    assert calls[0]["allowed_updates"] == ["message"]
+    assert calls[1]["allowed_updates"] == ["message", "callback_query"]
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_get_updates_rejects_non_boolean_callback_subscription():
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"ok": True, "result": []})),
+    )
+    with pytest.raises(ValueError, match="callback update selection"):
+        await api.get_updates(offset=None, timeout=1, include_callback_queries=1)
+    await api.close()
+
+
+@pytest.mark.asyncio
 async def test_get_updates_subscribes_to_business_variants_only_when_opted_in():
     calls = []
 
@@ -572,4 +606,43 @@ async def test_send_photo_rejects_invalid_signature_filename_and_caption():
         await api.send_photo(True, png, filename="image.png")
     with pytest.raises(ValueError, match="caption"):
         await api.send_photo(900, png, filename="image.png", caption="😀" * 513)
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_answer_callback_query_uses_bounded_bot_api_payload():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, json.loads(request.read())))
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    assert await api.answer_callback_query("callback-123", text="Received") is True
+    assert calls == [(
+        "/bot123:abcdefghijklmnop/answerCallbackQuery",
+        {"callback_query_id": "callback-123", "show_alert": False, "cache_time": 0, "text": "Received"},
+    )]
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_answer_callback_query_rejects_invalid_values_before_network_io():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    for query_id in ("", "bad id", "x" * 257):
+        with pytest.raises(ValueError, match="callback query ID"):
+            await api.answer_callback_query(query_id)
+    with pytest.raises(ValueError, match="answer text"):
+        await api.answer_callback_query("callback-123", text="😀" * 101)
+    with pytest.raises(ValueError, match="boolean"):
+        await api.answer_callback_query("callback-123", show_alert=1)
+    with pytest.raises(ValueError, match="cache time"):
+        await api.answer_callback_query("callback-123", cache_time=True)
+    assert calls == []
     await api.close()

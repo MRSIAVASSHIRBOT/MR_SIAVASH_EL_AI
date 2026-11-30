@@ -156,10 +156,15 @@ class TelegramBotAPI:
         offset: int | None,
         timeout: int,
         include_business_updates: bool = False,
+        include_callback_queries: bool = False,
     ) -> list[dict[str, Any]]:
         if type(include_business_updates) is not bool:
             raise ValueError("Telegram Business update selection must be a boolean")
+        if type(include_callback_queries) is not bool:
+            raise ValueError("Telegram callback update selection must be a boolean")
         allowed_updates = ["message"]
+        if include_callback_queries:
+            allowed_updates.append("callback_query")
         if include_business_updates:
             allowed_updates.extend(TELEGRAM_BUSINESS_UPDATE_TYPES)
         payload: dict[str, Any] = {
@@ -177,6 +182,39 @@ class TelegramBotAPI:
         ):
             raise TelegramAPIError("Telegram returned an invalid update collection")
         return result
+
+
+    async def answer_callback_query(
+        self,
+        callback_query_id: str,
+        *,
+        text: str | None = None,
+        show_alert: bool = False,
+        cache_time: int = 0,
+    ) -> Any:
+        """Acknowledge one bounded callback without interpreting its data as a command."""
+        if (
+            not isinstance(callback_query_id, str)
+            or not 1 <= len(callback_query_id) <= 256
+            or callback_query_id != callback_query_id.strip()
+            or any(character.isspace() for character in callback_query_id)
+        ):
+            raise ValueError("Telegram callback query ID is invalid")
+        if text is not None:
+            if not isinstance(text, str) or _utf16_length(text) > 200:
+                raise ValueError("Telegram callback answer text is invalid")
+        if not isinstance(show_alert, bool):
+            raise ValueError("Telegram callback alert flag must be a boolean")
+        if isinstance(cache_time, bool) or not isinstance(cache_time, int) or not 0 <= cache_time <= 60:
+            raise ValueError("Telegram callback cache time is invalid")
+        payload: dict[str, Any] = {
+            "callback_query_id": callback_query_id,
+            "show_alert": show_alert,
+            "cache_time": cache_time,
+        }
+        if text is not None:
+            payload["text"] = text
+        return await self.call("answerCallbackQuery", payload)
 
     async def set_my_commands(
         self,
