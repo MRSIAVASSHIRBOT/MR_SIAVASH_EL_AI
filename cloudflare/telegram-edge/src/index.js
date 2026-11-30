@@ -707,6 +707,5 @@ export default {
           /^[0-9]{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || "")),
       }));
     }
-    }
   },
 };
