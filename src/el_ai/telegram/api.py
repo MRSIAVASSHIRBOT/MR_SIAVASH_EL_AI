@@ -232,6 +232,44 @@ class TelegramBotAPI:
             raise ValueError("Telegram message must contain 1 to 4096 UTF-16 code units")
         return await self.call("sendMessage", {"chat_id": chat_id, "text": text})
 
+    async def send_business_message(
+        self,
+        business_connection_id: str,
+        chat_id: int,
+        text: str,
+    ) -> Any:
+        """Send a message through one explicitly identified Telegram Business connection."""
+        if (
+            not isinstance(business_connection_id, str)
+            or not business_connection_id
+            or len(business_connection_id) > 256
+            or business_connection_id != business_connection_id.strip()
+            or any(character.isspace() for character in business_connection_id)
+        ):
+            raise ValueError("Telegram Business connection ID is invalid")
+        if (
+            isinstance(chat_id, bool)
+            or not isinstance(chat_id, int)
+            or not 0 < chat_id <= (1 << 53) - 1
+        ):
+            raise ValueError("Telegram Business chat ID is invalid")
+        if (
+            not isinstance(text, str)
+            or not text
+            or _utf16_length(text) > 4096
+        ):
+            raise ValueError(
+                "Telegram Business message must contain 1 to 4096 UTF-16 code units"
+            )
+        return await self.call(
+            "sendMessage",
+            {
+                "business_connection_id": business_connection_id,
+                "chat_id": chat_id,
+                "text": text,
+            },
+        )
+
 
     async def send_poll(
         self,
