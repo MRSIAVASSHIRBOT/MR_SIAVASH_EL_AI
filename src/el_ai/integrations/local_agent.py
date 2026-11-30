@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import math
 import re
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -217,6 +218,107 @@ class LocalAgentClient:
             "capabilities": sorted(set(capabilities)),
         }
 
+    async def system_status(self) -> dict[str, int | float | str]:
+        """Read and validate bounded aggregate Windows telemetry."""
+        data = await self._request("GET", "/v1/system/status")
+        integer_fields = (
+            "memory_total_bytes", "memory_used_bytes", "memory_available_bytes",
+            "disk_total_bytes", "disk_used_bytes", "disk_free_bytes",
+            "uptime_seconds", "process_count",
+        )
+        for field in integer_fields:
+            value = data.get(field)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise LocalAgentError("EL_AGENT returned invalid system telemetry")
+        numeric_fields = ("cpu_percent", "memory_percent", "disk_percent")
+        for field in numeric_fields:
+            value = data.get(field)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or not 0 <= float(value) <= 100
+            ):
+                raise LocalAgentError("EL_AGENT returned invalid system telemetry")
+        if (
+            data.get("platform") != "windows"
+            or data["memory_total_bytes"] <= 0
+            or data["disk_total_bytes"] <= 0
+            or data["memory_used_bytes"] > data["memory_total_bytes"]
+            or data["memory_available_bytes"] > data["memory_total_bytes"]
+            or data["disk_used_bytes"] > data["disk_total_bytes"]
+            or data["disk_free_bytes"] > data["disk_total_bytes"]
+            or not isinstance(data.get("disk_root"), str)
+            or len(data["disk_root"]) > 8
+        ):
+            raise LocalAgentError("EL_AGENT returned invalid system telemetry")
+        return {
+            "platform": "windows",
+            "cpu_percent": round(float(data["cpu_percent"]), 1),
+            "memory_total_bytes": data["memory_total_bytes"],
+            "memory_used_bytes": data["memory_used_bytes"],
+            "memory_available_bytes": data["memory_available_bytes"],
+            "memory_percent": round(float(data["memory_percent"]), 1),
+            "disk_root": data["disk_root"],
+            "disk_total_bytes": data["disk_total_bytes"],
+            "disk_used_bytes": data["disk_used_bytes"],
+            "disk_free_bytes": data["disk_free_bytes"],
+            "disk_percent": round(float(data["disk_percent"]), 1),
+            "uptime_seconds": data["uptime_seconds"],
+            "process_count": data["process_count"],
+        }
+
+    async def processes(self, limit: int = 10) -> list[dict[str, int | float | str]]:
+        """Read a small process inventory without paths, command lines or handles."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 15:
+            raise LocalAgentError("Process limit must be between 1 and 15")
+        data = await self._request("GET", f"/v1/system/processes?limit={limit}")
+        raw_processes = data.get("processes")
+        count = data.get("count")
+        if (
+            not isinstance(raw_processes, list)
+            or len(raw_processes) > limit
+            or isinstance(count, bool)
+            or not isinstance(count, int)
+            or count != len(raw_processes)
+        ):
+            raise LocalAgentError("EL_AGENT returned an invalid process inventory")
+        result: list[dict[str, int | float | str]] = []
+        seen_pids: set[int] = set()
+        for item in raw_processes:
+            if not isinstance(item, dict):
+                raise LocalAgentError("EL_AGENT returned an invalid process record")
+            pid = item.get("pid")
+            name = item.get("name")
+            memory_bytes = item.get("memory_rss_bytes")
+            memory_percent = item.get("memory_percent")
+            if (
+                isinstance(pid, bool)
+                or not isinstance(pid, int)
+                or pid <= 0
+                or pid in seen_pids
+                or not isinstance(name, str)
+                or not name
+                or len(name) > 80
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)
+                or isinstance(memory_bytes, bool)
+                or not isinstance(memory_bytes, int)
+                or memory_bytes < 0
+                or isinstance(memory_percent, bool)
+                or not isinstance(memory_percent, (int, float))
+                or not math.isfinite(float(memory_percent))
+                or not 0 <= float(memory_percent) <= 100
+            ):
+                raise LocalAgentError("EL_AGENT returned an invalid process record")
+            seen_pids.add(pid)
+            result.append({
+                "pid": pid,
+                "name": name,
+                "memory_rss_bytes": memory_bytes,
+                "memory_percent": round(float(memory_percent), 2),
+            })
+        return result
+
     async def tasks(self) -> list[dict[str, object]]:
         data = await self._request("GET", "/v1/tasks")
         raw_tasks = data.get("tasks")
@@ -287,15 +389,50 @@ async def handle_owner_local_agent_command(
             if argument:
                 return "روش استفاده: /winstatus"
             status = await client.status()
+            metrics = await client.system_status()
             apps = ", ".join(status["supported_apps"]) or "هیچ برنامه‌ای"
+            total_ram_gib = metrics["memory_total_bytes"] / (1024 ** 3)
+            used_ram_gib = metrics["memory_used_bytes"] / (1024 ** 3)
+            total_disk_gib = metrics["disk_total_bytes"] / (1024 ** 3)
+            used_disk_gib = metrics["disk_used_bytes"] / (1024 ** 3)
+            uptime = int(metrics["uptime_seconds"])
+            days, remainder = divmod(uptime, 86_400)
+            hours, remainder = divmod(remainder, 3_600)
+            minutes = remainder // 60
+            uptime_text = f"{days} روز، {hours} ساعت و {minutes} دقیقه"
             return (
-                "وضعیت عامل محلی ویندوز: متصل و پاسخ‌گو\n"
-                "سیستم‌عامل: Windows\n"
-                "نوع اجرا: محلی\n"
-                "دسترسی شبکه‌ای ورودی: غیرفعال\n"
-                f"برنامه‌های مجاز: {apps}\n"
-                "عملیات آزاد سیستم: غیرفعال"
+                "وضعیت عامل محلی ویندوز: متصل و پاسخ‌گو\\n"
+                "سیستم‌عامل: Windows\\n"
+                "نوع اجرا: محلی · بدون دسترسی ورودی شبکه\\n"
+                f"CPU: {metrics['cpu_percent']:.1f}%\\n"
+                f"RAM: {used_ram_gib:.1f}/{total_ram_gib:.1f} GiB ({metrics['memory_percent']:.1f}%)\\n"
+                f"Disk {metrics['disk_root']}: {used_disk_gib:.1f}/{total_disk_gib:.1f} GiB ({metrics['disk_percent']:.1f}%)\\n"
+                f"زمان روشن‌بودن: {uptime_text}\\n"
+                f"فرایندهای فعال: {metrics['process_count']}\\n"
+                f"برنامه‌های مجاز برای اجرا: {apps}\\n"
+                "دسترسی Shell و اجرای آزاد: غیرفعال"
             )
+        if command == "/winprocesses":
+            limit = 10
+            if argument:
+                try:
+                    limit = int(argument)
+                except ValueError:
+                    return "روش استفاده: /winprocesses [1 تا 15]"
+                if not 1 <= limit <= 15:
+                    return "تعداد باید بین ۱ تا ۱۵ باشد."
+            processes = await client.processes(limit)
+            if not processes:
+                return "فهرست فرایندهای قابل‌مشاهده خالی است."
+            lines = [f"فرایندهای ویندوز بر اساس مصرف RAM ({len(processes)} مورد):"]
+            for item in processes:
+                memory_mib = int(item["memory_rss_bytes"]) / (1024 ** 2)
+                lines.append(
+                    f"• {item['name']} | PID: {item['pid']} | "
+                    f"RAM: {memory_mib:.1f} MiB ({item['memory_percent']:.2f}%)"
+                )
+            lines.append("این فهرست فقط‌خواندنی است؛ command line و مسیر فایل‌ها نمایش داده نمی‌شوند.")
+            return "\\n".join(lines)
         if command == "/wintasks":
             limit = 10
             if argument:
