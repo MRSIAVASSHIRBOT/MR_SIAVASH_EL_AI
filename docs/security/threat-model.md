@@ -30,6 +30,8 @@ Telegram updates and all user-supplied content are untrusted. Telegram numeric I
 | Oversized or malformed Gateway response | Bounded request/response sizes, schema checks, short timeout, no automatic retries |
 | Ambiguous Telegram send timeout | Do not blindly retry; report outcome as unknown in operational logs |
 | Sensitive data in telemetry | No message body/token logging by default |
+| Telegram-to-Windows API abuse | Owner-only private-chat commands, loopback-only base URL, bearer token in OS credential manager, strict response size/schema checks, fixed app aliases and explicit confirmation for state changes |
+| Privilege escalation through the bot | EL_AGENT runs as the normal desktop user; no shell, script, arbitrary executable path, camera, microphone, unrestricted file, keyboard or mouse capability is exposed |
 
 ## Release gates
 
@@ -39,5 +41,7 @@ Telegram updates and all user-supplied content are untrusted. Telegram numeric I
 - Remote Hub URLs require HTTPS and explicit HUB_ALLOW_REMOTE=true.
 - Public Gateway calls use HTTPS, a fixed public API contract, no private context and a bounded request budget.
 - No public webhook, tunnel or production bot deployment is created by the bootstrap change.
+- Local Agent integration remains disabled by default, requires a configured owner ID and local polling, and rejects every non-loopback API URL.
+- The Windows Agent API token is stored in the trusted OS credential manager; there is no plaintext token fallback in EL_AI.
 
 The public Gateway client reads response bodies as a stream in bounded 4 KiB chunks and rejects bodies larger than 32 KiB before JSON parsing. `Content-Length` is used only for early rejection; the streaming byte counter remains authoritative when the header is absent or inaccurate.

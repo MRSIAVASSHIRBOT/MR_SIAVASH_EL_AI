@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import json
 import logging
 import math
 import os
 import re
 import signal
+import sys
 import time
 from uuid import UUID
 
@@ -19,6 +21,14 @@ from el_ai.config import ConfigurationError, Settings
 from el_ai.integrations.hub import HubClient, HubClientError
 from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
+from el_ai.integrations.local_agent import (
+    LocalAgentClient,
+    LocalAgentError,
+    delete_local_agent_token,
+    handle_owner_local_agent_command,
+    local_agent_token_is_configured,
+    store_local_agent_token,
+)
 from el_ai.integrations.pollinations_images import PollinationsImageClient
 from el_ai.integrations.secrets import KeyringCredentialStore, build_credential_store
 from el_ai.integrations.site_gateway import SiteGatewayClient, SiteGatewayError
@@ -81,6 +91,11 @@ BRIDGE_OWNER_COMMANDS = frozenset({
     "/videorenderstatus", "/videorendercancel", "/videoscenes",
     "/videoscenestatus", "/videoscenecancel", "/videoscenehistory",
     "/videosceneexport",
+})
+
+
+OWNER_AGENT_COMMANDS = frozenset({
+    "/winstatus", "/winprocesses", "/wintasks", "/winopen", "/wincancel",
 })
 
 
@@ -2097,6 +2112,11 @@ OWNER_BOT_COMMANDS = (
     {"command": "videoscenecancel", "description": "لغو تحلیل صحنه"},
     {"command": "videoscenehistory", "description": "تاریخچه تحلیل صحنه"},
     {"command": "videosceneexport", "description": "خروجی CSV زمان‌های صحنه"},
+    {"command": "winstatus", "description": "وضعیت و مصرف منابع ویندوز"},
+    {"command": "winprocesses", "description": "فهرست محدود فرایندهای ویندوز"},
+    {"command": "wintasks", "description": "وظایف زمان‌بندی‌شده ویندوز"},
+    {"command": "winopen", "description": "بازکردن برنامه مجاز با تأیید"},
+    {"command": "wincancel", "description": "لغو وظیفه ویندوز با تأیید"},
     {"command": "health", "description": "سلامت و آمار ربات"},
     {"command": "site", "description": "پرسش از دانش سایت"},
 )
@@ -2346,6 +2366,11 @@ async def run(settings: Settings) -> None:
     )
     router = MessageRouter(access, client_id=client_id)
     hub = _build_hub_client(settings, client_id)
+    local_agent = (
+        LocalAgentClient(settings.local_agent_api_base_url)
+        if settings.local_agent_control_enabled
+        else None
+    )
     site = SiteGatewayClient(
         settings.site_public_api_base_url,
         settings.site_public_web_base_url,
@@ -2495,6 +2520,11 @@ async def run(settings: Settings) -> None:
                     elif user_id is not None and access.is_owner(user_id):
                         if command_name == "/health":
                             response = _runtime_health_response(metrics)
+                        elif command_name in OWNER_AGENT_COMMANDS:
+                            response = await handle_owner_local_agent_command(
+                                local_agent,
+                                normalized_text,
+                            )
                         elif command_name in OWNER_HUB_COMMANDS:
                             command_response = await _owner_hub_command(
                                 text,
@@ -2658,6 +2688,8 @@ async def run(settings: Settings) -> None:
         )
         if hub is not None:
             await hub.close()
+        if local_agent is not None:
+            await local_agent.close()
         await site.close()
         if image_generator is not None:
             await image_generator.close()
@@ -2670,9 +2702,55 @@ def main() -> None:
     # Explicit shell/OS environment variables take precedence over local .env values.
     load_dotenv(override=False)
     parser = argparse.ArgumentParser(prog="el-ai")
-    parser.add_argument("command", nargs="?", choices=("run", "doctor"), default="run")
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=("run", "doctor", "agent-token"),
+        default="run",
+    )
+    parser.add_argument(
+        "action",
+        nargs="?",
+        choices=("set", "import-stdin", "delete", "status"),
+        help="agent-token action",
+    )
     parser.add_argument("--json", action="store_true", dest="json_output")
     args = parser.parse_args()
+    if args.command == "agent-token":
+        if args.json_output:
+            parser.error("--json is only supported with the doctor command")
+        if args.action is None:
+            parser.error("agent-token requires set, import-stdin, delete, or status")
+        try:
+            if args.action == "set":
+                token = getpass.getpass("EL_AGENT local API token (input hidden): ")
+                confirmation = getpass.getpass("Confirm token (input hidden): ")
+                if not token or token != confirmation:
+                    raise LocalAgentError("Token entries did not match; nothing was saved")
+                store_local_agent_token(token)
+                print("EL_AGENT token saved and verified in the OS credential manager.")
+            elif args.action == "import-stdin":
+                token = sys.stdin.read().strip()
+                if not token:
+                    raise LocalAgentError("No token was received on standard input")
+                store_local_agent_token(token)
+                print("EL_AGENT token imported and verified in the OS credential manager.")
+            elif args.action == "delete":
+                confirmation = input("Type DELETE to remove the EL_AGENT token from the OS vault: ")
+                if confirmation != "DELETE":
+                    raise LocalAgentError("Credential deletion cancelled")
+                removed = delete_local_agent_token()
+                print("EL_AGENT token removed." if removed else "No EL_AGENT token was stored.")
+            else:
+                print(
+                    "EL_AGENT token is configured in the OS credential manager."
+                    if local_agent_token_is_configured()
+                    else "EL_AGENT token is not configured."
+                )
+        except LocalAgentError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from None
+        return
     if args.command == "doctor":
         from el_ai.doctor import main as doctor_main
 
