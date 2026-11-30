@@ -119,6 +119,7 @@ class MessageRouter:
                 "\n/windelete PATH — حذف فایل با تأیید دو مرحله‌ای"
                 "\n/winstop PID NAME — توقف برنامه مجاز با تأیید دو مرحله‌ای"
                 "\n/winconfirm CODE — تأیید نهایی عملیات"
+                "\n/windiag [SCRIPT_ID] — فهرست یا اجرای ابزار تشخیصی ثابت"
 
             )
             public_help = "\nارسال پرسش متنی — دریافت پاسخ از دانش عمومی سایت"
