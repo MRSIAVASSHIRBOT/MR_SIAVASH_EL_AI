@@ -77,3 +77,26 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 ("reminder-invalid", "owner", "ciphertext", 200, "unknown", 0, 100, 100),
             )
+
+
+def test_public_rate_limit_migration_preserves_owner_counter_and_allows_scoped_users():
+    with sqlite3.connect(":memory:") as database:
+        first = MIGRATION_DIR / "0001_native_runtime.sql"
+        second = MIGRATION_DIR / "0002_public_user_rate_limits.sql"
+        database.executescript(first.read_text(encoding="utf-8"))
+        database.execute(
+            "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) VALUES (?, ?, ?)",
+            ("owner", 123, 7),
+        )
+        database.executescript(second.read_text(encoding="utf-8"))
+        assert database.execute(
+            "SELECT window_start, request_count FROM native_rate_limits WHERE owner_scope = 'owner'"
+        ).fetchone() == (123, 7)
+        database.execute("INSERT INTO native_rate_limits VALUES (?, ?, ?)", ("global", 123, 9))
+        database.execute("INSERT INTO native_rate_limits VALUES (?, ?, ?)", ("user:123456789", 123, 2))
+        for invalid_scope in ("other", "user:abc", "user:123abc", "user:0", "user:" + "9" * 17):
+            with pytest.raises(sqlite3.IntegrityError):
+                database.execute(
+                    "INSERT INTO native_rate_limits VALUES (?, ?, ?)",
+                    (invalid_scope, 123, 1),
+                )
