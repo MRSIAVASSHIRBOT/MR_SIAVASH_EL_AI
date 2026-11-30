@@ -1394,7 +1394,7 @@ test("public host probes follow redirects because they carry no credentials", as
       const url = String(input);
       if (url === "https://api.telegram.org/" || url === "https://example.com/") {
         redirects.push({ url, redirect: init?.redirect });
-        return new Response("not used", { status: url.includes("telegram") ? 200 : 200 });
+        return new Response("not used", { status: 200 });
       }
       throw new TypeError("expected Bot API request to fail for this test");
     },
@@ -1403,7 +1403,13 @@ test("public host probes follow redirects because they carry no credentials", as
     await worker.scheduled({ cron: "* * * * *" }, env);
   });
 
-  assert.ok(redirects.length >= 2);
+  assert.equal(redirects.length, 2);
   assert.ok(redirects.every(item => item.redirect === "follow"));
-  assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
+  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
+  assert.ok(line);
+  const diagnostic = JSON.parse(line);
+  assert.equal(diagnostic.telegram_bot_token_format_valid, true);
+  assert.equal(diagnostic.telegram_host_probe_status, 200);
+  assert.equal(diagnostic.neutral_host_probe_status, 200);
+  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
 });
