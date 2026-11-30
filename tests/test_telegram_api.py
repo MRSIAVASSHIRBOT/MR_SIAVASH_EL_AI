@@ -646,3 +646,131 @@ async def test_answer_callback_query_rejects_invalid_values_before_network_io():
         await api.answer_callback_query("callback-123", cache_time=True)
     assert calls == []
     await api.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_uses_get_file_and_bounded_streaming_endpoint():
+    payload = b"%PDF-1.7\\nsmall-pdf-payload"
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        if request.url.path.endswith("/getFile"):
+            return httpx.Response(200, json={
+                "ok": True,
+                "result": {"file_path": "documents/file_123.pdf", "file_size": len(payload)},
+            })
+        return httpx.Response(200, content=payload)
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    downloaded = await api.download_file("file-id-123")
+    assert downloaded == payload
+    assert calls == [
+        ("POST", "/bot123:abcdefghijklmnop/getFile"),
+        ("GET", "/file/bot123:abcdefghijklmnop/documents/file_123.pdf"),
+    ]
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_rejects_traversal_redirect_and_oversized_metadata():
+    calls = []
+
+    def traversal_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={
+            "ok": True,
+            "result": {"file_path": "documents/../secrets.txt", "file_size": 10},
+        })
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(traversal_handler),
+    )
+    with pytest.raises(TelegramAPIError, match="unsafe file path"):
+        await api.download_file("file-id-123")
+    assert len(calls) == 1
+    await api.close()
+
+    calls.clear()
+
+    def oversized_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={
+            "ok": True,
+            "result": {"file_path": "documents/large.bin", "file_size": 20_000_001},
+        })
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(oversized_handler),
+    )
+    with pytest.raises(ValueError, match="download limit"):
+        await api.download_file("file-id-123")
+    assert len(calls) == 1
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_enforces_actual_stream_size_without_trusting_metadata():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        if request.url.path.endswith("/getFile"):
+            return httpx.Response(200, json={
+                "ok": True,
+                "result": {"file_path": "documents/unknown-size.bin"},
+            })
+        return httpx.Response(200, content=b"x" * 256)
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ValueError, match="download limit"):
+        await api.download_file("file-id-123", max_bytes=128)
+    assert len(calls) == 2
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_document_accepts_valid_pdf_with_correct_mime_and_signature():
+    calls = []
+    document = b"%PDF-1.7\\nvalidated-pdf"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read()
+        calls.append((request, body))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 92}})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await api.send_document(
+        900,
+        document,
+        filename="compressed-92.pdf",
+        caption="Compressed PDF",
+    )
+    assert result["message_id"] == 92
+    request, body = calls[0]
+    assert request.url.path.endswith("/sendDocument")
+    assert b'filename="compressed-92.pdf"' in body
+    assert b"Content-Type: application/pdf" in body
+    assert document in body
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_document_rejects_mismatched_magic_and_unsupported_extensions():
+    api = TelegramBotAPI("123:abcdefghijklmnop")
+    with pytest.raises(ValueError, match="signature"):
+        await api.send_document(900, b"not a pdf", filename="output.pdf")
+    with pytest.raises(ValueError, match="filename"):
+        await api.send_document(900, b"payload", filename="output.exe")
+    await api.close()
