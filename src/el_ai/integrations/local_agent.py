@@ -587,10 +587,10 @@ async def handle_owner_local_agent_command(
                 for item in scripts:
                     lines.append(f"• {item['id']} ({item['runtime']}): {item['description']}")
                 lines.append("برای اجرا: /windiag SCRIPT_ID")
-                return "\\n".join(lines)
+                return "\n".join(lines)
             result = await client.run_diagnostic_script(argument)
             rendered = json.dumps(result["result"], ensure_ascii=False, indent=2)
-            return f"نتیجه تشخیص {result['id']}:\\n{rendered[:2500]}"
+            return f"نتیجه تشخیص {result['id']}:\n{rendered[:2500]}"
         if command == "/winfiles":
             limit = 30
             if argument:
