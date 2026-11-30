@@ -1551,6 +1551,24 @@ def _bridge_job(payload, *, chat_id=123, user_id=123, job_id="c4b7d9a1-8f21-4c62
     )
 
 
+def test_client_id_cli_uses_stable_state_identity(monkeypatch, tmp_path, capsys):
+    requested = []
+
+    def load_identity(state_dir):
+        requested.append(state_dir)
+        return "12345678-1234-4234-8234-123456789abc"
+
+    monkeypatch.setattr("el_ai.main.load_dotenv", lambda **_kwargs: None)
+    monkeypatch.setattr("el_ai.main.load_or_create_client_id", load_identity)
+    monkeypatch.setenv("EL_AI_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr("sys.argv", ["el-ai", "client-id"])
+
+    main()
+
+    assert requested == [tmp_path / "state"]
+    assert capsys.readouterr().out.strip() == "EL_AI client ID: 12345678-1234-4234-8234-123456789abc"
+
+
 def test_bridge_job_uses_unique_stable_idempotency_seeds():
     first = _bridge_job({"command": "status"})
     second = _bridge_job(
