@@ -845,14 +845,8 @@ async function handleNativeBridgeCommand(env, update) {
     // fall through to the generic native AI chat handler as an empty message.
     const mediaMessage = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
     if (!mediaMessage) return true;
-    if (!mediaMessage.isOwner || mediaMessage.chatId !== mediaMessage.userId) {
-      await sendMessage(
-        env,
-        mediaMessage.chatId,
-        "دریافت و پردازش فایل در این نسخه فقط برای مالک ربات فعال است.",
-      );
-      return true;
-    }
+    // Do not turn arbitrary public media updates into outbound-message work.
+    if (!mediaMessage.isOwner || mediaMessage.chatId !== mediaMessage.userId) return true;
     return await queueTelegramAttachment(
       env,
       update,
