@@ -1,6 +1,13 @@
 import pytest
 
-from el_ai.config import ConfigurationError, Settings, _hub_url, _owner_ids, _public_url
+from el_ai.config import (
+    ConfigurationError,
+    Settings,
+    _hub_url,
+    _local_agent_url,
+    _owner_ids,
+    _public_url,
+)
 
 
 def test_settings_require_bot_token(monkeypatch):
@@ -258,4 +265,43 @@ def test_telegram_business_updates_reject_invalid_boolean(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BUSINESS_UPDATES_ENABLED", "sometimes")
 
     with pytest.raises(ConfigurationError, match="TELEGRAM_BUSINESS_UPDATES_ENABLED"):
+        Settings.from_env()
+
+
+
+def test_local_agent_url_is_loopback_only():
+    assert _local_agent_url(None) == "http://127.0.0.1:8765"
+    assert _local_agent_url("http://localhost:8765") == "http://localhost:8765"
+    for value in (
+        "https://127.0.0.1:8765",
+        "http://example.test:8765",
+        "http://user:pass@127.0.0.1:8765",
+        "http://127.0.0.1:8765/v1",
+        "http://127.0.0.1:8765?token=secret",
+        "http://127.0.0.1:70000",
+    ):
+        with pytest.raises(ConfigurationError):
+            _local_agent_url(value)
+
+
+def test_local_agent_control_requires_local_polling_and_owner(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abcdefghijklmnop")
+    monkeypatch.setenv("LOCAL_AGENT_CONTROL_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    settings = Settings.from_env()
+    assert settings.local_agent_control_enabled is True
+    assert settings.local_agent_api_base_url == "http://127.0.0.1:8765"
+
+    monkeypatch.delenv("TELEGRAM_OWNER_IDS", raising=False)
+    with pytest.raises(ConfigurationError, match="TELEGRAM_OWNER_IDS"):
+        Settings.from_env()
+
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_SHARED_SECRET", "x" * 40)
+    monkeypatch.setenv("HUB_INTEGRATION_ENABLED", "true")
+    monkeypatch.setenv("HUB_API_BASE_URL", "https://hub.example.test")
+    monkeypatch.setenv("HUB_ALLOW_REMOTE", "true")
+    with pytest.raises(ConfigurationError, match="local_polling"):
         Settings.from_env()
