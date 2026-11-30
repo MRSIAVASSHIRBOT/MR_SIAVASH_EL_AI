@@ -667,26 +667,26 @@ export default {
         console.error(JSON.stringify({ event: "native_scheduled_processing_failed" }));
       }
     }
-    if (!reminderTick) {
-      try {
-        const info = await telegramCall(env, "getWebhookInfo", {});
+    // The one-minute reminder trigger is the always-active health check.
+    // Keep webhook registration independent of the less frequent maintenance cron.
+    try {
+      const info = await telegramCall(env, "getWebhookInfo", {});
       if (info?.url !== webhookUrl) {
         await registerWebhook(env);
         console.log(JSON.stringify({ event: "telegram_webhook_auto_registered" }));
       } else {
         console.log(JSON.stringify({ event: "telegram_webhook_already_registered" }));
       }
-      } catch (error) {
-        console.error(JSON.stringify({
-          event: "telegram_webhook_auto_registration_failed",
-          stage: error?.stage || "verification",
-          kind: error?.kind || "unexpected",
-          http_status: error?.http_status || null,
-          telegram_error_code: error?.telegram_error_code || null,
-          network_error_name: error?.network_error_name || null,
-          network_error_code: error?.network_error_code || null
-        }));
-      }
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: "telegram_webhook_auto_registration_failed",
+        stage: error?.stage || "verification",
+        kind: error?.kind || "unexpected",
+        http_status: error?.http_status || null,
+        telegram_error_code: error?.telegram_error_code || null,
+        network_error_name: error?.network_error_name || null,
+        network_error_code: error?.network_error_code || null
+      }));
     }
   },
 };
