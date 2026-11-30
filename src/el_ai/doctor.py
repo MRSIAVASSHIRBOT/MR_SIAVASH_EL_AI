@@ -12,11 +12,13 @@ from el_ai.config import (
     ConfigurationError,
     _boolean,
     _hub_url,
+    _loopback_http_url,
     _owner_ids,
     _positive_int,
     _public_url,
     _telegram_bot_token,
 )
+from el_ai.integrations.local_agent import LocalAgentError, load_local_agent_token
 from el_ai.integrations.secrets import KeyringCredentialStore, SecretStoreError, build_credential_store
 
 
@@ -207,13 +209,65 @@ def collect_report() -> dict[str, object]:
     except ConfigurationError:
         pass
 
-    if transport == "cloudflare_bridge" and not hub_enabled:
+    try:
+        local_agent_enabled = _boolean("LOCAL_AGENT_CONTROL_ENABLED", False)
         checks.append(
             DoctorCheck(
-                "cloudflare_bridge_hub_requirement",
-                "error",
-                "HUB_INTEGRATION_ENABLED=true is required for Cloudflare bridge mode",
+                "local_agent_control",
+                "ok" if local_agent_enabled else "disabled",
+                "local Windows Agent bridge is enabled" if local_agent_enabled else "local Windows Agent bridge is disabled",
             )
+        )
+    except ConfigurationError:
+        local_agent_enabled = False
+        checks.append(
+            DoctorCheck("local_agent_control", "error", "LOCAL_AGENT_CONTROL_ENABLED must be a boolean value")
+        )
+
+    if transport == "cloudflare_bridge":
+        adapters_enabled = hub_enabled or local_agent_enabled
+        checks.append(
+            DoctorCheck(
+                "cloudflare_bridge_adapter_requirement",
+                "ok" if adapters_enabled else "error",
+                "at least one scoped adapter is enabled" if adapters_enabled else "enable HUB_INTEGRATION_ENABLED or LOCAL_AGENT_CONTROL_ENABLED",
+            )
+        )
+
+    if local_agent_enabled:
+        try:
+            _loopback_http_url(
+                os.getenv("EL_AGENT_API_BASE_URL"),
+                "http://127.0.0.1:8765",
+                "EL_AGENT_API_BASE_URL",
+            )
+            checks.append(
+                DoctorCheck("local_agent_api_url", "ok", "EL_AGENT API is restricted to an HTTP loopback origin")
+            )
+        except ConfigurationError:
+            checks.append(
+                DoctorCheck("local_agent_api_url", "error", "EL_AGENT_API_BASE_URL must use HTTP loopback only")
+            )
+        try:
+            token = load_local_agent_token()
+            if token is None:
+                checks.append(
+                    DoctorCheck("local_agent_credential", "error", "EL_AGENT token is not stored in the OS credential vault")
+                )
+            else:
+                checks.append(
+                    DoctorCheck("local_agent_credential", "ok", "EL_AGENT token is stored in the OS credential vault; value is redacted")
+                )
+        except LocalAgentError:
+            checks.append(
+                DoctorCheck("local_agent_credential", "error", "trusted OS credential storage is unavailable or the EL_AGENT token is invalid")
+            )
+    else:
+        checks.append(
+            DoctorCheck("local_agent_api_url", "disabled", "not checked because local Agent control is disabled")
+        )
+        checks.append(
+            DoctorCheck("local_agent_credential", "disabled", "not accessed because local Agent control is disabled")
         )
 
     if hub_enabled:

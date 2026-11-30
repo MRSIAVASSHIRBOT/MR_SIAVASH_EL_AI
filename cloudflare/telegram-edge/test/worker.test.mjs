@@ -1241,6 +1241,226 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
 });
 
 
+test("native runtime queues an owner-only Windows status command without touching the native chat path", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.NATIVE_DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  env.BRIDGE_SHARED_SECRET = "B".repeat(43);
+  const telegramRequests = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 82 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 53002,
+        message: {
+          from: { id: 123456789 },
+          chat: { id: 123456789, type: "private" },
+          text: "/winstatus",
+        },
+      }),
+    }), env);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(d1.processedUpdates.get(53002).state, "done");
+    assert.equal(d1.jobs.size, 1);
+    const [job] = [...d1.jobs.values()];
+    assert.equal(job.update_id, 53002);
+    assert.equal(job.chat_id, 123456789);
+    assert.equal(job.telegram_user_id, 123456789);
+    assert.equal(job.state, "pending");
+    assert.equal(job.payload_ciphertext.includes("/winstatus"), false);
+    assert.equal(telegramRequests.length, 1);
+    assert.match(telegramRequests[0].payload.text, /صف امن ثبت شد/);
+  });
+});
+
+
+test("native bridge queue rejects non-owner commands without changing cloud runtime", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.NATIVE_DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  env.BRIDGE_SHARED_SECRET = "B".repeat(43);
+  const telegramRequests = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 83 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 53003,
+        message: {
+          from: { id: 987654321 },
+          chat: { id: 987654321, type: "private" },
+          text: "/winstatus",
+        },
+      }),
+    }), env);
+
+    assert.equal(response.status, 200);
+    assert.equal(d1.jobs.size, 0);
+    assert.equal(d1.processedUpdates.get(53003).state, "done");
+    assert.equal(telegramRequests.length, 1);
+    assert.match(telegramRequests[0].payload.text, /فقط برای مالک/);
+  });
+});
+
+
+test("native runtime keeps /start available when the bridge secret is missing", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.NATIVE_DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  env.BRIDGE_SHARED_SECRET = "";
+  const telegramRequests = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 84 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 53004,
+        message: {
+          from: { id: 123456789 },
+          chat: { id: 123456789, type: "private" },
+          text: "/start",
+        },
+      }),
+    }), env);
+
+    assert.equal(response.status, 200);
+    assert.equal(d1.jobs.size, 0);
+    assert.equal(d1.processedUpdates.get(53004).state, "done");
+    assert.equal(telegramRequests.length, 1);
+    assert.match(telegramRequests[0].payload.text, /دستیار مستقل/);
+  });
+});
+
+
+test("native /pair CODE enters the encrypted queue while /start stays on the native path", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.NATIVE_DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  env.BRIDGE_SHARED_SECRET = "B".repeat(43);
+  const telegramRequests = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 85 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 53005,
+        message: {
+          from: { id: 123456789 },
+          chat: { id: 123456789, type: "private" },
+          text: "/pair " + "P".repeat(32),
+        },
+      }),
+    }), env);
+
+    assert.equal(response.status, 200);
+    assert.equal(d1.jobs.size, 1);
+    assert.equal([...d1.jobs.values()][0].payload_ciphertext.includes("P".repeat(32)), false);
+    assert.equal(telegramRequests.length, 1);
+    assert.match(telegramRequests[0].payload.text, /صف امن ثبت شد/);
+  });
+});
+
+
+test("native /queue reports bridge counters without claiming the local consumer is online", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.NATIVE_DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  const telegramRequests = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 86 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 53006,
+        message: {
+          from: { id: 123456789 },
+          chat: { id: 123456789, type: "private" },
+          text: "/queue",
+        },
+      }),
+    }), env);
+
+    assert.equal(response.status, 200);
+    assert.equal(d1.jobs.size, 0);
+    assert.match(telegramRequests[0].payload.text, /وضعیت صف اتصال محلی/);
+    assert.match(telegramRequests[0].payload.text, /نشان می‌دهد، نه آنلاین‌بودن رایانه/);
+  });
+});
+
+
 test("minute reminder tick also verifies and repairs the Telegram webhook", async () => {
   const env = createEnv();
   const telegramRequests = [];

@@ -1,0 +1,139 @@
+# Cloudflare Telegram + local EL_AGENT bridge runbook
+
+## Architecture and availability guarantee
+
+The Cloudflare Worker remains the Telegram webhook front door and keeps serving the native EL_AI assistant. This integration does **not** switch the Worker to local polling, replace the Telegram webhook, change the bot token, or move existing native /task, /tasks, or /memory commands to the Hub.
+
+Only explicitly allowlisted owner commands are encrypted into the existing D1 queue. The Windows EL_AI consumer polls the signed /bridge/pull endpoint over outbound HTTPS and completes a job through the signed /bridge/complete endpoint. EL_AGENT is reached only through its authenticated loopback API at 127.0.0.1:8765.
+
+If Windows, EL_AGENT, the local consumer, or HUB is offline:
+- Telegram webhook intake and the native cloud assistant remain on Cloudflare.
+- A delegated command is not executed remotely. It stays queued for a later consumer attempt.
+- The owner can inspect aggregate queue counts with /queue; this command does not claim that Windows is online.
+- Rebooting or restarting the local consumer does not require re-registering the Telegram webhook.
+
+The bridge has a bounded lease/attempt policy. Jobs that cannot be safely completed are quarantined instead of being executed repeatedly without limit.
+
+## Current command boundary
+
+| Telegram command | Destination | Permission |
+|---|---|---|
+| /start, /help, /status, /task, /tasks, /memory, /memories, reminders | Cloudflare native EL_AI | Private owner chat |
+| /queue | Cloudflare D1 aggregate counters | Private owner chat |
+| /winstatus | EL_AGENT GET /v1/device | Private owner chat; read-only |
+| /wintasks [1..15] | EL_AGENT GET /v1/tasks | Private owner chat; read-only |
+| /pair CODE, /hub, /tools, task-plan, memory and video metadata commands | EL_AI consumer -> optional HUB | Private owner chat; only when Hub integration is enabled |
+
+The Windows bridge currently has no remote screenshot, file access, shell/Python execution, process termination, webcam/microphone capture, keystroke logging, or unrestricted mouse/keyboard control. It does not expose EL_AGENT's mutation endpoints.
+
+## One-time Windows setup
+
+Run these steps in the owner’s signed-in Windows account. Do not send API tokens or bridge secrets through Telegram or this repository.
+
+### 1. Start the existing EL_AGENT local API
+
+In the EL_AGENT repository:
+1. Install the project using its Windows quick-start instructions and Python 3.11+.
+2. Run el-agent setup once if the local API token has not already been created. Keep the token private.
+3. Run el-agent serve and check http://127.0.0.1:8765/health.
+4. To start it automatically at sign-in, run the existing install-startup.ps1 from the EL_AGENT repository. It registers a user-session task at the Limited privilege level; it does not expose a network listener.
+
+### 2. Install EL_AI and configure the local environment
+
+In the EL_AI repository, in PowerShell:
+
+~~~powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,keyring]"
+Copy-Item .env.example .env
+~~~
+
+Edit the local .env file. Do not commit it. Set:
+
+~~~dotenv
+TELEGRAM_TRANSPORT=cloudflare_bridge
+TELEGRAM_BRIDGE_URL=https://YOUR-CLOUDFLARE-WORKER-HOST
+TELEGRAM_BRIDGE_SHARED_SECRET=THE-SAME-VALUE-AS-CLOUDFLARE-BRIDGE_SHARED_SECRET
+TELEGRAM_OWNER_IDS=THE-SAME-NUMERIC-ID-AS-CLOUDFLARE-ALLOWED_TELEGRAM_USER_ID
+LOCAL_AGENT_CONTROL_ENABLED=true
+EL_AGENT_API_BASE_URL=http://127.0.0.1:8765
+HUB_INTEGRATION_ENABLED=false
+HUB_ALLOW_REMOTE=false
+~~~
+
+Use the Worker's public HTTPS origin as TELEGRAM_BRIDGE_URL; do not append /telegram/webhook. The client calls /bridge/pull and /bridge/complete relative to this origin. The bridge shared secret must match the existing Cloudflare BRIDGE_SHARED_SECRET binding exactly. Copy it locally from the secret manager without displaying it in a terminal transcript. TELEGRAM_OWNER_IDS must match the numeric owner ID already configured in Cloudflare. Do not paste either value into ChatGPT, GitHub issues, or logs.
+
+The EL_AI and EL_AGENT APIs must run as the same Windows user so their OS credential vaults are available. No inbound firewall rule or public tunnel is needed.
+
+### 3. Store the Agent token in Windows Credential Manager
+
+The token printed by the existing EL_AGENT setup process is entered directly into the hidden-input EL_AI command. It is not written into .env, the repository, command-line arguments, or logs:
+
+~~~powershell
+.\.venv\Scripts\el-ai.exe agent-token set
+.\.venv\Scripts\el-ai.exe agent-token status
+~~~
+
+The set command prompts twice without echoing input and verifies the stored value. It never prints the token. To remove it later:
+
+~~~powershell
+.\.venv\Scripts\el-ai.exe agent-token delete
+~~~
+
+### 4. Validate and register restart-on-failure startup
+
+Start the local Agent first, then run:
+
+~~~powershell
+.\.venv\Scripts\python.exe -m el_ai doctor
+.\scripts\windows\install-el-ai-bridge-startup.ps1
+~~~
+
+The installer validates the local configuration without printing secret values, verifies the loopback Agent health endpoint, registers a per-user Task Scheduler job, and starts the consumer. The task runs without administrator elevation and restarts the consumer after a non-zero exit, with a one-minute retry interval. It starts after the owner signs in; it is not an always-on service before Windows login.
+
+To inspect the task:
+
+~~~powershell
+Get-ScheduledTask -TaskName "MR_SIAVASH_EL_AI_Bridge"
+Get-ScheduledTaskInfo -TaskName "MR_SIAVASH_EL_AI_Bridge"
+~~~
+
+Consumer stdout/stderr is captured under %LOCALAPPDATA%\MR_SIAVASH_EL_AI\logs. The runner removes logs older than 14 days.
+
+## Telegram acceptance
+
+Send these commands in the private chat with the configured owner account:
+
+1. /start — confirms the native Cloudflare bot still responds.
+2. /queue — shows aggregate pending/active/quarantined counts only.
+3. /winstatus — should return the local Windows Agent contract through the encrypted queue.
+4. /wintasks — should show scheduled tasks, or a clear empty-state response.
+
+The local consumer should record a successful pull/completion in its aggregate worker metrics. Do not treat an acknowledgement that a job entered the queue as proof that Windows completed it.
+
+## Optional HUB activation
+
+HUB remains independent and opt-in. First ensure the owner-controlled HUB service is reachable at its approved local address. Then change only the local EL_AI .env values:
+
+~~~dotenv
+HUB_API_BASE_URL=http://127.0.0.1:8000
+HUB_INTEGRATION_ENABLED=true
+HUB_ALLOW_REMOTE=false
+~~~
+
+Restart the EL_AI bridge consumer. Run .venv\\Scripts\\el-ai.exe client-id locally to display the stable EL_AI client identity. In the local HUB owner control plane, create a fresh, owner-authorized, single-use, short-lived pairing challenge for that client identity and only the scopes required by the owner. Then send /pair CODE in the private Telegram chat. The code is single-use; do not send an owner password or long-lived token. The EL_AI client stores the resulting scoped credentials in Windows Credential Manager. If HUB is unavailable, the local Agent bridge consumer continues without HUB.
+
+Do not turn on remote HUB URLs, Render private networking, or broad scopes as part of this initial pairing.
+
+## Recovery and disconnect
+
+- **Telegram is still replying but Windows commands wait:** send /queue; confirm that the local Agent health endpoint responds; inspect the bridge scheduled task and its last-run result.
+- **Consumer stopped:** Start-ScheduledTask -TaskName "MR_SIAVASH_EL_AI_Bridge". Task Scheduler retries non-zero exits automatically.
+- **Agent stopped:** start the existing MR_SIAVASH_EL_AGENT user task, or run el-agent serve from its repository.
+- **A queued job is quarantined:** inspect aggregate queue counts first. Do not reset the bot, delete D1 rows, or replay unknown outcomes manually.
+- **Disable only the local bridge:** set LOCAL_AGENT_CONTROL_ENABLED=false, keep the Cloudflare Worker unchanged, then restart the local consumer.
+- **Remove the consumer startup task:** run scripts/windows/uninstall-el-ai-bridge-startup.ps1. This does not unregister or change the Telegram webhook.
+- **Roll back a Worker release:** redeploy the last known-good Worker version through Cloudflare version history while preserving the exact existing bindings and all active traffic weights. Never delete the D1 databases or alter the webhook secret as a rollback shortcut.
+
+A restart of EL_AGENT or the local consumer is independent of the Telegram Worker. A Worker release is a separate change and must pass Worker tests and a post-deploy health check before being treated as complete.

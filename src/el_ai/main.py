@@ -11,6 +11,7 @@ import os
 import re
 import signal
 import time
+from pathlib import Path
 from uuid import UUID
 
 from dotenv import load_dotenv
@@ -21,6 +22,11 @@ from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
 from el_ai.integrations.pollinations_images import PollinationsImageClient
 from el_ai.integrations.secrets import KeyringCredentialStore, build_credential_store
+from el_ai.integrations.local_agent import (
+    LocalAgentClient,
+    LocalAgentError,
+    handle_owner_local_agent_command,
+)
 from el_ai.integrations.site_gateway import SiteGatewayClient, SiteGatewayError
 from el_ai.observability import RuntimeMetrics
 from el_ai.telegram.access import AccessController
@@ -82,6 +88,8 @@ BRIDGE_OWNER_COMMANDS = frozenset({
     "/videoscenestatus", "/videoscenecancel", "/videoscenehistory",
     "/videosceneexport",
 })
+
+BRIDGE_AGENT_COMMANDS = frozenset({"/winstatus", "/wintasks"})
 
 
 def _next_update_offset(offset: int | None, update_id: object) -> int | None:
@@ -2162,35 +2170,37 @@ def _bridge_job_command(job: BridgeJob, owner_ids: frozenset[int]) -> str | None
         if not command_parts:
             return None
         command_name = command_parts[0].split("@", 1)[0].lower()
-        if command_name not in BRIDGE_OWNER_COMMANDS:
+        if command_name not in (BRIDGE_OWNER_COMMANDS | BRIDGE_AGENT_COMMANDS):
             return None
         return text
     return None
 
 
 async def _run_cloudflare_bridge(settings: Settings) -> None:
-    """Run the Python-side consumer without starting Telegram long polling."""
+    """Consume the edge queue without starting a second Telegram polling connection."""
     if not settings.telegram_bridge_url or not settings.telegram_bridge_shared_secret:
         raise SystemExit("Cloudflare bridge configuration is incomplete")
     if settings.telegram_transport != "cloudflare_bridge":
         raise SystemExit("Cloudflare bridge runtime was selected without bridge mode")
+    if not settings.hub_integration_enabled and not settings.local_agent_control_enabled:
+        raise SystemExit("Enable at least one scoped Hub or local Agent integration")
 
-    try:
-        client_id = load_or_create_client_id(settings.state_dir)
-    except InstanceIdentityError as exc:
-        raise SystemExit("EL_AI instance identity is unavailable") from exc
-
-    task_plans = TaskPlanStore(settings.state_dir / "task-plans.json")
-    try:
-        task_plans.load()
-    except TaskPlanError as exc:
-        raise SystemExit("Stored Telegram task-plan state is invalid or inaccessible") from exc
-
-    hub = _build_hub_client(settings, client_id)
-    if hub is None:
-        raise SystemExit(
-            "Secure Hub credentials are unavailable; configure a trusted OS keyring before starting bridge mode"
-        )
+    hub: HubClient | None = None
+    task_plans: TaskPlanStore | None = None
+    if settings.hub_integration_enabled:
+        try:
+            client_id = load_or_create_client_id(settings.state_dir)
+            hub = _build_hub_client(settings, client_id)
+        except Exception:  # noqa: BLE001 - Hub failure must not stop the independent edge bot
+            LOGGER.warning("Hub bridge adapter is unavailable; local Agent routing remains independent")
+            hub = None
+        if hub is not None:
+            task_plans = TaskPlanStore(settings.state_dir / "task-plans.json")
+            try:
+                task_plans.load()
+            except TaskPlanError:
+                LOGGER.warning("Stored Hub task-plan state is unavailable; task-plan automation is disabled")
+                task_plans = None
 
     bridge = TelegramBridgeClient(
         settings.telegram_bridge_url,
@@ -2202,6 +2212,20 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
         command_text = _bridge_job_command(job, settings.owner_ids)
         if command_text is None:
             return "درخواست نامعتبر یا فاقد مجوز است؛ فقط فرمان‌های مجاز مالک پذیرفته می‌شوند."
+
+        command_name = command_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
+        if command_name in BRIDGE_AGENT_COMMANDS:
+            if not settings.local_agent_control_enabled:
+                return "اتصال محلی EL_AGENT غیرفعال است؛ هیچ عملیاتی روی رایانه انجام نشد."
+            try:
+                local_agent = LocalAgentClient(settings.local_agent_api_base_url)
+            except LocalAgentError:
+                return await handle_owner_local_agent_command(None, command_text)
+            try:
+                return await handle_owner_local_agent_command(local_agent, command_text)
+            finally:
+                await local_agent.close()
+
         response = await _owner_hub_command(
             command_text,
             telegram_user_id=job.telegram_user_id,
@@ -2221,15 +2245,12 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
             pass
 
     async def advance_task_plans_until_stopped() -> None:
-        """Advance only plans explicitly started by the owner in the durable plan store."""
+        """Advance only Hub plans explicitly started by the owner."""
+        if hub is None or task_plans is None:
+            return
         while not stop.is_set():
             try:
-                events = await advance_ready_plan_steps(
-                    hub,
-                    task_plans,
-                    None,
-                    settings.owner_ids,
-                )
+                events = await advance_ready_plan_steps(hub, task_plans, None, settings.owner_ids)
                 submitted = sum(event.kind == "submitted" for event in events)
                 blocked = sum(event.kind == "blocked" for event in events)
                 if events:
@@ -2256,10 +2277,9 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
         stop.set()
         plan_scheduler.cancel()
         await asyncio.gather(plan_scheduler, return_exceptions=True)
-        try:
+        if hub is not None:
             await hub.close()
-        finally:
-            LOGGER.info("Cloudflare Telegram bridge consumer stopped")
+        LOGGER.info("Cloudflare Telegram bridge consumer stopped")
 
 
 async def run(settings: Settings) -> None:
@@ -2686,17 +2706,88 @@ async def run(settings: Settings) -> None:
         LOGGER.info("Telegram polling stopped")
 
 
+def _agent_token_command(action: str) -> None:
+    """Manage the EL_AGENT token locally without echoing or persisting plaintext."""
+    from getpass import getpass
+
+    from el_ai.integrations.local_agent import (
+        LocalAgentError,
+        delete_local_agent_token,
+        local_agent_token_is_configured,
+        store_local_agent_token,
+    )
+
+    if action == "set":
+        token = getpass("EL_AGENT API token (input hidden): ")
+        confirmation = getpass("Repeat EL_AGENT API token: ")
+        if not token or token != confirmation:
+            raise SystemExit("Token entry did not match; nothing was saved.")
+        try:
+            store_local_agent_token(token)
+        except LocalAgentError as exc:
+            raise SystemExit(str(exc)) from None
+        print("EL_AGENT token stored and verified in the Windows credential vault.")
+        return
+    if action == "status":
+        try:
+            configured = local_agent_token_is_configured()
+        except LocalAgentError as exc:
+            raise SystemExit(str(exc)) from None
+        print("EL_AGENT token: configured" if configured else "EL_AGENT token: not configured")
+        return
+    if action == "delete":
+        try:
+            deleted = delete_local_agent_token()
+        except LocalAgentError as exc:
+            raise SystemExit(str(exc)) from None
+        print("EL_AGENT token removed." if deleted else "No EL_AGENT token was stored.")
+        return
+    raise SystemExit("Use: el-ai agent-token {set|status|delete}")
+
+
 def main() -> None:
     # Explicit shell/OS environment variables take precedence over local .env values.
     load_dotenv(override=False)
     parser = argparse.ArgumentParser(prog="el-ai")
-    parser.add_argument("command", nargs="?", choices=("run", "doctor"), default="run")
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=("run", "doctor", "agent-token", "client-id"),
+        default="run",
+    )
+    parser.add_argument(
+        "agent_token_action",
+        nargs="?",
+        choices=("set", "status", "delete"),
+    )
     parser.add_argument("--json", action="store_true", dest="json_output")
     args = parser.parse_args()
     if args.command == "doctor":
+        if args.agent_token_action is not None:
+            parser.error("doctor does not accept a second positional argument")
         from el_ai.doctor import main as doctor_main
 
         raise SystemExit(doctor_main(json_output=args.json_output))
+    if args.command == "agent-token":
+        if args.agent_token_action is None:
+            parser.error("agent-token requires set, status, or delete")
+        if args.json_output:
+            parser.error("--json is only supported with the doctor command")
+        _agent_token_command(args.agent_token_action)
+        return
+    if args.command == "client-id":
+        if args.agent_token_action is not None or args.json_output:
+            parser.error("client-id does not accept additional arguments")
+        try:
+            client_id = load_or_create_client_id(
+                Path(os.getenv("EL_AI_STATE_DIR", "./data")).expanduser()
+            )
+        except InstanceIdentityError as exc:
+            raise SystemExit("EL_AI client identity is unavailable") from exc
+        print(f"EL_AI client ID: {client_id}")
+        return
+    if args.agent_token_action is not None:
+        parser.error("run does not accept a second positional argument")
     if args.json_output:
         parser.error("--json is only supported with the doctor command")
 
