@@ -3,6 +3,7 @@ const MAX_REPLY_CHARS = 3500;
 const MAX_CONTEXT_MESSAGES = 8;
 const MAX_CONTEXT_MESSAGE_CHARS = 1600;
 const MAX_AI_REQUESTS_PER_MINUTE = 8;
+const MAX_GLOBAL_AI_REQUESTS_PER_MINUTE = 60;
 const CONVERSATION_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const OWNER_SCOPE = "owner";
 
@@ -47,8 +48,10 @@ export function authorizeNativeMessage(update, ownerId) {
     !message ||
     message.chat?.type !== "private" ||
     !Number.isSafeInteger(userId) ||
-    String(userId) !== expectedOwner ||
+    userId <= 0 ||
     !Number.isSafeInteger(chatId) ||
+    chatId !== userId ||
+    message.from?.is_bot === true ||
     typeof message.text !== "string"
   ) {
     return null;
@@ -57,13 +60,14 @@ export function authorizeNativeMessage(update, ownerId) {
   if (!text || text.length > MAX_MESSAGE_CHARS) return null;
   if ([...text].some((character) => {
     const code = character.codePointAt(0);
-    return code < 32 && character !== "\n" && character !== "\t" || code === 127;
+    return (code < 32 && character !== "\n" && character !== "\t") || code === 127;
   })) return null;
   return {
     chatId,
     userId,
     updateId: Number.isSafeInteger(update.update_id) ? update.update_id : null,
     text,
+    isOwner: String(userId) === expectedOwner,
   };
 }
 
@@ -217,11 +221,17 @@ async function saveConversationTurn(env, updateId, userText, assistantText, nowS
   ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds).run();
 }
 
-async function incrementRateLimit(env, nowMs) {
+async function incrementRateLimit(env, nowMs, scope = OWNER_SCOPE) {
+  if (
+    typeof scope !== "string" ||
+    !(scope === OWNER_SCOPE || scope === "global" || /^user:[1-9]\d{0,15}$/.test(scope))
+  ) {
+    throw new Error("native_rate_limit_scope_invalid");
+  }
   const windowStart = Math.floor(nowMs / 60_000);
   const row = await env.NATIVE_DB.prepare(
     "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) VALUES (?, ?, 1) ON CONFLICT(owner_scope) DO UPDATE SET request_count = CASE WHEN window_start = excluded.window_start THEN request_count + 1 ELSE 1 END, window_start = excluded.window_start RETURNING request_count",
-  ).bind(OWNER_SCOPE, windowStart).first();
+  ).bind(scope, windowStart).first();
   return Number(row?.request_count || 0);
 }
 
@@ -439,18 +449,20 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "replied" };
   }
   if (command === "/help") {
-    await reply(
-      env,
-      message.chatId,
-      "فرمان‌های نسخه ابری:\n/start — شروع\n/help — راهنما\n/status — وضعیت\n/clear — پاک‌کردن تاریخچه گفت‌وگو\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n\n/queue — وضعیت صف اتصال محلی\n/pair CODE — جفت‌سازی یک‌بارمصرف با HUB\n/hub — وضعیت اتصال HUB\n/tools — فهرست قابلیت‌های HUB\n/doctor — گزارش سلامت EL_AI\n/winstatus — وضعیت عامل محلی ویندوز\n/wintasks [1 تا 15] — وظایف زمان‌بندی‌شده ویندوز\n\nفرمان‌های HUB و EL_AGENT از صف رمزگذاری‌شده عبور می‌کنند. برای پاسخ آن‌ها باید مصرف‌کننده محلی EL_AI اجرا باشد؛ خاموشی رایانه هسته ابری ربات را متوقف نمی‌کند.\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nپیام عادی بفرست تا با مدل هوش مصنوعی گفت‌وگو کنی. فرمان‌های متصل از صف امن عبور می‌کنند؛",
-      deps,
-    );
+    const publicHelp = "امکانات عمومی ربات:\n/start — شروع\n/help — راهنما\n/status — وضعیت سرویس\n\nیک پیام متنی معمولی بفرست تا با دستیار هوش مصنوعی گفت‌وگو کنی. پیام‌های حساب‌های عمومی در پایگاه دادهٔ ربات ذخیره نمی‌شوند و تاریخچهٔ خصوصی مالک برای آن‌ها قابل‌دسترسی نیست.\n\nاین نسخه فقط در گفت‌وگوی خصوصی فعال است؛ گروه‌ها پشتیبانی نمی‌شوند.";
+    const ownerHelp = "فرمان‌های مالک:\n/start — شروع\n/help — راهنما\n/status — وضعیت\n/clear — پاک‌کردن تاریخچه گفت‌وگوی مالک\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n\n/queue — وضعیت صف اتصال محلی\n/pair CODE — جفت‌سازی یک‌بارمصرف با HUB\n/hub — وضعیت اتصال HUB\n/tools — فهرست قابلیت‌های HUB\n/doctor — گزارش سلامت EL_AI\n/winstatus — وضعیت عامل محلی ویندوز\n/wintasks [1 تا 15] — وظایف زمان‌بندی‌شده ویندوز\n\nفرمان‌های HUB و EL_AGENT از صف رمزگذاری‌شده عبور می‌کنند. برای پاسخ آن‌ها باید مصرف‌کننده محلی EL_AI اجرا باشد؛ خاموشی رایانه هسته ابری ربات را متوقف نمی‌کند.\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nگفت‌وگوی مالک با تاریخچهٔ رمزگذاری‌شدهٔ جداگانه ادامه می‌یابد.";
+    await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
+
   if (command === "/status") {
     const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function" && env.QUEUE_ENCRYPTION_KEY);
     await reply(env, message.chatId, ready ? "دستیار ابری آماده دریافت پیام است." : "بخشی از تنظیمات دستیار ابری هنوز آماده نیست.", deps);
     return { status: "replied" };
+  }
+  if (command && !message.isOwner) {
+    await reply(env, message.chatId, "این دستور فقط برای مالک ربات فعال است. برای امکانات عمومی /help را ببین.", deps);
+    return { status: "owner_only" };
   }
   if (command === "/clear") {
     if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
@@ -463,6 +475,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "تاریخچه گفت‌وگوی ذخیره‌شده پاک شد.", deps);
     return { status: "cleared" };
   }
+
   if (command === "/task") return handleTaskCommand(env, message, deps, nowMs);
   if (command === "/tasks") return listTasks(env, message, deps);
   if (command === "/done") return completeTask(env, message, deps, nowMs);
@@ -483,7 +496,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "unavailable" };
   }
 
-  if (message.updateId !== null) {
+  if (message.isOwner && message.updateId !== null) {
     try {
       const savedAnswer = await readSavedAssistantResponse(env, message.updateId);
       if (savedAnswer !== null) {
@@ -495,18 +508,27 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       return { status: "storage_unavailable" };
     }
   }
-  const requestCount = await incrementRateLimit(env, nowMs);
+  const userScope = message.isOwner ? OWNER_SCOPE : `user:${message.userId}`;
+  const requestCount = await incrementRateLimit(env, nowMs, userScope);
   if (requestCount > MAX_AI_REQUESTS_PER_MINUTE) {
-    await reply(env, message.chatId, "محدودیت موقت پیام‌ها فعال شده است؛ یک دقیقه دیگر دوباره تلاش کن.", deps);
+    await reply(env, message.chatId, "محدودیت درخواست این حساب فعال شده است؛ یک دقیقه دیگر دوباره تلاش کن.", deps);
     return { status: "rate_limited" };
   }
+  const globalRequestCount = await incrementRateLimit(env, nowMs, "global");
+  if (globalRequestCount > MAX_GLOBAL_AI_REQUESTS_PER_MINUTE) {
+    await reply(env, message.chatId, "محدودیت موقت ظرفیت سرویس فعال شده است؛ کمی بعد دوباره تلاش کن.", deps);
+    return { status: "global_rate_limited" };
+  }
 
-  let history;
-  try {
-    history = await readConversation(env);
-  } catch {
-    await reply(env, message.chatId, "خواندن تاریخچه امن گفت‌وگو ممکن نشد؛ برای جلوگیری از نشت یا تخریب داده، این درخواست متوقف شد.", deps);
-    return { status: "storage_unavailable" };
+
+  let history = [];
+  if (message.isOwner) {
+    try {
+      history = await readConversation(env);
+    } catch {
+      await reply(env, message.chatId, "خواندن تاریخچه امن گفت‌وگو ممکن نشد؛ برای جلوگیری از نشت یا تخریب داده، این درخواست متوقف شد.", deps);
+      return { status: "storage_unavailable" };
+    }
   }
 
   const model = typeof env.AI_MODEL === "string" && env.AI_MODEL.length <= 120
@@ -527,14 +549,17 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "ai_unavailable" };
   }
 
-  const nowSeconds = Math.floor(nowMs / 1000);
-  try {
-    await saveConversationTurn(env, message.updateId, message.text, answer, nowSeconds);
-  } catch {
-    await reply(env, message.chatId, "ذخیره امن پاسخ انجام نشد؛ پاسخ برای جلوگیری از ثبت ناقص ارسال نشد.", deps);
-    return { status: "storage_unavailable" };
+  if (message.isOwner) {
+    const nowSeconds = Math.floor(nowMs / 1000);
+    try {
+      await saveConversationTurn(env, message.updateId, message.text, answer, nowSeconds);
+    } catch {
+      await reply(env, message.chatId, "ذخیره امن پاسخ انجام نشد؛ پاسخ برای جلوگیری از ثبت ناقص ارسال نشد.", deps);
+      return { status: "storage_unavailable" };
+    }
   }
 
+  // Public messages are intentionally processed without reading or persisting chat history.
   await reply(env, message.chatId, answer, deps);
   return { status: "replied" };
 }
