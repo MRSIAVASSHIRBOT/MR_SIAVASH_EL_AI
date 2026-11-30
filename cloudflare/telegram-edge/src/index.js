@@ -1,4 +1,4 @@
-import { handleNativeTelegramUpdate, runNativeScheduled } from "./native.js";
+import { authorizeNativeMessage, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_NETWORK_ERROR_CODES = new Set([
@@ -15,6 +15,7 @@ const SAFE_NETWORK_ERROR_CODES = new Set([
 ]);
 const TELEGRAM_TIMEOUT_MS = 8000;
 const MAX_BRIDGE_JOB_ATTEMPTS = 5;
+const NATIVE_BRIDGE_COMMANDS = new Set(["/pair", "/hub", "/tools", "/doctor", "/winstatus", "/wintasks"]);
 const MAX_TELEGRAM_RETRY_AFTER_SECONDS = 3600;
 const HUB_CLIENT_ID_DEFAULT = "3a1c9d72-6f84-4b35-9e21-7d0c8a6f4b52";
 const TELEGRAM_WEBHOOK_PATH = "/telegram/webhook";
@@ -345,6 +346,72 @@ async function readQueueSummary(env) {
   };
 }
 
+
+async function handleNativeBridgeCommand(env, update) {
+  const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
+  if (!message) return false;
+  const { command, args } = parseNativeCommand(message.text);
+  if (command === "/queue") {
+    try {
+      const summary = await readQueueSummary(env);
+      await sendMessage(
+        env,
+        message.chatId,
+        `وضعیت صف اتصال محلی\\nدر انتظار: ${summary.pending_count}\\nفعال: ${summary.active_count}\\nقرنطینه: ${summary.quarantined_count}\\nاین آمار وضعیت صف را نشان می‌دهد، نه آنلاین‌بودن رایانه.`,
+      );
+    } catch {
+      await sendMessage(env, message.chatId, "خواندن وضعیت صف فعلاً ممکن نیست؛ هسته ابری ربات فعال است.");
+    }
+    return true;
+  }
+  if (!NATIVE_BRIDGE_COMMANDS.has(command)) return false;
+
+  let payload;
+  if (command === "/pair") {
+    const code = args[0] || "";
+    if (args.length !== 1 || !/^[A-Za-z0-9_-]{32,128}$/.test(code)) {
+      await sendMessage(env, message.chatId, "روش استفاده: /pair CODE\\nکد باید از صفحه جفت‌سازی مالک در HUB و به‌صورت یک‌بارمصرف دریافت شود.");
+      return true;
+    }
+    payload = { command: "pair", pairing_code: code };
+  } else {
+    if (
+      message.text.length > 4096 ||
+      [...message.text].some((character) => {
+        const code = character.codePointAt(0);
+        return (code < 32 && character !== "\\t") || code === 127;
+      })
+    ) {
+      await sendMessage(env, message.chatId, "متن فرمان معتبر نیست؛ درخواست به صف افزوده نشد.");
+      return true;
+    }
+    payload = { command: "dispatch", text: message.text };
+  }
+
+  if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
+    await sendMessage(env, message.chatId, "اتصال صف محلی پیکربندی نشده است؛ ربات ابری همچنان فعال است.");
+    return true;
+  }
+
+  const queued = await enqueueJob(
+    env,
+    message.updateId,
+    message.chatId,
+    message.userId,
+    payload,
+  );
+  if (!queued) {
+    await sendMessage(env, message.chatId, "صف اتصال محلی پر است؛ درخواست ثبت نشد. هسته ابری ربات فعال است.");
+    return true;
+  }
+  await sendMessage(
+    env,
+    message.chatId,
+    "درخواست در صف امن ثبت شد. پاسخ پس از اتصال مصرف‌کننده محلی EL_AI می‌رسد؛ ربات ابری در تمام این مدت فعال می‌ماند.",
+  );
+  return true;
+}
+
 async function handleTelegramMessage(env, update) {
   const message = update.message;
   if (!message || typeof message !== "object") return;
@@ -621,7 +688,8 @@ export default {
         if (claim === "done") return json({ ok: true, duplicate: true });
         if (claim === "busy") return json({ error: "update_in_progress" }, 503);
         if (env.TELEGRAM_RUNTIME_MODE === "native") {
-          await handleNativeTelegramUpdate(env, update);
+          const delegated = await handleNativeBridgeCommand(env, update);
+          if (!delegated) await handleNativeTelegramUpdate(env, update);
         } else {
           await handleTelegramMessage(env, update);
         }
