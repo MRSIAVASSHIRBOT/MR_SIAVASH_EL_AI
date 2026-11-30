@@ -709,3 +709,55 @@ async def test_deliver_document_rejects_invalid_filename_and_size_before_network
             caption="output",
         )
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_deliver_document_rejects_receipt_for_different_file_digest():
+    job = _file_job()
+    document = b"%PDF-1.7\\nsmall-pdf-payload"
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json={
+                "ok": True,
+                "already_delivered": True,
+                "sha256": "0" * 64,
+            })
+        ),
+    )
+    with pytest.raises(TelegramBridgeError, match="invalid file delivery receipt"):
+        await client.deliver_document(
+            job,
+            document,
+            filename="compressed-1.pdf",
+            caption="نسخهٔ فشرده",
+        )
+    await client.close()
+
+
+def test_job_parser_preserves_durable_file_output_receipts():
+    payload = _job_payload()
+    digest = hashlib.sha256(b"already-sent-file").hexdigest()
+    payload["file_output_delivered"] = True
+    payload["file_output_sha256"] = digest
+    job = TelegramBridgeClient._parse_job(payload)
+    assert job.file_output_delivered is True
+    assert job.file_output_sha256 == digest
+
+
+@pytest.mark.parametrize(
+    "delivered,digest",
+    [
+        (True, None),
+        (True, "invalid"),
+        (False, "0" * 64),
+        (None, None),
+    ],
+)
+def test_job_parser_rejects_inconsistent_file_output_receipt_fields(delivered, digest):
+    payload = _job_payload()
+    payload["file_output_delivered"] = delivered
+    payload["file_output_sha256"] = digest
+    with pytest.raises(TelegramBridgeError, match="invalid job"):
+        TelegramBridgeClient._parse_job(payload)
