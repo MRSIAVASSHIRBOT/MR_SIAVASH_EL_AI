@@ -2710,7 +2710,7 @@ def main() -> None:
     parser.add_argument(
         "action",
         nargs="?",
-        choices=("set", "delete", "status"),
+        choices=("set", "import-stdin", "delete", "status"),
         help="agent-token action",
     )
     parser.add_argument("--json", action="store_true", dest="json_output")
@@ -2719,7 +2719,7 @@ def main() -> None:
         if args.json_output:
             parser.error("--json is only supported with the doctor command")
         if args.action is None:
-            parser.error("agent-token requires set, delete, or status")
+            parser.error("agent-token requires set, import-stdin, delete, or status")
         try:
             if args.action == "set":
                 token = getpass.getpass("EL_AGENT local API token (input hidden): ")
@@ -2728,6 +2728,12 @@ def main() -> None:
                     raise LocalAgentError("Token entries did not match; nothing was saved")
                 store_local_agent_token(token)
                 print("EL_AGENT token saved and verified in the OS credential manager.")
+            elif args.action == "import-stdin":
+                token = sys.stdin.read().strip()
+                if not token:
+                    raise LocalAgentError("No token was received on standard input")
+                store_local_agent_token(token)
+                print("EL_AGENT token imported and verified in the OS credential manager.")
             elif args.action == "delete":
                 confirmation = input("Type DELETE to remove the EL_AGENT token from the OS vault: ")
                 if confirmation != "DELETE":
