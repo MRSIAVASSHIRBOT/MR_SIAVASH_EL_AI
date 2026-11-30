@@ -36,13 +36,13 @@ def identify_attachment(payload: bytes) -> str | None:
     """Identify a supported file by content signature, never by its filename."""
     if not isinstance(payload, bytes) or not payload:
         return None
-    if payload.startswith((b"PK\\x03\\x04", b"PK\\x05\\x06", b"PK\\x07\\x08")):
+    if payload.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
         return "zip"
     if payload.startswith(b"%PDF-"):
         return "pdf"
-    if payload.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if payload.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
-    if payload.startswith(b"\\xff\\xd8\\xff"):
+    if payload.startswith(b"\xff\xd8\xff"):
         return "jpeg"
     if payload.startswith((b"GIF87a", b"GIF89a")):
         return "gif"
@@ -67,7 +67,7 @@ def _caption_command(caption: object) -> tuple[str | None, list[str]]:
 def _clean_decoded_text(value: str) -> str:
     cleaned = "".join(
         character for character in value
-        if character in "\\n\\t" or ord(character) >= 32 and ord(character) != 127
+        if character in "\n\t" or ord(character) >= 32 and ord(character) != 127
     )
     return cleaned[:MAX_BARCODE_TEXT_CHARS]
 
@@ -89,7 +89,7 @@ def _zip_summary(payload: bytes) -> str:
         lines.append(f"• {entry.path}{suffix}{size}")
     if len(entries) > MAX_ZIP_ENTRIES_SHOWN:
         lines.append(f"… و {len(entries) - MAX_ZIP_ENTRIES_SHOWN} مورد دیگر")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 async def send_update_document(
@@ -326,7 +326,7 @@ async def process_telegram_attachment(
                 for item in results[:20]:
                     text = _clean_decoded_text(item.text)
                     lines.append(f"• {item.format}: {text or '[محتوای غیرقابل‌نمایش]'}")
-                response = "\\n".join(lines)
+                response = "\n".join(lines)
             return await send_update_response(
                 api, store, update_id=update_id, chat_id=chat_id, response=response,
             )
@@ -338,7 +338,7 @@ async def process_telegram_attachment(
             response = "تصویر قابل OCR نیست یا پردازش از سقف زمانی/اندازه عبور کرد."
         else:
             response = (
-                f"متن استخراج‌شده از تصویر:\\n{extracted[:3500]}"
+                f"متن استخراج‌شده از تصویر:\n{extracted[:3500]}"
                 if extracted
                 else "متنی برای OCR پیدا نشد. برای خواندن QR یا بارکد، فایل را با کپشن /qr بفرست."
             )
