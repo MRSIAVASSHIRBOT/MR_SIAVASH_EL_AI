@@ -122,3 +122,36 @@ These remote commands create/update Cloudflare resources and can have account-le
 - [Wrangler JSONC configuration](https://developers.cloudflare.com/workers/wrangler/configuration/)
 - [Cloudflare D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/)
 - [Worker environment variables](https://developers.cloudflare.com/workers/configuration/environment-variables/)
+
+
+## Owner-only signed file bridge
+
+The current native runtime can queue an owner-private Telegram document or photo for the local EL_AI consumer. The file bridge uses a separate signed binary transfer path; file bytes are never stored in D1.
+
+- The encrypted queue row contains only the Telegram file ID, a bounded size hint, a caption and a coarse media kind. Telegram filenames, MIME declarations and unique file IDs are not retained.
+- The local consumer obtains the file only after validating the leased job. The Worker rechecks owner/chat binding, exact job lease, expiry, Telegram file metadata and a 20 MB streamed byte ceiling before returning a no-store binary response.
+- The file response is signed with HMAC-SHA256 over its timestamp, request nonce, HTTP method, route, status, content type and SHA-256 digest. Python verifies the signature, nonce, timestamp, digest, content length and media type before processing.
+- The Python processor is shared with local polling. ZIP, PDF and image processing stays in memory; no uploaded file is executed or extracted to a filesystem. OCR/PDF/image work runs outside the event loop so the lease heartbeat can continue.
+- The local consumer renews the lease while a handler is active and cancels work if renewal fails. Output uploads use a job-bound binary frame, strict filename and file-signature checks, a 20 MB ceiling, and a durable D1 output receipt. A retry sees that receipt and does not send the same document again.
+- The Worker sends the final document to the same owner-private Telegram chat. Only supported output signatures are accepted: PDF, ZIP, PNG, JPEG and WebP.
+
+The current implementation is deliberately owner-only even when ordinary text chat is public. It does not expose customer files to the local owner consumer, and it does not enable group or channel file processing.
+
+### Required schema and rollout order
+
+Migration \`migrations/0003_bridge_file_output.sql\` adds nullable \`output_delivered_at\` and \`output_sha256\` columns to \`telegram_jobs\`. Existing text jobs remain valid and default to no file receipt.
+
+The new Worker source selects those columns in the signed Bridge pull route. **The migration must be applied to the target D1 database before deploying this Worker source.** Deploying the Worker first would make the Bridge pull query fail on a database that has not received migration 0003.
+
+For a separate non-production environment:
+
+1. Create a dedicated test D1 database and test Telegram bot. Keep its credentials and identifiers separate from production.
+2. Apply migrations 0001–0003 to that development D1 database.
+3. Deploy the Worker with the development-only Wrangler configuration, then verify \`/health\`, \`/ready\`, webhook read-back and the D1 migration list.
+4. Start the Python consumer in \`cloudflare_bridge\` mode on the owner-controlled PC. Do not start local \`getUpdates\` polling while the Worker owns the webhook.
+5. Test a small harmless PDF and PNG from the owner-private test account; verify the returned file digest and that a duplicate delivery does not cause a second Telegram document.
+6. Test oversized files, malformed Telegram file paths, expired leases, consumer shutdown, and retry after an ambiguous send.
+
+The test suite uses an in-memory D1 double and mocked Telegram API. It does not contact a production Worker, modify production D1, or prove delivery on a real Telegram account.
+
+**Production remains a separate release gate.** This branch does not run \`wrangler deploy\`, apply D1 migration 0003 to a live database, change Telegram webhook registration, or mutate Cloudflare secrets/bindings. A production rollout requires explicit approval for both the D1 migration and Worker deployment, followed by a real owner-account end-to-end acceptance test.
