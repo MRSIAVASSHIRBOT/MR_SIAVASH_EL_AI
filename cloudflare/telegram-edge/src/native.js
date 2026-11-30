@@ -535,12 +535,44 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   return { status: "replied" };
 }
 
-export async function runNativeScheduled(env, nowMs = Date.now()) {
-  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return;
-  const cutoff = Math.floor(nowMs / 1000) - CONVERSATION_RETENTION_SECONDS;
+export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}) {
+  const db = env.NATIVE_DB;
+  if (!db || typeof db.prepare !== "function") return;
+  const nowSeconds = Math.floor(nowMs / 1000);
+  const cutoff = nowSeconds - CONVERSATION_RETENTION_SECONDS;
   const oldRateWindow = Math.floor(nowMs / 60_000) - 24 * 60;
+
   await Promise.all([
-    env.NATIVE_DB.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
-    env.NATIVE_DB.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
+    db.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
+    db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
+    db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
+    db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
+    db.prepare("UPDATE native_reminders SET status = 'failed', failure_reason = 'delivery_unknown', lease_until = 0, updated_at = ? WHERE owner_scope = ? AND status = 'sending' AND lease_until < ?").bind(nowSeconds, OWNER_SCOPE, nowSeconds).run(),
   ]);
+
+  const due = await db.prepare(
+    "SELECT reminder_id, payload_ciphertext FROM native_reminders WHERE owner_scope = ? AND status = 'pending' AND due_at <= ? ORDER BY due_at ASC LIMIT 10",
+  ).bind(OWNER_SCOPE, nowSeconds).all();
+  const rows = Array.isArray(due?.results) ? due.results : [];
+
+  for (const row of rows) {
+    const claim = await db.prepare(
+      "UPDATE native_reminders SET status = 'sending', lease_until = ?, updated_at = ? WHERE reminder_id = ? AND owner_scope = ? AND status = 'pending' AND lease_until <= ?",
+    ).bind(nowSeconds + 120, nowSeconds, row.reminder_id, OWNER_SCOPE, nowSeconds).run();
+    if (!claim?.meta?.changes) continue;
+
+    try {
+      const content = await decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+      const ownerChatId = Number(env.ALLOWED_TELEGRAM_USER_ID);
+      if (!Number.isSafeInteger(ownerChatId)) throw new Error("owner_chat_id_invalid");
+      await reply(env, ownerChatId, `⏰ یادآوری: ${content}`, deps);
+      await db.prepare(
+        "UPDATE native_reminders SET status = 'sent', updated_at = ?, sent_at = ?, lease_until = 0 WHERE reminder_id = ? AND status = 'sending'",
+      ).bind(nowSeconds, nowSeconds, row.reminder_id).run();
+    } catch {
+      await db.prepare(
+        "UPDATE native_reminders SET status = 'failed', failure_reason = 'delivery_unknown', updated_at = ?, lease_until = 0 WHERE reminder_id = ? AND status = 'sending'",
+      ).bind(nowSeconds, row.reminder_id).run();
+    }
+  }
 }
