@@ -17,7 +17,7 @@ import httpx
 from el_ai.integrations.secrets import KeyringCredentialStore, SecretStoreError
 
 KEYRING_USERNAME = "local-agent-api-token"
-_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,128}\\Z")
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,128}\Z")
 _ALLOWED_APPS = frozenset({"notepad", "calculator", "explorer", "browser", "chatgpt"})
 _TASK_STATUSES = frozenset({
     "pending", "running", "completed", "failed", "cancelled",
