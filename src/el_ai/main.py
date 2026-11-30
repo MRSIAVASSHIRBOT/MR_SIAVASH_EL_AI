@@ -42,7 +42,7 @@ from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
 from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
-from el_ai.telegram.file_processing import process_telegram_attachment
+from el_ai.telegram.file_processing import process_attachment_bytes, process_telegram_attachment
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
@@ -2219,6 +2219,52 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
     )
 
     async def handle_job(job: BridgeJob) -> str:
+        if job.payload.get("command") == "file":
+            expected_keys = {"command", "file_id", "file_size", "caption", "media_kind"}
+            file_id = job.payload.get("file_id")
+            file_size = job.payload.get("file_size")
+            caption = job.payload.get("caption")
+            media_kind = job.payload.get("media_kind")
+            if (
+                set(job.payload) != expected_keys
+                or job.telegram_user_id not in settings.owner_ids
+                or job.chat_id != job.telegram_user_id
+                or not isinstance(file_id, str)
+                or not 1 <= len(file_id) <= 1024
+                or file_id != file_id.strip()
+                or any(character.isspace() or ord(character) < 33 or ord(character) == 127 for character in file_id)
+                or (file_size is not None and (
+                    isinstance(file_size, bool)
+                    or not isinstance(file_size, int)
+                    or not 0 <= file_size <= 20_000_000
+                ))
+                or not isinstance(caption, str)
+                or len(caption.encode("utf-16-le")) // 2 > 1024
+                or media_kind not in {"document", "photo"}
+            ):
+                return "درخواست فایل معتبر یا مجاز نیست؛ فایل پردازش نشد."
+
+            payload = await bridge.download_file(job)
+            result = process_attachment_bytes(
+                payload,
+                update_id=_bridge_update_id(job),
+                caption=caption,
+            )
+            if result.document is not None:
+                delivered = await bridge.deliver_document(
+                    job,
+                    result.document,
+                    filename=result.filename or f"output-{_bridge_update_id(job)}.bin",
+                    caption=result.caption or "فایل پردازش‌شده",
+                )
+                if delivered:
+                    return "فایل با موفقیت پردازش و در همین گفتگو ارسال شد."
+                return (
+                    "یک خروجی برای این درخواست قبلاً ثبت شده است؛ "
+                    "برای جلوگیری از ارسال تکراری، فایل دیگری فرستاده نشد."
+                )
+            return result.message or "پردازش فایل به نتیجه‌ای نرسید."
+
         command_text = _bridge_job_command(job, settings.owner_ids)
         if command_text is None:
             return "درخواست نامعتبر یا فاقد مجوز است؛ فقط فرمان‌های مجاز مالک پذیرفته می‌شوند."
