@@ -307,7 +307,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 
   const model = typeof env.AI_MODEL === "string" && env.AI_MODEL.length <= 120
     ? env.AI_MODEL
-    : "@cf/meta/llama-3.1-8b-instruct";
+    : "@cf/meta/llama-3.2-3b-instruct";
   let answer;
   try {
     const result = await runModel(
