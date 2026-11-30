@@ -38,7 +38,7 @@ from el_ai.telegram.business_processor import BusinessEventProcessor, BusinessEv
 from el_ai.telegram.api import TelegramAPIError, TelegramBotAPI, split_telegram_message
 from el_ai.telegram.bookmarks import BookmarkError, BookmarkStore, handle_bookmark_command
 from el_ai.telegram.habits import HabitError, HabitStore, handle_habit_command
-from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
+from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient, TelegramBridgeError
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
 from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
