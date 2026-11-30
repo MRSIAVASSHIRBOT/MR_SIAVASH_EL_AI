@@ -12,6 +12,7 @@ from el_ai.integrations.secrets import SecretStoreError
 from el_ai.main import (
     main,
     BRIDGE_OWNER_COMMANDS,
+    BRIDGE_AGENT_COMMANDS,
     _build_hub_client,
     _bridge_job_command,
     _bridge_update_id,
@@ -1573,6 +1574,29 @@ def test_bridge_job_maps_only_the_documented_owner_commands():
     assert _bridge_job_command(
         _bridge_job({"command": "pair", "pairing_code": "P" * 32}), owners
     ) == "/pair " + "P" * 32
+
+
+def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
+    owners = frozenset({123})
+    for command in ("/winstatus", "/wintasks", "/wintasks 5"):
+        assert _bridge_job_command(
+            _bridge_job({"command": "dispatch", "text": command}),
+            owners,
+        ) == command
+
+    for command in (
+        "/winopen notepad CONFIRM",
+        "/wincancel 12345678-1234-4234-8234-123456789abc CONFIRM",
+        "/winprocesses",
+        "/shell whoami",
+        "/python print(1)",
+    ):
+        assert _bridge_job_command(
+            _bridge_job({"command": "dispatch", "text": command}),
+            owners,
+        ) is None
+
+    assert BRIDGE_AGENT_COMMANDS == frozenset({"/winstatus", "/wintasks"})
 
 
 def test_bridge_job_maps_only_allowlisted_owner_dispatch_text():
