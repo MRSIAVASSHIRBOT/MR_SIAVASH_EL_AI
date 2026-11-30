@@ -149,3 +149,18 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
 
 def test_catalogue_formatter_is_stable():
     assert format_capability_catalogue().startswith("فهرست قابلیت‌های درخواستی")
+
+
+
+def test_windows_agent_commands_are_documented_for_owner_only():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
+    owner_help = router.route(_message("/help"))
+    public_help = router.route(_message("/help", user_id=456))
+    assert "/winstatus" in owner_help
+    assert "/wintasks" in owner_help
+    assert "/winopen APP CONFIRM" in owner_help
+    assert "/wincancel TASK_ID CONFIRM" in owner_help
+    assert "/winstatus" not in public_help
+    assert "/wintasks" not in public_help
+    assert "/winopen" not in public_help
+    assert "/wincancel" not in public_help
