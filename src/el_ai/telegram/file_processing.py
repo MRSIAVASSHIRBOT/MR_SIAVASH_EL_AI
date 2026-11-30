@@ -303,7 +303,7 @@ def process_attachment_bytes(
                 for item in results[:20]:
                     text = _clean_decoded_text(item.text)
                     lines.append(f"• {item.format}: {text or '[محتوای غیرقابل‌نمایش]'}")
-                response = "\\n".join(lines)
+                response = "\n".join(lines)
             return AttachmentProcessingResult(message=response)
         try:
             extracted = extract_text_ocr(payload, languages="fas+eng")
@@ -313,7 +313,7 @@ def process_attachment_bytes(
             response = "تصویر قابل OCR نیست یا پردازش از سقف زمانی/اندازه عبور کرد."
         else:
             response = (
-                f"متن استخراج‌شده از تصویر:\\n{extracted[:3500]}"
+                f"متن استخراج‌شده از تصویر:\n{extracted[:3500]}"
                 if extracted
                 else "متنی برای OCR پیدا نشد. برای خواندن QR یا بارکد، فایل را با کپشن /qr بفرست."
             )
