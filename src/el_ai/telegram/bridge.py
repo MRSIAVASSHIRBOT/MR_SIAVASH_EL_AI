@@ -43,6 +43,8 @@ class BridgeJob:
     payload: dict[str, object]
     attempts: int
     lease_token: str
+    file_output_delivered: bool = False
+    file_output_sha256: str | None = None
 
 
 def _positive_int(value: object) -> bool:
@@ -236,6 +238,8 @@ class TelegramBridgeClient:
         payload = value.get("payload")
         attempts = value.get("attempts")
         lease_token = value.get("lease_token")
+        file_output_delivered = value.get("file_output_delivered", False)
+        file_output_sha256 = value.get("file_output_sha256")
         if (
             not normalized_job_id
             or not _positive_int(chat_id)
@@ -244,6 +248,16 @@ class TelegramBridgeClient:
             or not _positive_int(attempts)
             or not isinstance(lease_token, str)
             or not _LEASE_PATTERN.fullmatch(lease_token)
+            or type(file_output_delivered) is not bool
+            or (
+                file_output_sha256 is not None
+                and (
+                    not isinstance(file_output_sha256, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", file_output_sha256)
+                )
+            )
+            or (file_output_delivered and file_output_sha256 is None)
+            or (not file_output_delivered and file_output_sha256 is not None)
         ):
             raise TelegramBridgeError("Telegram bridge returned an invalid job")
         return BridgeJob(
@@ -253,6 +267,8 @@ class TelegramBridgeClient:
             payload=payload,
             attempts=attempts,
             lease_token=lease_token,
+            file_output_delivered=file_output_delivered,
+            file_output_sha256=file_output_sha256,
         )
 
     async def pull(self) -> BridgeJob | None:
