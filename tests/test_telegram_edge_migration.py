@@ -63,12 +63,6 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "output_delivered_at",
             "output_sha256",
         } <= job_columns
-        output_state = database.execute(
-            "SELECT output_delivered_at, output_sha256 FROM telegram_jobs WHERE job_id=?",
-            ("job-1",),
-        ).fetchone()
-        assert tuple(output_state) == (None, None)
-
         valid_job = (
             "job-1",
             5001,
@@ -89,6 +83,12 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         database.execute(insert_job, valid_job)
+        output_state = database.execute(
+            "SELECT output_delivered_at, output_sha256 FROM telegram_jobs WHERE job_id=?",
+            ("job-1",),
+        ).fetchone()
+        assert tuple(output_state) == (None, None)
+
         database.execute(
             "UPDATE telegram_jobs SET quarantined_at=?, quarantine_reason=? WHERE job_id=?",
             (200, "delivery_unknown", "job-1"),
