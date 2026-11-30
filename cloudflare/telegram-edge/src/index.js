@@ -181,7 +181,7 @@ async function telegramCall(env, method, payload) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
-      redirect: "error",
+      redirect: "manual",
     });
   } catch (error) {
     const failure = new Error("telegram_transport_failure");
@@ -205,45 +205,13 @@ async function telegramCall(env, method, payload) {
     failure.telegram_bot_token_format_valid =
       /^[0-9]{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || ""));
 
-    // getWebhookInfo is read-only. Retry only this method with redirect=manual
-    // so the actual credential is never forwarded to a redirect target.
-    if (method === "getWebhookInfo") {
-      failure.manual_probe_status = null;
-      failure.manual_probe_redirect = false;
-      failure.manual_probe_location_origin = null;
-      failure.manual_probe_error_name = null;
-      try {
-        const manualResponse = await fetch(
-          `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
-            redirect: "manual",
-          },
-        );
-        failure.manual_probe_status = manualResponse.status;
-        failure.manual_probe_redirect =
-          manualResponse.status >= 300 && manualResponse.status < 400;
-        if (failure.manual_probe_redirect) {
-          const location = manualResponse.headers.get("location");
-          if (location) {
-            try {
-              failure.manual_probe_location_origin =
-                new URL(location, "https://api.telegram.org").origin;
-            } catch {
-              failure.manual_probe_location_origin = "invalid";
-            }
-          }
-        }
-      } catch (probeError) {
-        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
-        failure.manual_probe_error_name = safeNames.includes(probeError?.name)
-          ? probeError.name
-          : null;
-      }
-    }
+    throw failure;
+  }
+  if (response.status >= 300 && response.status < 400) {
+    const failure = new Error("telegram_redirect_rejected");
+    failure.stage = method;
+    failure.kind = "redirect_rejected";
+    failure.http_status = response.status;
     throw failure;
   }
   const data = await response.json().catch(() => null);
@@ -727,101 +695,6 @@ export default {
         console.log(JSON.stringify({ event: "telegram_webhook_already_registered" }));
       }
     } catch (error) {
-      // Public host probe uses no bot token and discards the response body.
-      let telegramHostProbeStatus = null;
-      let telegramHostProbeErrorName = null;
-      let telegramHostProbeErrorCode = null;
-      let neutralHostProbeStatus = null;
-      let neutralHostProbeErrorName = null;
-      let neutralHostProbeErrorCode = null;
-      let telegramMethodProbeStatus = null;
-      let telegramMethodProbeErrorName = null;
-      let telegramMethodProbeErrorCode = null;
-      let telegramMethodGetProbeStatus = null;
-      let telegramMethodGetProbeErrorName = null;
-      let telegramMethodGetProbeErrorCode = null;
-      try {
-        const response = await fetch("https://api.telegram.org/", {
-          method: "GET",
-          signal: AbortSignal.timeout(3000),
-          redirect: "follow",
-        });
-        telegramHostProbeStatus = response.status;
-      } catch (probeError) {
-        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
-        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
-        telegramHostProbeErrorName = safeNames.includes(cause?.name)
-          ? cause.name
-          : safeNames.includes(probeError?.name) ? probeError.name : null;
-        const code = cause?.code || probeError?.code;
-        telegramHostProbeErrorCode =
-          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
-      }
-      // Use example.com as a neutral HTTPS control to distinguish a Telegram-only
-      // egress problem from a broader outbound fetch failure.
-      try {
-        const response = await fetch("https://example.com/", {
-          method: "GET",
-          signal: AbortSignal.timeout(3000),
-          redirect: "follow",
-        });
-        neutralHostProbeStatus = response.status;
-      } catch (probeError) {
-        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
-        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
-        neutralHostProbeErrorName = safeNames.includes(cause?.name)
-          ? cause.name
-          : safeNames.includes(probeError?.name) ? probeError.name : null;
-        const code = cause?.code || probeError?.code;
-        neutralHostProbeErrorCode =
-          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
-      }
-      // Use a deliberately invalid, non-secret token to test the Bot API
-      // method endpoint with the same POST shape as getWebhookInfo.
-      try {
-        const response = await fetch(
-          "https://api.telegram.org/bot000000000:00000000000000000000000000000000000/getWebhookInfo",
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: "{}",
-            signal: AbortSignal.timeout(3000),
-            redirect: "follow",
-          },
-        );
-        telegramMethodProbeStatus = response.status;
-      } catch (probeError) {
-        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
-        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
-        telegramMethodProbeErrorName = safeNames.includes(cause?.name)
-          ? cause.name
-          : safeNames.includes(probeError?.name) ? probeError.name : null;
-        const code = cause?.code || probeError?.code;
-        telegramMethodProbeErrorCode =
-          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
-      }
-      // Compare GET as Telegram officially supports both GET and POST.
-      // The token is intentionally fake and contains no account credential.
-      try {
-        const response = await fetch(
-          "https://api.telegram.org/bot000000000:00000000000000000000000000000000000/getWebhookInfo",
-          {
-            method: "GET",
-            signal: AbortSignal.timeout(3000),
-            redirect: "follow",
-          },
-        );
-        telegramMethodGetProbeStatus = response.status;
-      } catch (probeError) {
-        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
-        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
-        telegramMethodGetProbeErrorName = safeNames.includes(cause?.name)
-          ? cause.name
-          : safeNames.includes(probeError?.name) ? probeError.name : null;
-        const code = cause?.code || probeError?.code;
-        telegramMethodGetProbeErrorCode =
-          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
-      }
       console.error(JSON.stringify({
         event: "telegram_webhook_auto_registration_failed",
         stage: error?.stage || "verification",
@@ -832,22 +705,6 @@ export default {
         network_error_code: error?.network_error_code || null,
         telegram_bot_token_format_valid:
           /^[0-9]{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || "")),
-        telegram_host_probe_status: telegramHostProbeStatus,
-        telegram_host_probe_error_name: telegramHostProbeErrorName,
-        telegram_host_probe_error_code: telegramHostProbeErrorCode,
-        neutral_host_probe_status: neutralHostProbeStatus,
-        neutral_host_probe_error_name: neutralHostProbeErrorName,
-        neutral_host_probe_error_code: neutralHostProbeErrorCode,
-        telegram_method_probe_status: telegramMethodProbeStatus,
-        telegram_method_probe_error_name: telegramMethodProbeErrorName,
-        telegram_method_probe_error_code: telegramMethodProbeErrorCode,
-        telegram_method_get_probe_status: telegramMethodGetProbeStatus,
-        telegram_method_get_probe_error_name: telegramMethodGetProbeErrorName,
-        telegram_method_get_probe_error_code: telegramMethodGetProbeErrorCode,
-        manual_probe_status: error?.manual_probe_status ?? null,
-        manual_probe_redirect: error?.manual_probe_redirect ?? false,
-        manual_probe_location_origin: error?.manual_probe_location_origin || null,
-        manual_probe_error_name: error?.manual_probe_error_name || null,
       }));
     }
   },

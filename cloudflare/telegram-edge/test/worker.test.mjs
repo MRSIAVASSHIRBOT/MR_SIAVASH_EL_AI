@@ -1317,226 +1317,78 @@ test("webhook transport diagnostics mark malformed token shape without exposing 
 });
 
 
-test("scheduled Telegram failure probes the public host without credentials", async () => {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+test("Bot API requests use redirect=manual and reject redirects without following them", async () => {
   const env = createEnv();
   const logs = [];
   const calls = [];
-
-  await withRuntimeMocks({
-    fetchImpl: async (input) => {
-      const url = String(input);
-      calls.push(url);
-      if (url === "https://api.telegram.org/") {
-        return new Response("not used", { status: 404 });
-      }
-      throw new TypeError("private transport detail must not be logged");
-    },
-    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
-  }, async () => {
-    await worker.scheduled({ cron: "* * * * *" }, env);
-  });
-
-  assert.ok(calls.some(url => url === "https://api.telegram.org/"));
-  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
-  assert.ok(line);
-  const diagnostic = JSON.parse(line);
-  assert.equal(diagnostic.telegram_bot_token_format_valid, true);
-  assert.equal(diagnostic.telegram_host_probe_status, 404);
-  assert.equal(diagnostic.telegram_host_probe_error_name, null);
-  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
-  assert.equal(line.includes("private transport detail"), false);
-});
-
-
-test("scheduled Telegram probe includes a neutral HTTPS control without credentials", async () => {
-  const env = createEnv();
-  const logs = [];
-  const calls = [];
-
-  await withRuntimeMocks({
-    fetchImpl: async (input) => {
-      const url = String(input);
-      calls.push(url);
-      if (url === "https://api.telegram.org/") {
-        return new Response("not used", { status: 404 });
-      }
-      if (url === "https://example.com/") {
-        return new Response("not used", { status: 200 });
-      }
-      throw new TypeError("private transport detail must not be logged");
-    },
-    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
-  }, async () => {
-    await worker.scheduled({ cron: "* * * * *" }, env);
-  });
-
-  assert.ok(calls.includes("https://api.telegram.org/"));
-  assert.ok(calls.includes("https://example.com/"));
-  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
-  assert.ok(line);
-  const diagnostic = JSON.parse(line);
-  assert.equal(diagnostic.telegram_bot_token_format_valid, true);
-  assert.equal(diagnostic.telegram_host_probe_status, 404);
-  assert.equal(diagnostic.neutral_host_probe_status, 200);
-  assert.equal(diagnostic.neutral_host_probe_error_name, null);
-  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
-  assert.equal(line.includes("private transport detail"), false);
-});
-
-
-test("public host probes follow redirects because they carry no credentials", async () => {
-  const env = createEnv();
-  const logs = [];
-  const redirects = [];
+  const actualUrl = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getWebhookInfo`;
 
   await withRuntimeMocks({
     fetchImpl: async (input, init) => {
       const url = String(input);
-      if (url === "https://api.telegram.org/" || url === "https://example.com/") {
-        redirects.push({ url, redirect: init?.redirect });
-        return new Response("not used", { status: 200 });
-      }
-      throw new TypeError("expected Bot API request to fail for this test");
+      calls.push({ url, redirect: init?.redirect, method: init?.method });
+      assert.equal(url, actualUrl);
+      return new Response(null, {
+        status: 302,
+        headers: { location: "https://core.telegram.org/bots/api?must-not-be-followed" },
+      });
     },
     logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
   }, async () => {
     await worker.scheduled({ cron: "* * * * *" }, env);
   });
 
-  assert.equal(redirects.length, 2);
-  assert.ok(redirects.every(item => item.redirect === "follow"));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].redirect, "manual");
   const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
   assert.ok(line);
   const diagnostic = JSON.parse(line);
-  assert.equal(diagnostic.telegram_bot_token_format_valid, true);
-  assert.equal(diagnostic.telegram_host_probe_status, 200);
-  assert.equal(diagnostic.neutral_host_probe_status, 200);
+  assert.equal(diagnostic.kind, "redirect_rejected");
+  assert.equal(diagnostic.http_status, 302);
   assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
+  assert.equal(line.includes("must-not-be-followed"), false);
 });
 
-
-test("scheduled failure compares Bot API POST path using a non-secret fake token", async () => {
+test("Bot API accepts a successful HTTP response in manual redirect mode", async () => {
   const env = createEnv();
   const logs = [];
   const calls = [];
+  const actualUrl = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getWebhookInfo`;
 
   await withRuntimeMocks({
     fetchImpl: async (input, init) => {
       const url = String(input);
-      calls.push({ url, method: init?.method, body: init?.body });
-      if (url === "https://api.telegram.org/") {
-        return new Response("not used", { status: 200 });
-      }
-      if (url === "https://example.com/") {
-        return new Response("not used", { status: 200 });
-      }
-      if (url.includes("/bot000000000:00000000000000000000000000000000000/getWebhookInfo")) {
-        assert.equal(init?.method, "POST");
-        assert.equal(init?.body, "{}");
-        return Response.json({ ok: false, error_code: 404, description: "Not Found" }, { status: 404 });
-      }
-      throw new TypeError("private actual-token transport detail must not be logged");
+      calls.push({ url, redirect: init?.redirect, method: init?.method });
+      assert.equal(url, actualUrl);
+      return Response.json({
+        ok: true,
+        result: { url: WEBHOOK_URL, pending_update_count: 0 },
+      }, { status: 200 });
     },
     logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
   }, async () => {
     await worker.scheduled({ cron: "* * * * *" }, env);
   });
 
-  assert.ok(calls.some(call => call.url.includes("/bot000000000:00000000000000000000000000000000000/getWebhookInfo")));
-  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
-  assert.ok(line);
-  const diagnostic = JSON.parse(line);
-  assert.equal(diagnostic.telegram_bot_token_format_valid, true);
-  assert.equal(diagnostic.telegram_method_probe_status, 404);
-  assert.equal(diagnostic.telegram_method_probe_error_name, null);
-  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
-  assert.equal(line.includes("private actual-token transport detail"), false);
-});
-
-
-test("Bot API fake-token GET and POST requests distinguish method behavior", async () => {
-  const env = createEnv();
-  const logs = [];
-  const calls = [];
-  const fakePath = "/bot000000000:00000000000000000000000000000000000/getWebhookInfo";
-
-  await withRuntimeMocks({
-    fetchImpl: async (input, init) => {
-      const url = String(input);
-      calls.push({ url, method: init?.method, redirect: init?.redirect, body: init?.body });
-      if (url === "https://api.telegram.org/" || url === "https://example.com/") {
-        return new Response("not used", { status: 200 });
-      }
-      if (url.includes(fakePath)) {
-        return Response.json({ ok: false, error_code: 404, description: "Not Found" }, { status: 404 });
-      }
-      throw new TypeError("private actual-token transport detail must not be logged");
-    },
-    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
-  }, async () => {
-    await worker.scheduled({ cron: "* * * * *" }, env);
-  });
-
-  const fakeGet = calls.find(call => call.url.includes(fakePath) && call.method === "GET");
-  const fakePost = calls.find(call => call.url.includes(fakePath) && call.method === "POST");
-  assert.ok(fakeGet);
-  assert.ok(fakePost);
-  assert.equal(fakeGet.redirect, "follow");
-  assert.equal(fakePost.redirect, "follow");
-  assert.equal(fakePost.body, "{}");
-
-  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
-  assert.ok(line);
-  const diagnostic = JSON.parse(line);
-  assert.equal(diagnostic.telegram_method_probe_status, 404);
-  assert.equal(diagnostic.telegram_method_get_probe_status, 404);
-  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
-  assert.equal(line.includes("private actual-token transport detail"), false);
-});
-
-
-test("getWebhookInfo diagnostic retry uses redirect=manual and logs only redirect origin", async () => {
-  const env = createEnv();
-  const logs = [];
-  const realApiCalls = [];
-
-  await withRuntimeMocks({
-    fetchImpl: async (input, init) => {
-      const url = String(input);
-      if (url.includes("/bot") && url.endsWith("/getWebhookInfo")) {
-        realApiCalls.push({ url, redirect: init?.redirect, method: init?.method });
-        if (init?.redirect === "error") {
-          throw new TypeError("primary fetch failed");
-        }
-        if (init?.redirect === "manual") {
-          return new Response(null, {
-            status: 302,
-            headers: { location: "https://core.telegram.org/bots/api?do-not-log-this" },
-          });
-        }
-      }
-      if (url === "https://api.telegram.org/" || url === "https://example.com/") {
-        return new Response("not used", { status: 200 });
-      }
-      if (url.includes("/bot000000000:00000000000000000000000000000000000/getWebhookInfo")) {
-        return Response.json({ ok: false, error_code: 401, description: "Unauthorized" }, { status: 401 });
-      }
-      throw new TypeError("unexpected test fetch");
-    },
-    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
-  }, async () => {
-    await worker.scheduled({ cron: "* * * * *" }, env);
-  });
-
-  assert.ok(realApiCalls.some(call => call.redirect === "error"));
-  assert.ok(realApiCalls.some(call => call.redirect === "manual"));
-  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
-  assert.ok(line);
-  const diagnostic = JSON.parse(line);
-  assert.equal(diagnostic.manual_probe_status, 302);
-  assert.equal(diagnostic.manual_probe_redirect, true);
-  assert.equal(diagnostic.manual_probe_location_origin, "https://core.telegram.org");
-  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
-  assert.equal(line.includes("do-not-log-this"), false);
-  assert.equal(line.includes("primary fetch failed"), false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].redirect, "manual");
+  assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
 });
