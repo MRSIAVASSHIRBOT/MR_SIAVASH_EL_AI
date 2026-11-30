@@ -697,6 +697,9 @@ export default {
       let telegramMethodProbeStatus = null;
       let telegramMethodProbeErrorName = null;
       let telegramMethodProbeErrorCode = null;
+      let telegramMethodGetProbeStatus = null;
+      let telegramMethodGetProbeErrorName = null;
+      let telegramMethodGetProbeErrorCode = null;
       try {
         const response = await fetch("https://api.telegram.org/", {
           method: "GET",
@@ -743,7 +746,7 @@ export default {
             headers: { "content-type": "application/json" },
             body: "{}",
             signal: AbortSignal.timeout(3000),
-            redirect: "error",
+            redirect: "follow",
           },
         );
         telegramMethodProbeStatus = response.status;
@@ -755,6 +758,28 @@ export default {
           : safeNames.includes(probeError?.name) ? probeError.name : null;
         const code = cause?.code || probeError?.code;
         telegramMethodProbeErrorCode =
+          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
+      }
+      // Compare GET as Telegram officially supports both GET and POST.
+      // The token is intentionally fake and contains no account credential.
+      try {
+        const response = await fetch(
+          "https://api.telegram.org/bot000000000:00000000000000000000000000000000000/getWebhookInfo",
+          {
+            method: "GET",
+            signal: AbortSignal.timeout(3000),
+            redirect: "follow",
+          },
+        );
+        telegramMethodGetProbeStatus = response.status;
+      } catch (probeError) {
+        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
+        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
+        telegramMethodGetProbeErrorName = safeNames.includes(cause?.name)
+          ? cause.name
+          : safeNames.includes(probeError?.name) ? probeError.name : null;
+        const code = cause?.code || probeError?.code;
+        telegramMethodGetProbeErrorCode =
           typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
       }
       console.error(JSON.stringify({
@@ -776,6 +801,9 @@ export default {
         telegram_method_probe_status: telegramMethodProbeStatus,
         telegram_method_probe_error_name: telegramMethodProbeErrorName,
         telegram_method_probe_error_code: telegramMethodProbeErrorCode,
+        telegram_method_get_probe_status: telegramMethodGetProbeStatus,
+        telegram_method_get_probe_error_name: telegramMethodGetProbeErrorName,
+        telegram_method_get_probe_error_code: telegramMethodGetProbeErrorCode,
       }));
     }
   },
