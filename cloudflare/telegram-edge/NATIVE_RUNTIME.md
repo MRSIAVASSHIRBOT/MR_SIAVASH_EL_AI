@@ -26,7 +26,7 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 - `/remind`, `/reminders`, and `/cancelremind` for scheduled reminders. Reminder times must be ISO-8601 with an explicit timezone.
 - AES-GCM encrypted conversation, task, note, and reminder content in the dedicated D1 database.
 - Eight-request-per-minute AI limit, bounded input/context/output, and 30-day conversation retention.
-- Reminder delivery uses a lease and a no-automatic-retry failure state to avoid duplicate notifications after ambiguous network failures.
+- Reminder delivery runs on a one-minute Cron Trigger and uses a lease plus a no-automatic-retry failure state to avoid duplicate notifications after ambiguous network failures. Daily maintenance remains on the existing 03:17 UTC trigger.
 - No tools, arbitrary code execution, Hub integration, EL_AGENT integration, public chat, or group chat.
 
 Commands outside this slice are explicitly reported as unsupported rather than being forwarded to the legacy bridge.
