@@ -2255,7 +2255,10 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                 if exc.status_code == 413:
                     return "حجم فایل از سقف امن دانلود بیشتر است؛ فایل پردازش نشد."
                 raise
-            result = process_attachment_bytes(
+            # Image OCR and PDF transforms are CPU/blocking operations. Keep
+            # them off the event loop so the lease heartbeat can continue.
+            result = await asyncio.to_thread(
+                process_attachment_bytes,
                 payload,
                 update_id=_bridge_update_id(job),
                 caption=caption,
