@@ -486,9 +486,10 @@ class TelegramBridgeClient:
         receipt_digest = result.get("sha256")
         if type(already_delivered) is not bool:
             raise TelegramBridgeError("Telegram bridge returned an invalid file delivery receipt")
-        if receipt_digest is not None and (
+        if (
             not isinstance(receipt_digest, str)
             or not re.fullmatch(r"[a-f0-9]{64}", receipt_digest)
+            or not hmac.compare_digest(receipt_digest, digest)
         ):
             raise TelegramBridgeError("Telegram bridge returned an invalid file delivery receipt")
         return not already_delivered
