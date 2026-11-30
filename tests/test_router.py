@@ -155,3 +155,34 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
 
 def test_catalogue_formatter_is_stable():
     assert format_capability_catalogue().startswith("فهرست قابلیت‌های درخواستی")
+
+
+def test_public_media_updates_use_the_same_private_chat_access_policy():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=4))
+    media = {
+        "from": {"id": 456},
+        "chat": {"id": 456, "type": "private"},
+        "document": {"file_id": "opaque"},
+    }
+    assert router.allow_media(media) is True
+    assert router.allow_media({**media, "chat": {"id": -100, "type": "group"}}) is False
+    assert router.allow_media({**media, "chat": {"id": 457, "type": "private"}}) is False
+    assert router.allow_media({"from": {"id": 456}, "chat": {"id": 456, "type": "private"}}) is False
+
+
+def test_media_updates_remain_disabled_for_public_users_when_public_access_is_off():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=False, rate_limit=4))
+    assert router.allow_media({
+        "from": {"id": 456},
+        "chat": {"id": 456, "type": "private"},
+        "photo": {"file_id": "opaque"},
+    }) is False
+
+
+def test_owner_can_be_authorized_for_private_media():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=False, rate_limit=4))
+    assert router.allow_media({
+        "from": {"id": 123},
+        "chat": {"id": 123, "type": "private"},
+        "photo": {"file_id": "opaque"},
+    }) is True
