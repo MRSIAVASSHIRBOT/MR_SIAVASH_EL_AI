@@ -331,7 +331,7 @@ async function signedBridgeBinaryRequest(path, bodyBytes, nonce, secret = BRIDGE
   const digest = await crypto.subtle.digest("SHA-256", bodyBytes);
   const bodyHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
   const timestamp = String(Math.floor(Date.now() / 1000));
-  const message = [timestamp, nonce, "POST", path, bodyHash].join("\\n");
+  const message = [timestamp, nonce, "POST", path, bodyHash].join("\n");
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret),
