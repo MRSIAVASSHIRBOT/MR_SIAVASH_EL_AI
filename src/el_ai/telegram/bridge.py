@@ -99,6 +99,7 @@ class TelegramBridgeClient:
             or parsed.password is not None
             or parsed.query
             or parsed.fragment
+            or parsed.path not in {"", "/"}
             or (parsed.scheme != "https" and not is_loopback)
         ):
             raise ValueError("Bridge URL must be HTTPS; HTTP is allowed only for loopback tests")
