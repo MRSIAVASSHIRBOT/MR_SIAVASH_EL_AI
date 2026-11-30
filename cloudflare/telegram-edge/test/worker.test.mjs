@@ -1328,7 +1328,8 @@ test("native bridge queue rejects non-owner commands without changing cloud runt
     assert.equal(response.status, 200);
     assert.equal(d1.jobs.size, 0);
     assert.equal(d1.processedUpdates.get(53003).state, "done");
-    assert.equal(telegramRequests.length, 0);
+    assert.equal(telegramRequests.length, 1);
+    assert.match(telegramRequests[0].payload.text, /فقط برای مالک/);
   });
 });
 
