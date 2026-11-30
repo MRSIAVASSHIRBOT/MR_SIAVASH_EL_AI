@@ -204,6 +204,46 @@ async function telegramCall(env, method, payload) {
     // Never log the token, its length, a prefix, or the thrown exception message.
     failure.telegram_bot_token_format_valid =
       /^[0-9]{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || ""));
+
+    // getWebhookInfo is read-only. Retry only this method with redirect=manual
+    // so the actual credential is never forwarded to a redirect target.
+    if (method === "getWebhookInfo") {
+      failure.manual_probe_status = null;
+      failure.manual_probe_redirect = false;
+      failure.manual_probe_location_origin = null;
+      failure.manual_probe_error_name = null;
+      try {
+        const manualResponse = await fetch(
+          `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
+            redirect: "manual",
+          },
+        );
+        failure.manual_probe_status = manualResponse.status;
+        failure.manual_probe_redirect =
+          manualResponse.status >= 300 && manualResponse.status < 400;
+        if (failure.manual_probe_redirect) {
+          const location = manualResponse.headers.get("location");
+          if (location) {
+            try {
+              failure.manual_probe_location_origin =
+                new URL(location, "https://api.telegram.org").origin;
+            } catch {
+              failure.manual_probe_location_origin = "invalid";
+            }
+          }
+        }
+      } catch (probeError) {
+        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
+        failure.manual_probe_error_name = safeNames.includes(probeError?.name)
+          ? probeError.name
+          : null;
+      }
+    }
     throw failure;
   }
   const data = await response.json().catch(() => null);
@@ -804,6 +844,10 @@ export default {
         telegram_method_get_probe_status: telegramMethodGetProbeStatus,
         telegram_method_get_probe_error_name: telegramMethodGetProbeErrorName,
         telegram_method_get_probe_error_code: telegramMethodGetProbeErrorCode,
+        manual_probe_status: error?.manual_probe_status ?? null,
+        manual_probe_redirect: error?.manual_probe_redirect ?? false,
+        manual_probe_location_origin: error?.manual_probe_location_origin || null,
+        manual_probe_error_name: error?.manual_probe_error_name || null,
       }));
     }
   },

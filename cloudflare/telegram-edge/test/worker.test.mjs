@@ -1493,3 +1493,50 @@ test("Bot API fake-token GET and POST requests distinguish method behavior", asy
   assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
   assert.equal(line.includes("private actual-token transport detail"), false);
 });
+
+
+test("getWebhookInfo diagnostic retry uses redirect=manual and logs only redirect origin", async () => {
+  const env = createEnv();
+  const logs = [];
+  const realApiCalls = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      if (url.includes("/bot") && url.endsWith("/getWebhookInfo")) {
+        realApiCalls.push({ url, redirect: init?.redirect, method: init?.method });
+        if (init?.redirect === "error") {
+          throw new TypeError("primary fetch failed");
+        }
+        if (init?.redirect === "manual") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://core.telegram.org/bots/api?do-not-log-this" },
+          });
+        }
+      }
+      if (url === "https://api.telegram.org/" || url === "https://example.com/") {
+        return new Response("not used", { status: 200 });
+      }
+      if (url.includes("/bot000000000:00000000000000000000000000000000000/getWebhookInfo")) {
+        return Response.json({ ok: false, error_code: 401, description: "Unauthorized" }, { status: 401 });
+      }
+      throw new TypeError("unexpected test fetch");
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  assert.ok(realApiCalls.some(call => call.redirect === "error"));
+  assert.ok(realApiCalls.some(call => call.redirect === "manual"));
+  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
+  assert.ok(line);
+  const diagnostic = JSON.parse(line);
+  assert.equal(diagnostic.manual_probe_status, 302);
+  assert.equal(diagnostic.manual_probe_redirect, true);
+  assert.equal(diagnostic.manual_probe_location_origin, "https://core.telegram.org");
+  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
+  assert.equal(line.includes("do-not-log-this"), false);
+  assert.equal(line.includes("primary fetch failed"), false);
+});
