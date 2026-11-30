@@ -36,6 +36,7 @@ from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
 from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.file_processing import process_telegram_attachment
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
@@ -2036,6 +2037,15 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "poll", "description": "ساخت نظرسنجی"},
     {"command": "quiz", "description": "ساخت آزمون"},
     {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
+    {"command": "zipinfo", "description": "گزارش امن محتوای فایل ZIP"},
+    {"command": "pdfcompress", "description": "فشرده‌سازی فایل PDF پیوست‌شده"},
+    {"command": "ocr", "description": "استخراج متن فارسی و انگلیسی از تصویر"},
+    {"command": "qr", "description": "خواندن QR و بارکد از تصویر"},
+    {"command": "gray", "description": "تبدیل تصویر به خاکستری"},
+    {"command": "blur", "description": "محوکردن محدود تصویر"},
+    {"command": "sharpen", "description": "افزایش وضوح محدود تصویر"},
+    {"command": "rotate", "description": "چرخاندن تصویر ۹۰، ۱۸۰ یا ۲۷۰ درجه"},
+    {"command": "webp", "description": "تبدیل GIF متحرک به WebP"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2458,6 +2468,28 @@ async def run(settings: Settings) -> None:
                         metrics.record_ignored_update()
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
+                    if "document" in message or "photo" in message:
+                        if not router.allow_media(message):
+                            metrics.record_ignored_update()
+                            offset = _advance_update_cursor(cursor, offset, update_id)
+                            continue
+                        media_outcome = await process_telegram_attachment(
+                            api,
+                            delivery_store,
+                            update_id=update_id,
+                            chat_id=chat_id,
+                            message=message,
+                        )
+                        if media_outcome == "quarantined":
+                            LOGGER.warning(
+                                "Telegram attachment delivery was quarantined; no automatic resend; update=%s",
+                                update_id,
+                            )
+                        else:
+                            metrics.record_reply()
+                        offset = _advance_update_cursor(cursor, offset, update_id)
+                        continue
+
                     response = router.route(message)
                     if response is None:
                         metrics.record_ignored_update()
