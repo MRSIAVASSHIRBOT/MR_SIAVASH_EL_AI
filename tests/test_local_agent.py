@@ -275,7 +275,7 @@ def test_process_inventory_is_bounded_and_sanitized():
         "memory_rss_bytes": 2_000_000,
     }]
     with pytest.raises(local_agent.LocalAgentError):
-        asyncio.run(client.processes(16))
+        asyncio.run(client.processes(51))
     asyncio.run(client.close())
 
 
