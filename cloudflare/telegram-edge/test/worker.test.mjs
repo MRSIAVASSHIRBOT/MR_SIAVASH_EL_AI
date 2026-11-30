@@ -1239,3 +1239,32 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
     assert.match(telegramRequests[0].payload.text, /دستیار مستقل/);
   });
 });
+
+
+test("minute reminder tick also verifies and repairs the Telegram webhook", async () => {
+  const env = createEnv();
+  const telegramRequests = [];
+  const logs = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const method = url.split("/").pop();
+      telegramRequests.push({ url, method, init });
+      return Response.json({
+        ok: true,
+        result: { url: WEBHOOK_URL },
+      });
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  assert.deepEqual(
+    telegramRequests.map(request => request.method),
+    ["getWebhookInfo"],
+    "the known-good webhook must be checked on the active minute trigger",
+  );
+  assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
+});
