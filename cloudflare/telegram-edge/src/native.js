@@ -275,7 +275,7 @@ async function handleTaskCommand(env, message, deps, nowMs) {
     await reply(env, message.chatId, "روش استفاده: /task عنوان وظیفه", deps);
     return { status: "invalid_task" };
   }
-  if (message.text.startsWith("/task ") && argument.length > MAX_TASK_TITLE_CHARS) {
+  if (argument.length > MAX_TASK_TITLE_CHARS) {
     await reply(env, message.chatId, "عنوان وظیفه بیش از حد طولانی است.", deps);
     return { status: "invalid_task" };
   }
@@ -429,6 +429,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (!message) return { status: "ignored" };
 
   const { command } = parseNativeCommand(message.text);
+  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   if (command === "/start") {
     await reply(env, message.chatId, "سلام ✨ دستیار مستقل MR_SIAVASH_EL_AI فعال است. برای راهنما /help را بفرست.", deps);
     return { status: "replied" };
@@ -437,13 +438,13 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(
       env,
       message.chatId,
-      "فرمان‌های نسخه ابری:\n/start — شروع\n/help — راهنما\n/clear — پاک‌کردن تاریخچه گفت‌وگو\n/status — وضعیت دستیار\n\nپیام عادی بفرست تا با مدل هوش مصنوعی گفت‌وگو کنی. اتصال به HUB و EL_AGENT در این مرحله غیرفعال است.",
+      "فرمان‌های نسخه ابری:\n/start — شروع\n/help — راهنما\n/status — وضعیت\n/clear — پاک‌کردن تاریخچه گفت‌وگو\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nپیام عادی بفرست تا با مدل هوش مصنوعی گفت‌وگو کنی. اتصال به HUB و EL_AGENT در این مرحله غیرفعال است.",
       deps,
     );
     return { status: "replied" };
   }
   if (command === "/status") {
-    const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function");
+    const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function" && env.QUEUE_ENCRYPTION_KEY);
     await reply(env, message.chatId, ready ? "دستیار ابری آماده دریافت پیام است." : "بخشی از تنظیمات دستیار ابری هنوز آماده نیست.", deps);
     return { status: "replied" };
   }
@@ -458,6 +459,16 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "تاریخچه گفت‌وگوی ذخیره‌شده پاک شد.", deps);
     return { status: "cleared" };
   }
+  if (command === "/task") return handleTaskCommand(env, message, deps, nowMs);
+  if (command === "/tasks") return listTasks(env, message, deps);
+  if (command === "/done") return completeTask(env, message, deps, nowMs);
+  if (command === "/memory") return saveMemory(env, message, deps, nowMs);
+  if (command === "/memories") return listMemories(env, message, deps);
+  if (command === "/forget") return forgetMemory(env, message, deps);
+  if (command === "/remind") return createReminder(env, message, deps, nowMs);
+  if (command === "/reminders") return listReminders(env, message, deps);
+  if (command === "/cancelremind") return cancelReminder(env, message, deps, nowMs);
+
   if (command) {
     await reply(env, message.chatId, "این فرمان هنوز در نسخه ابری پیاده‌سازی نشده است. برای قابلیت‌های متصل به HUB یا EL_AGENT باید تا مرحله اتصال صبر کنیم.", deps);
     return { status: "unsupported_command" };
@@ -468,7 +479,6 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "unavailable" };
   }
 
-  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   if (message.updateId !== null) {
     try {
       const savedAnswer = await readSavedAssistantResponse(env, message.updateId);
