@@ -557,14 +557,24 @@ async def test_download_file_verifies_signed_binary_response_and_raw_request_bod
 
 
 @pytest.mark.asyncio
-async def test_download_file_rejects_tampered_signature_digest_and_nonce():
+@pytest.mark.parametrize(
+    "header_name, value, expected_error",
+    [
+        ("X-Bridge-Response-Signature", "0" * 64, "signature"),
+        ("X-Bridge-Response-SHA256", "0" * 64, "digest"),
+        ("X-Bridge-Response-Nonce", "different-response-nonce-000", "signature"),
+    ],
+)
+async def test_download_file_rejects_tampered_signature_digest_and_nonce(
+    header_name, value, expected_error
+):
     job = _file_job()
-    document = b"%PDF-1.7\nsmall-pdf-payload"
+    document = b"%PDF-1.7\\nsmall-pdf-payload"
 
     def handler(request: httpx.Request) -> httpx.Response:
         response = _signed_file_response(document, request)
         headers = dict(response.headers)
-        headers["X-Bridge-Response-Signature"] = "0" * 64
+        headers[header_name] = value
         return httpx.Response(200, content=document, headers=headers)
 
     client = TelegramBridgeClient(
@@ -572,7 +582,7 @@ async def test_download_file_rejects_tampered_signature_digest_and_nonce():
         SECRET,
         transport=httpx.MockTransport(handler),
     )
-    with pytest.raises(TelegramBridgeError, match="signature"):
+    with pytest.raises(TelegramBridgeError, match=expected_error):
         await client.download_file(job)
     await client.close()
 
