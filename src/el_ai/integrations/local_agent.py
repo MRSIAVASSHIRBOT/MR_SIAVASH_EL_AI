@@ -11,7 +11,9 @@ import hmac
 import json
 import math
 import re
-from urllib.parse import urlsplit
+import secrets
+import time
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx
@@ -149,6 +151,7 @@ class LocalAgentClient:
         *,
         payload: dict[str, object] | None = None,
         idempotency_key: str | None = None,
+        max_response_bytes: int = _MAX_RESPONSE_BYTES,
     ) -> dict[str, object]:
         headers = {}
         if idempotency_key is not None:
@@ -168,7 +171,7 @@ class LocalAgentClient:
         except httpx.HTTPError:
             raise LocalAgentError("EL_AGENT loopback API is unavailable") from None
 
-        if len(raw) > _MAX_RESPONSE_BYTES:
+        if len(raw) > max_response_bytes:
             raise LocalAgentError("EL_AGENT response exceeded the size limit")
         if response.status_code < 200 or response.status_code >= 300:
             if response.status_code == 401:
@@ -219,20 +222,46 @@ class LocalAgentClient:
         }
 
     async def system_status(self) -> dict[str, int | float | str]:
-        """Read and validate bounded aggregate Windows telemetry."""
+        """Read and normalize the bounded system diagnostics contract."""
         data = await self._request("GET", "/v1/system/status")
+        if "cpu_percent" in data:
+            normalized = data
+        else:
+            platform_info = data.get("platform")
+            cpu = data.get("cpu")
+            memory = data.get("memory")
+            disk = data.get("system_disk")
+            if not all(isinstance(item, dict) for item in (platform_info, cpu, memory, disk)):
+                raise LocalAgentError("EL_AGENT returned invalid system telemetry")
+            if platform_info.get("system") != "Windows":
+                raise LocalAgentError("EL_AGENT returned an unsupported platform")
+            normalized = {
+                "platform": "windows",
+                "cpu_percent": cpu.get("usage_percent"),
+                "memory_total_bytes": memory.get("total_bytes"),
+                "memory_used_bytes": memory.get("used_bytes"),
+                "memory_available_bytes": memory.get("available_bytes"),
+                "memory_percent": memory.get("usage_percent"),
+                "disk_root": "System volume",
+                "disk_total_bytes": disk.get("total_bytes"),
+                "disk_used_bytes": disk.get("used_bytes"),
+                "disk_free_bytes": disk.get("free_bytes"),
+                "disk_percent": disk.get("usage_percent"),
+                "uptime_seconds": data.get("uptime_seconds"),
+                "process_count": data.get("process_count"),
+            }
         integer_fields = (
             "memory_total_bytes", "memory_used_bytes", "memory_available_bytes",
             "disk_total_bytes", "disk_used_bytes", "disk_free_bytes",
             "uptime_seconds", "process_count",
         )
         for field in integer_fields:
-            value = data.get(field)
+            value = normalized.get(field)
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise LocalAgentError("EL_AGENT returned invalid system telemetry")
         numeric_fields = ("cpu_percent", "memory_percent", "disk_percent")
         for field in numeric_fields:
-            value = data.get(field)
+            value = normalized.get(field)
             if (
                 isinstance(value, bool)
                 or not isinstance(value, (int, float))
@@ -241,83 +270,128 @@ class LocalAgentClient:
             ):
                 raise LocalAgentError("EL_AGENT returned invalid system telemetry")
         if (
-            data.get("platform") != "windows"
-            or data["memory_total_bytes"] <= 0
-            or data["disk_total_bytes"] <= 0
-            or data["memory_used_bytes"] > data["memory_total_bytes"]
-            or data["memory_available_bytes"] > data["memory_total_bytes"]
-            or data["disk_used_bytes"] > data["disk_total_bytes"]
-            or data["disk_free_bytes"] > data["disk_total_bytes"]
-            or not isinstance(data.get("disk_root"), str)
-            or len(data["disk_root"]) > 8
+            normalized.get("platform") != "windows"
+            or normalized["memory_total_bytes"] <= 0
+            or normalized["disk_total_bytes"] <= 0
+            or normalized["memory_used_bytes"] > normalized["memory_total_bytes"]
+            or normalized["memory_available_bytes"] > normalized["memory_total_bytes"]
+            or normalized["disk_used_bytes"] > normalized["disk_total_bytes"]
+            or normalized["disk_free_bytes"] > normalized["disk_total_bytes"]
+            or not isinstance(normalized.get("disk_root"), str)
+            or len(normalized["disk_root"]) > 32
         ):
             raise LocalAgentError("EL_AGENT returned invalid system telemetry")
         return {
             "platform": "windows",
-            "cpu_percent": round(float(data["cpu_percent"]), 1),
-            "memory_total_bytes": data["memory_total_bytes"],
-            "memory_used_bytes": data["memory_used_bytes"],
-            "memory_available_bytes": data["memory_available_bytes"],
-            "memory_percent": round(float(data["memory_percent"]), 1),
-            "disk_root": data["disk_root"],
-            "disk_total_bytes": data["disk_total_bytes"],
-            "disk_used_bytes": data["disk_used_bytes"],
-            "disk_free_bytes": data["disk_free_bytes"],
-            "disk_percent": round(float(data["disk_percent"]), 1),
-            "uptime_seconds": data["uptime_seconds"],
-            "process_count": data["process_count"],
+            "cpu_percent": round(float(normalized["cpu_percent"]), 1),
+            "memory_total_bytes": normalized["memory_total_bytes"],
+            "memory_used_bytes": normalized["memory_used_bytes"],
+            "memory_available_bytes": normalized["memory_available_bytes"],
+            "memory_percent": round(float(normalized["memory_percent"]), 1),
+            "disk_root": normalized["disk_root"],
+            "disk_total_bytes": normalized["disk_total_bytes"],
+            "disk_used_bytes": normalized["disk_used_bytes"],
+            "disk_free_bytes": normalized["disk_free_bytes"],
+            "disk_percent": round(float(normalized["disk_percent"]), 1),
+            "uptime_seconds": normalized["uptime_seconds"],
+            "process_count": normalized["process_count"],
         }
 
-    async def processes(self, limit: int = 10) -> list[dict[str, int | float | str]]:
+    async def processes(self, limit: int = 10) -> list[dict[str, int | str]]:
         """Read a small process inventory without paths, command lines or handles."""
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 15:
-            raise LocalAgentError("Process limit must be between 1 and 15")
-        data = await self._request("GET", f"/v1/system/processes?limit={limit}")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise LocalAgentError("Process limit must be between 1 and 50")
+        data = await self._request("GET", f"/v1/processes?limit={limit}")
         raw_processes = data.get("processes")
-        count = data.get("count")
-        if (
-            not isinstance(raw_processes, list)
-            or len(raw_processes) > limit
-            or isinstance(count, bool)
-            or not isinstance(count, int)
-            or count != len(raw_processes)
-        ):
+        if not isinstance(raw_processes, list) or len(raw_processes) > limit:
             raise LocalAgentError("EL_AGENT returned an invalid process inventory")
-        result: list[dict[str, int | float | str]] = []
+        result: list[dict[str, int | str]] = []
         seen_pids: set[int] = set()
         for item in raw_processes:
             if not isinstance(item, dict):
                 raise LocalAgentError("EL_AGENT returned an invalid process record")
-            pid = item.get("pid")
-            name = item.get("name")
-            memory_bytes = item.get("memory_rss_bytes")
-            memory_percent = item.get("memory_percent")
+            pid, name, memory_bytes = item.get("pid"), item.get("name"), item.get("memory_rss_bytes")
             if (
-                isinstance(pid, bool)
-                or not isinstance(pid, int)
-                or pid <= 0
-                or pid in seen_pids
-                or not isinstance(name, str)
-                or not name
-                or len(name) > 80
+                isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0 or pid in seen_pids
+                or not isinstance(name, str) or not name or len(name) > 100
                 or any(ord(char) < 32 or ord(char) == 127 for char in name)
-                or isinstance(memory_bytes, bool)
-                or not isinstance(memory_bytes, int)
-                or memory_bytes < 0
-                or isinstance(memory_percent, bool)
-                or not isinstance(memory_percent, (int, float))
-                or not math.isfinite(float(memory_percent))
-                or not 0 <= float(memory_percent) <= 100
+                or isinstance(memory_bytes, bool) or not isinstance(memory_bytes, int) or memory_bytes < 0
             ):
                 raise LocalAgentError("EL_AGENT returned an invalid process record")
             seen_pids.add(pid)
-            result.append({
-                "pid": pid,
-                "name": name,
-                "memory_rss_bytes": memory_bytes,
-                "memory_percent": round(float(memory_percent), 2),
-            })
+            result.append({"pid": pid, "name": name, "memory_rss_bytes": memory_bytes})
         return result
+
+    async def workspace_list(self, limit: int = 100) -> list[dict[str, object]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise LocalAgentError("Workspace limit must be between 1 and 100")
+        data = await self._request("GET", f"/v1/workspace?limit={limit}")
+        entries = data.get("entries")
+        if not isinstance(entries, list) or len(entries) > limit:
+            raise LocalAgentError("EL_AGENT returned an invalid workspace listing")
+        result = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise LocalAgentError("EL_AGENT returned an invalid workspace entry")
+            name, kind, size = entry.get("name"), entry.get("kind"), entry.get("size_bytes")
+            if (
+                not isinstance(name, str) or not name or len(name) > 120
+                or kind not in {"file", "directory"}
+                or (size is not None and (isinstance(size, bool) or not isinstance(size, int) or size < 0))
+            ):
+                raise LocalAgentError("EL_AGENT returned an invalid workspace entry")
+            result.append({"name": name, "kind": kind, "size_bytes": size})
+        return result
+
+    async def workspace_read(self, relative_path: str) -> dict[str, str]:
+        if not isinstance(relative_path, str) or not relative_path or len(relative_path) > 240:
+            raise LocalAgentError("Workspace path is invalid")
+        encoded = quote(relative_path, safe="/")
+        data = await self._request(
+            "GET", f"/v1/workspace/{encoded}", max_response_bytes=1_100_000
+        )
+        content = data.get("content")
+        if (
+            data.get("path") != relative_path or not isinstance(content, str)
+            or len(content.encode("utf-8")) > 1_000_000
+        ):
+            raise LocalAgentError("EL_AGENT returned an invalid workspace file")
+        return {"path": relative_path, "content": content}
+
+    async def workspace_write(self, relative_path: str, content: str) -> dict[str, object]:
+        if not isinstance(content, str) or len(content.encode("utf-8")) > 1_000_000:
+            raise LocalAgentError("Workspace text must not exceed 1 MB")
+        encoded = quote(relative_path, safe="/")
+        data = await self._request(
+            "PUT", f"/v1/workspace/{encoded}",
+            payload={"content": content, "owner_confirmed": True},
+        )
+        if data.get("path") != relative_path or data.get("status") != "written":
+            raise LocalAgentError("EL_AGENT did not confirm the workspace write")
+        return data
+
+    async def workspace_delete(self, relative_path: str) -> dict[str, object]:
+        encoded = quote(relative_path, safe="/")
+        data = await self._request(
+            "DELETE", f"/v1/workspace/{encoded}", payload={"owner_confirmed": True}
+        )
+        if data.get("path") != relative_path or data.get("status") != "deleted":
+            raise LocalAgentError("EL_AGENT did not confirm the workspace delete")
+        return data
+
+    async def terminate_process(self, pid: int, expected_name: str) -> dict[str, object]:
+        allowed = {"notepad.exe", "calc.exe", "calculatorapp.exe", "mspaint.exe"}
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+            raise LocalAgentError("Process ID is invalid")
+        if not isinstance(expected_name, str) or expected_name.casefold() not in allowed:
+            raise LocalAgentError("Only Notepad, Calculator and Paint can be stopped")
+        data = await self._request(
+            "POST", f"/v1/processes/{pid}/terminate",
+            payload={"expected_name": expected_name, "owner_confirmed": True},
+        )
+        if data.get("pid") != pid or data.get("name") != expected_name.casefold() or data.get("status") != "termination_requested":
+            raise LocalAgentError("EL_AGENT did not confirm the process operation")
+        return data
 
     async def tasks(self) -> list[dict[str, object]]:
         data = await self._request("GET", "/v1/tasks")
