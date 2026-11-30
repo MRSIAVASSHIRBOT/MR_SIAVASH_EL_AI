@@ -280,6 +280,11 @@ async function downloadTelegramFile(env, fileId) {
   if (!response.ok || !response.body) {
     throw new Error("telegram_file_download_failed");
   }
+  const contentEncoding = response.headers.get("content-encoding") || "identity";
+  if (!["", "identity"].includes(contentEncoding.toLowerCase())) {
+    try { await response.body.cancel(); } catch { /* response is discarded */ }
+    throw new Error("telegram_file_download_failed");
+  }
   const declaredLength = response.headers.get("content-length");
   if (declaredLength !== null && (
     !/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_BRIDGE_FILE_BYTES
@@ -386,6 +391,7 @@ async function loadBridgeFileJob(env, payload) {
     !queued ||
     typeof queued !== "object" ||
     queued.command !== "file" ||
+    !["document", "photo"].includes(queued.media_kind) ||
     typeof queued.file_id !== "string" ||
     queued.file_id.length < 1 ||
     queued.file_id.length > 1024 ||
