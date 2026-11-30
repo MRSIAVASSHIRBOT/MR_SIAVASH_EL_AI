@@ -319,6 +319,27 @@ def _normalize_callback_query(value: object) -> dict[str, object] | None:
     return normalized
 
 
+def _normalize_file_metadata(value: object) -> dict[str, object] | None:
+    """Keep only the file ID and bounded size metadata needed by the file adapter."""
+    if not isinstance(value, dict):
+        return None
+    file_id = value.get("file_id")
+    if (
+        not isinstance(file_id, str)
+        or not 1 <= len(file_id) <= 1024
+        or file_id != file_id.strip()
+        or any(character.isspace() or ord(character) < 33 or ord(character) == 127 for character in file_id)
+    ):
+        return None
+    normalized: dict[str, object] = {"file_id": file_id}
+    file_size = value.get("file_size")
+    if file_size is not None:
+        if not _is_integer(file_size) or not 0 <= file_size <= _MAX_TELEGRAM_SAFE_INTEGER:
+            return None
+        normalized["file_size"] = file_size
+    return normalized
+
+
 def _normalize_regular_message(
     value: object,
 ) -> tuple[dict[str, object] | None, str | None]:
@@ -339,19 +360,46 @@ def _normalize_regular_message(
         normalized["from"] = {"id": user_id}
 
     text = value.get("text")
-    if text is not None:
-        if not isinstance(text, str):
+    caption = value.get("caption")
+    if text is not None and caption is not None:
+        return None, "invalid_text"
+    for field_name, field_value in (("text", text), ("caption", caption)):
+        if field_value is None:
+            continue
+        if not isinstance(field_value, str):
             return None, "invalid_text"
         try:
-            text_units = _utf16_length(text)
+            text_units = _utf16_length(field_value)
         except UnicodeEncodeError:
             return None, "invalid_text"
-        if text_units > _MAX_TEXT_UNITS:
+        limit = 1024 if field_name == "caption" else _MAX_TEXT_UNITS
+        if text_units > limit:
             return None, "invalid_text"
-        normalized["text"] = text
+        normalized[field_name] = field_value
+
+    document = value.get("document")
+    photos = value.get("photo")
+    if document is not None and photos is not None:
+        return None, "invalid_media"
+    if document is not None:
+        normalized_document = _normalize_file_metadata(document)
+        if normalized_document is None:
+            return None, "invalid_document"
+        normalized["document"] = normalized_document
+    if photos is not None:
+        if not isinstance(photos, list) or not 1 <= len(photos) <= 10:
+            return None, "invalid_photo"
+        normalized_photos = [_normalize_file_metadata(item) for item in photos]
+        if any(item is None for item in normalized_photos):
+            return None, "invalid_photo"
+        # Telegram sends photo sizes ordered by resolution; choose the largest
+        # metadata-safe variant without retaining unrelated fields.
+        normalized["photo"] = max(
+            normalized_photos,
+            key=lambda item: int(item.get("file_size", 0)) if isinstance(item, dict) else 0,
+        )
 
     return normalized, None
-
 
 def parse_telegram_update(value: object) -> ParsedTelegramUpdate:
     """Validate one Telegram update and return a bounded, typed projection.
