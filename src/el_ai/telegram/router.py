@@ -109,6 +109,7 @@ class MessageRouter:
                 "\n/health — وضعیت و آمار زنده ربات (فقط مالک)"
                 "\n/site QUERY — پرسش عمومی از دانش سایت"
                 "\n/winstatus — وضعیت اتصال عامل محلی ویندوز"
+                "\\n/winprocesses [LIMIT] — فهرست محدود فرایندهای ویندوز بر اساس مصرف حافظه"
                 "\n/wintasks [LIMIT] — فهرست وظایف زمان‌بندی‌شده ویندوز"
                 "\n/winopen APP CONFIRM — بازکردن برنامهٔ ازپیش‌مجاز"
                 "\n/wincancel TASK_ID CONFIRM — لغو وظیفهٔ در انتظار"
