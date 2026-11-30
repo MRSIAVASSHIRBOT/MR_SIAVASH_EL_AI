@@ -15,6 +15,7 @@ from el_ai.telegram.bridge import (
     TelegramBridgeClient,
     TelegramBridgeError,
     _MAX_RESPONSE_BYTES,
+    _MAX_BRIDGE_FILE_BYTES,
 )
 
 
@@ -462,3 +463,248 @@ async def test_python_client_matches_shared_worker_hmac_contract_vector(monkeypa
     assert request.headers["X-Bridge-Nonce"] == vector["nonce"]
     assert request.headers["X-Bridge-Signature"] == vector["signature"]
 
+
+
+def _signed_file_response(body: bytes, request: httpx.Request) -> httpx.Response:
+    timestamp = str(int(time.time()))
+    nonce = request.headers["X-Bridge-Nonce"]
+    digest = hashlib.sha256(body).hexdigest()
+    message = "\\n".join((
+        timestamp,
+        nonce,
+        "RESPONSE",
+        "POST",
+        "/bridge/download",
+        "200",
+        "application/octet-stream",
+        digest,
+    )).encode()
+    signature = hmac.new(SECRET.encode(), message, hashlib.sha256).hexdigest()
+    return httpx.Response(
+        200,
+        content=body,
+        headers={
+            "content-type": "application/octet-stream",
+            "content-length": str(len(body)),
+            "cache-control": "no-store",
+            "X-Bridge-Response-Timestamp": timestamp,
+            "X-Bridge-Response-Nonce": nonce,
+            "X-Bridge-Response-SHA256": digest,
+            "X-Bridge-Response-Signature": signature,
+        },
+    )
+
+
+def _file_job() -> BridgeJob:
+    payload = _job_payload()
+    payload["payload"] = {
+        "command": "file",
+        "file_id": "opaque-telegram-file-id",
+        "file_size": 1024,
+        "caption": "/ocr",
+        "media_kind": "document",
+    }
+    return TelegramBridgeClient._parse_job(payload)
+
+
+@pytest.mark.asyncio
+async def test_renew_signs_the_exact_job_lease():
+    job = _file_job()
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        payload = json.loads(_assert_signature(request))
+        return httpx.Response(200, json={"ok": True})
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.renew(job)
+    assert captured[0].url.path == "/bridge/renew"
+    assert json.loads(captured[0].read()) == {
+        "job_id": job.job_id,
+        "lease_token": job.lease_token,
+    }
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_verifies_signed_binary_response_and_raw_request_body():
+    job = _file_job()
+    document = b"%PDF-1.7\\nsmall-pdf-payload"
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        payload = json.loads(_assert_signature(request))
+        assert request.url.path == "/bridge/download"
+        assert payload == {"job_id": job.job_id, "lease_token": job.lease_token}
+        assert request.headers["Accept-Encoding"] == "identity"
+        return _signed_file_response(document, request)
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(handler),
+    )
+    assert await client.download_file(job) == document
+    assert len(captured) == 1
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_rejects_tampered_signature_digest_and_nonce():
+    job = _file_job()
+    document = b"%PDF-1.7\\nsmall-pdf-payload"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        response = _signed_file_response(document, request)
+        headers = dict(response.headers)
+        headers["X-Bridge-Response-Signature"] = "0" * 64
+        return httpx.Response(200, content=document, headers=headers)
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(TelegramBridgeError, match="signature"):
+        await client.download_file(job)
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_rejects_oversized_and_compressed_responses():
+    job = _file_job()
+
+    def oversized(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"x",
+            headers={
+                "content-type": "application/octet-stream",
+                "content-length": str(_MAX_BRIDGE_FILE_BYTES + 1),
+            },
+        )
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(oversized),
+    )
+    with pytest.raises(TelegramBridgeError, match="allowed size"):
+        await client.download_file(job)
+    await client.close()
+
+    def compressed(request: httpx.Request) -> httpx.Response:
+        response = _signed_file_response(b"payload", request)
+        headers = dict(response.headers)
+        headers["content-encoding"] = "gzip"
+        return httpx.Response(200, content=b"payload", headers=headers)
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(compressed),
+    )
+    with pytest.raises(TelegramBridgeError, match="invalid file response"):
+        await client.download_file(job)
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_deliver_document_signs_full_binary_frame_and_accepts_receipt():
+    job = _file_job()
+    document = b"%PDF-1.7\\nsmall-pdf-payload"
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        body = _assert_signature(request)
+        assert request.url.path == "/bridge/deliver"
+        assert request.headers["content-type"] == "application/octet-stream"
+        header_size = struct.unpack(">I", body[:4])[0]
+        metadata = json.loads(body[4:4 + header_size])
+        content = body[4 + header_size:]
+        assert content == document
+        assert metadata == {
+            "caption": "نسخهٔ فشرده",
+            "filename": "compressed-1.pdf",
+            "job_id": job.job_id,
+            "lease_token": job.lease_token,
+            "sha256": hashlib.sha256(document).hexdigest(),
+        }
+        return httpx.Response(200, json={
+            "ok": True,
+            "already_delivered": False,
+            "sha256": hashlib.sha256(document).hexdigest(),
+        })
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(handler),
+    )
+    assert await client.deliver_document(
+        job,
+        document,
+        filename="compressed-1.pdf",
+        caption="نسخهٔ فشرده",
+    ) is True
+    assert len(captured) == 1
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_deliver_document_treats_existing_receipt_as_already_delivered():
+    job = _file_job()
+    document = b"%PDF-1.7\\nsmall-pdf-payload"
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json={
+                "ok": True,
+                "already_delivered": True,
+                "sha256": hashlib.sha256(document).hexdigest(),
+            })
+        ),
+    )
+    assert await client.deliver_document(
+        job,
+        document,
+        filename="compressed-1.pdf",
+        caption="نسخهٔ فشرده",
+    ) is False
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_deliver_document_rejects_invalid_filename_and_size_before_network():
+    job = _file_job()
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(
+            lambda _request: pytest.fail("invalid output must fail before HTTP")
+        ),
+    )
+    with pytest.raises(ValueError, match="filename"):
+        await client.deliver_document(
+            job,
+            b"%PDF-1.7",
+            filename="../file.pdf",
+            caption="output",
+        )
+    with pytest.raises(ValueError, match="20 MB"):
+        await client.deliver_document(
+            job,
+            b"x" * (_MAX_BRIDGE_FILE_BYTES + 1),
+            filename="file.pdf",
+            caption="output",
+        )
+    await client.close()
