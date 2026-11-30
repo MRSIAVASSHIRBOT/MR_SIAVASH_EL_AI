@@ -2,7 +2,7 @@
 
 Advanced Telegram interface for the MR_SIAVASH ecosystem.
 
-> **Current portfolio alignment (2026-11-27):** EL_AI is one of the four canonical ecosystem products and owns the complete Telegram bot implementation boundary: update intake, polling/webhook adapters, identity, commands, conversation, delivery state and user-facing responses. A separate `MR_SIAVASH_EL_IR_BOT` repository or Bridge service is not an active dependency or execution target. Older edge-Worker/Bridge observations below are retained as historical operational evidence only; they do not establish the current target architecture or live acceptance.
+> **Current portfolio alignment (2026-11-27):** EL_AI is one of the four canonical ecosystem products and owns the complete Telegram bot implementation boundary: update intake, polling/webhook adapters, identity, commands, conversation, delivery state and user-facing responses. The Cloudflare Worker deployed from this repository is an EL_AI transport adapter, not a fifth product or a separate bot repository. EL_AI owns Telegram command semantics and delivery policy; the Worker provides webhook ingress and an encrypted, signed queue for the optional local consumer. The local consumer never starts a second Telegram polling connection in bridge mode.
 >
 > **Canonical governance:** [ADR-0051 — four-product scope and EL_AI Telegram ownership](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/architecture/decisions/ADR-0051-four-product-ecosystem-scope-and-telegram-ownership.md) · [G0–G12 governance](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/GOVERNANCE_PRODUCT_STRATEGY_G0_G12.md) · [EL_AI phases E0–E14](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/roadmap/FOUR_PRODUCT_TECHNICAL_PHASES.md) · [Requirements](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/requirements/ECOSYSTEM_REQUIREMENTS.md)
 
@@ -21,6 +21,10 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 - Hub credentials are stored in an OS-backed credential manager by default. Headless deployments may explicitly select AES-256-GCM encrypted file storage with a 32-byte key injected by the host secret manager; no plaintext fallback, owner password, or unrestricted Hub session is stored by EL_AI.
 - Public website queries send only the current message to the allowlisted public Gateway; private Hub context is never forwarded.
 
+## Current deployment topology (2026-11-30)
+
+The Cloudflare Worker mr-siavash-el-ir-bot is currently deployed in native webhook mode with 100% of traffic assigned to its active version (version 37 at the time of inspection). The local Python consumer and Windows Agent integration described in [the resilient bridge runbook](docs/operations/cloudflare-local-agent-bridge-runbook.md) are an additive path; they are not required for the native Cloudflare assistant to start or answer its existing commands. This repository branch adds the consumer-side adapter and owner-scoped queue commands. A live Windows pull/complete round-trip is not claimed until the local setup and Telegram acceptance steps in the runbook have been completed.
+
 ## Current implementation status
 
 Latest coordinated GitHub source and CI evidence: [portfolio checkpoint — 2026-11-26](docs/operations/portfolio-checkpoint-2026-11-26.md). This dated checkpoint supersedes older source/CI values below; historical Cloudflare, Telegram, Hub-staging and physical-device notes are not fresh live acceptance evidence.
@@ -35,7 +39,7 @@ The MR_SIAVASH_AI Production and Preview Gateway versions, D1 state, bindings, r
 
 See docs/architecture/overview.md, docs/security/threat-model.md, and docs/roadmap/implementation-plan.md.
 
-Telegram transport operations, local polling delivery recovery and the separate historical Bridge acceptance gates are documented in [the Telegram operations runbook](docs/operations/cloudflare-telegram-bridge-runbook.md).
+Telegram transport operations and Cloudflare/Windows Agent bridge recovery are documented in [the resilient bridge runbook](docs/operations/cloudflare-local-agent-bridge-runbook.md). Historical Cloudflare bridge observations remain in [the architecture note](docs/architecture/cloudflare-telegram-edge-bridge.md).
 
 ## Development
 
@@ -49,7 +53,7 @@ cp .env.example .env
 python -m el_ai
 ```
 
-The default Python transport is local Telegram long polling. The merged Cloudflare bridge runtime is an alternative: it consumes the signed queue from the deployed `mr-siavash-el-ir-bot` Worker and deliberately does not start `getUpdates`. The Worker has webhook ingress, encrypted queued jobs, update deduplication, and signed bridge pull/complete routes (see [observed Cloudflare edge state](docs/architecture/cloudflare-telegram-edge-bridge.md)). The Python consumer must still be started on a trusted host with Hub reachability and protected credential storage. Local installations use a trusted OS keyring; POSIX headless hosts can use the explicitly configured AES-GCM encrypted file backend. Windows hosts must retain the OS keyring. A deployed Worker and green repository CI do **not** prove Telegram webhook registration, token validity, private Hub pairing, or end-to-end message delivery.
+The default Python transport is local Telegram long polling. The merged Cloudflare bridge runtime is an alternative: it consumes the signed queue from the deployed `mr-siavash-el-ir-bot` Worker and deliberately does not start `getUpdates`. The Worker has webhook ingress, encrypted queued jobs, update deduplication, and signed bridge pull/complete routes (see [observed Cloudflare edge state](docs/architecture/cloudflare-telegram-edge-bridge.md)). The Python consumer must be started in the owner’s signed-in Windows session with the local Agent API reachable on loopback. Windows Agent tokens and Hub credentials remain in the OS credential vault. The Cloudflare Worker does not need a local Bot API token or inbound access to the PC. A deployed Worker and green repository CI do **not** prove Telegram webhook registration, token validity, private Hub pairing, or end-to-end message delivery.
 
 Run the read-only local preflight before configuring or starting the bot:
 
@@ -66,10 +70,12 @@ The preflight does not contact Telegram, Hub, or the public Gateway, does not wr
 
 - TELEGRAM_BOT_TOKEN: required only for `TELEGRAM_TRANSPORT=local_polling`; the Cloudflare Worker owns Telegram ingress and delivery in bridge mode.
 - TELEGRAM_TRANSPORT: `local_polling` (default) or `cloudflare_bridge`. Select exactly one; bridge mode never starts the local Telegram update poller.
-- TELEGRAM_BRIDGE_URL: HTTPS base URL of the Cloudflare Telegram Worker; required in bridge mode.
-- TELEGRAM_BRIDGE_SHARED_SECRET: bridge HMAC secret, at least 32 characters; keep it only in the local runtime secret environment and Cloudflare secret binding, never in Git.
+- TELEGRAM_BRIDGE_URL: HTTPS origin of the Cloudflare Telegram Worker, without `/telegram/webhook` or any other path.
+- TELEGRAM_BRIDGE_SHARED_SECRET: bridge HMAC secret, at least 32 characters; it must match the Worker’s existing `BRIDGE_SHARED_SECRET` binding and stay only in the trusted local runtime secret environment and Cloudflare secret binding.
 - TELEGRAM_BRIDGE_TIMEOUT_SECONDS: bridge HTTP timeout from 3 to 30 seconds (default 8).
 - TELEGRAM_OWNER_IDS: comma-separated numeric Telegram user IDs allowed to use owner commands.
+- LOCAL_AGENT_CONTROL_ENABLED: opt-in for the loopback-only Windows Agent adapter; default false.
+- EL_AGENT_API_BASE_URL: HTTP loopback origin for the Windows Agent API (default `http://127.0.0.1:8765`). Remote hosts and non-loopback addresses are rejected.
 - TELEGRAM_PUBLIC_ENABLED: whether public conversations are enabled (default false).
 - EL_AI_ENVIRONMENT: development, test or production.
 - EL_AI_STATE_DIR: local state directory containing a non-secret, stable client UUID.
@@ -77,7 +83,7 @@ The preflight does not contact Telegram, Hub, or the public Gateway, does not wr
 - HUB_INTEGRATION_ENABLED: opt-in for paired Hub commands; defaults to false.
 - HUB_ALLOW_REMOTE: defaults to false; enabling remote Hub URLs requires a separate hosting/security decision and HTTPS.
 - HUB_ALLOW_RENDER_PRIVATE_NETWORK: defaults to false; when enabled, accepts only Render's bare private `host:port` binding. Public DNS names, IP literals, localhost, and arbitrary HTTP URLs remain rejected.
-- Bridge mode additionally requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, `HUB_INTEGRATION_ENABLED=true`, a reachable Hub URL, and protected credential storage. The Python owner ID must match the Worker’s `ALLOWED_TELEGRAM_USER_ID`.
+- Bridge mode requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, a matching Worker owner ID, a valid HTTPS Worker origin, the shared bridge secret, and at least one scoped adapter. `LOCAL_AGENT_CONTROL_ENABLED=true` enables only the loopback Windows Agent read-only commands; `HUB_INTEGRATION_ENABLED=true` independently enables the optional Hub adapter. Hub is not mandatory for EL_AGENT status/task-list commands.
 - SITE_PUBLIC_API_BASE_URL: public-only MR_SIAVASH_AI Gateway URL.
 - SITE_PUBLIC_WEB_BASE_URL: base URL used to validate and render public source links.
 
@@ -123,6 +129,8 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/videorenderstatus RENDER_ID` and `/videorendercancel RENDER_ID`: inspect or cancel the local render.
 - `/videorenderdownload RENDER_ID`: explicitly send a completed private MP4 to the owner’s current private Telegram chat. The Hub verifies ownership, MP4 signature, SHA-256 and size; uploads above 48 MB remain available through the authenticated Hub dashboard.
 - `/videoscenes ASSET_ID [THRESHOLD] [MAX_CHANGES]`: queue bounded local FFmpeg scene-cut detection; `/videoscenestatus JOB_ID` reads timestamp-only results and `/videoscenecancel JOB_ID` cancels an owned job. This does not perform semantic scene recognition or call a remote provider. `/videoscenehistory [CURSOR]` lists owner-scoped jobs with stable pagination, and `/videosceneexport JOB_ID` returns a small CSV of scene start times for use in an editor.
+- `/queue`: inspect aggregate encrypted-queue counters; it does not claim that Windows is online.
+- `/winstatus` and `/wintasks [1..15]`: read-only access to the local Windows Agent device contract and scheduled-task list. These commands require the optional local bridge and its OS-vault token.
 - `/health`: inspect aggregate polling health and counters (owner-only; no message or user data is exposed).
 - `/site QUERY`: query public website knowledge without sending private Hub context.
 
