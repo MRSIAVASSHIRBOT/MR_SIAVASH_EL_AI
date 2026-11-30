@@ -52,6 +52,13 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("SELECT payload_ciphertext FROM native_conversation_messages")) {
+          const [scope, updateId] = this.values;
+          const row = db.messages.find((item) =>
+            item.owner_scope === scope && item.update_id === updateId && item.role === "assistant"
+          );
+          return row ? { payload_ciphertext: row.payload_ciphertext } : null;
+        }
         if (sql.includes("native_rate_limits")) {
           const [scope, windowStart] = this.values;
           if (!db.rate || db.rate.owner_scope !== scope || db.rate.window_start !== windowStart) {
@@ -187,6 +194,26 @@ test("clears only the native owner's encrypted conversation", async () => {
   assert.equal(result.status, "cleared");
   assert.deepEqual(db.messages.map((item) => item.owner_scope), ["other"]);
   assert.match(sent[0], /پاک شد/);
+});
+
+test("replays the saved assistant response for a duplicate update without another AI call", async () => {
+  const db = new MemoryD1();
+  const env = environment(db);
+  const sent = [];
+  let modelCalls = 0;
+  const deps = {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async () => {
+      modelCalls += 1;
+      return { response: "پاسخ ذخیره‌شده" };
+    },
+  };
+  const sameUpdate = update("پرسش تکرارشونده");
+  assert.equal((await handleNativeTelegramUpdate(env, sameUpdate, deps)).status, "replied");
+  assert.equal((await handleNativeTelegramUpdate(env, sameUpdate, deps)).status, "replayed");
+  assert.equal(modelCalls, 1);
+  assert.deepEqual(sent, ["پاسخ ذخیره‌شده", "پاسخ ذخیره‌شده"]);
+  assert.equal(db.messages.length, 2);
 });
 
 test("does not persist a fabricated assistant response when AI fails", async () => {
