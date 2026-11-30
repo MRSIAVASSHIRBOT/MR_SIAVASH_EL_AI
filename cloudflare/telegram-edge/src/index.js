@@ -203,7 +203,7 @@ async function telegramCall(env, method, payload) {
     // This boolean helps distinguish a malformed secret from outbound network failure.
     // Never log the token, its length, a prefix, or the thrown exception message.
     failure.telegram_bot_token_format_valid =
-      /^\\d{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || ""));
+      /^[0-9]{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || ""));
     throw failure;
   }
   const data = await response.json().catch(() => null);
