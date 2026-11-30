@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from typing import Any
 
 from el_ai.telegram.api import TelegramAPIError
@@ -266,7 +265,7 @@ async def process_telegram_attachment(
                 response="این فرمان فقط برای فایل تصویری پشتیبانی‌شده است.",
             )
         if command in {"/gray", "/blur", "/sharpen"}:
-            filter_name = command[1:]
+            filter_name = "grayscale" if command == "/gray" else command[1:]
             try:
                 output = apply_image_filter(payload, filter_name)
             except ImageToolError:
