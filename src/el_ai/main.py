@@ -2220,6 +2220,11 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
 
     async def handle_job(job: BridgeJob) -> str:
         if job.payload.get("command") == "file":
+            if job.file_output_delivered:
+                return (
+                    "فایل نتیجهٔ این درخواست قبلاً با موفقیت ارسال شده است؛ "
+                    "برای جلوگیری از ارسال دوباره، فقط وضعیت نهایی ثبت می‌شود."
+                )
             expected_keys = {"command", "file_id", "file_size", "caption", "media_kind"}
             file_id = job.payload.get("file_id")
             file_size = job.payload.get("file_size")
