@@ -31,10 +31,10 @@
   },
   "d1_databases": [
     {
-      "binding": "DB",
-      "database_name": "mr-siavash-el-ai-edge-dev",
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
+      "binding": "NATIVE_DB",
+      "database_name": "mr-siavash-el-ai-native-state-dev",
+      "database_id": "REPLACE_WITH_NATIVE_DEV_D1_ID",
+      "migrations_dir": "native-migrations"
     }
   ]
 }
