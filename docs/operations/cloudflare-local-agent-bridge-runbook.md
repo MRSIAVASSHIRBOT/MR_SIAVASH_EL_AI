@@ -122,7 +122,7 @@ HUB_INTEGRATION_ENABLED=true
 HUB_ALLOW_REMOTE=false
 ~~~
 
-Restart the EL_AI bridge consumer. Create a fresh, owner-authorized, single-use, short-lived pairing challenge in the local HUB control plane using the EL_AI client identity and only the scopes required by the owner. Then send /pair CODE in the private Telegram chat. The code is single-use; do not send an owner password or long-lived token. The EL_AI client stores the resulting scoped credentials in Windows Credential Manager. If HUB is unavailable, the local Agent bridge consumer continues without HUB.
+Restart the EL_AI bridge consumer. Run .venv\\Scripts\\el-ai.exe client-id locally to display the stable EL_AI client identity. In the local HUB owner control plane, create a fresh, owner-authorized, single-use, short-lived pairing challenge for that client identity and only the scopes required by the owner. Then send /pair CODE in the private Telegram chat. The code is single-use; do not send an owner password or long-lived token. The EL_AI client stores the resulting scoped credentials in Windows Credential Manager. If HUB is unavailable, the local Agent bridge consumer continues without HUB.
 
 Do not turn on remote HUB URLs, Render private networking, or broad scopes as part of this initial pairing.
 
