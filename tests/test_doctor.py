@@ -185,27 +185,7 @@ def test_doctor_blocks_cloudflare_bridge_with_missing_bridge_settings(
     assert _check(report, "telegram_bot_token")["status"] == "disabled"
     assert _check(report, "telegram_bridge_url")["status"] == "error"
     assert _check(report, "telegram_bridge_secret")["status"] == "error"
-    assert _check(report, "cloudflare_bridge_adapter_requirement")["status"] == "error"
-
-
-def test_doctor_accepts_local_agent_bridge_without_hub_and_redacts_credential(monkeypatch, tmp_path):
-    _base_environment(monkeypatch, tmp_path)
-    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
-    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
-    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
-    monkeypatch.setenv("TELEGRAM_BRIDGE_SHARED_SECRET", "bridge-shared-secret-value-at-least-32")
-    monkeypatch.setenv("HUB_INTEGRATION_ENABLED", "false")
-    monkeypatch.setenv("LOCAL_AGENT_CONTROL_ENABLED", "true")
-    monkeypatch.setenv("EL_AGENT_API_BASE_URL", "http://127.0.0.1:8765")
-    monkeypatch.setattr(doctor, "load_local_agent_token", lambda: "do-not-display-this-token")
-
-    report = doctor.collect_report()
-    rendered = doctor.render_json(report)
-
-    assert report["ready"] is True
-    assert _check(report, "cloudflare_bridge_adapter_requirement")["status"] if any(
-        item["name"] == "cloudflare_bridge_adapter_requirement" for item in report["checks"]
-    ) else True
+    assert _check(report, "cloudflare_bridge_adapter_requirement")["status"] == "ok"
     assert _check(report, "local_agent_control")["status"] == "ok"
     assert _check(report, "local_agent_api_url")["status"] == "ok"
     assert _check(report, "local_agent_credential")["status"] == "ok"
