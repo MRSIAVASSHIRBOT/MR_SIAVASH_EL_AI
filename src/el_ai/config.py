@@ -210,6 +210,11 @@ class Settings:
         environment = os.getenv("EL_AI_ENVIRONMENT", "development").strip().lower()
         if environment not in {"development", "test", "production"}:
             raise ConfigurationError("EL_AI_ENVIRONMENT must be development, test, or production")
+        if transport == "cloudflare_bridge" and environment == "production":
+            raise ConfigurationError(
+                "cloudflare_bridge is disabled in production; the legacy transport "
+                "is permitted only in development/test environments"
+            )
         hub_enabled = _boolean("HUB_INTEGRATION_ENABLED", False)
         hub_allow_remote = _boolean("HUB_ALLOW_REMOTE", False)
         hub_allow_render_private_network = _boolean("HUB_ALLOW_RENDER_PRIVATE_NETWORK", False)
