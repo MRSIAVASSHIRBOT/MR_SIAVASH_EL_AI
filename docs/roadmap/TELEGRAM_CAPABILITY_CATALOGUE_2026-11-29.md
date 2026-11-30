@@ -217,3 +217,15 @@ Capability #21 now has a local, owner-only reminder engine. Its natural-language
 - Tests cover English/Persian relative expressions, local dates, timezone boundaries, ambiguous/past dates, persistence, owner isolation, cancellation and one-shot delivery.
 - This parser supports a bounded set of common expressions, not unrestricted natural language; broader language understanding remains planned.
 - The scheduler runs only in EL_AI's canonical local polling runtime, not in a second bot or the Cloudflare Bridge.
+
+
+## Tenth executable slice — Daily Persian Wordle
+
+Capability #37 is implemented as a daily, private-chat word game:
+- \`/wordle\` starts or shows the player's game for the current UTC date.
+- \`/wordle GUESS\` submits a five-letter Persian guess.
+- Every player gets the same deterministic daily target and up to six guesses; a new game is available on the next UTC date.
+- Feedback uses green/yellow/black markers and accounts for repeated letters with two-pass scoring.
+- Guesses and game state are stored locally in a bounded, versioned private file with schema validation, symlink-safe reads, restrictive permissions and atomic replacement.
+- The command is exposed to public private-chat users through the normal access controller; group chats remain rejected. Game state is separated by Telegram user ID.
+- This slice does not yet add XP, levels, leaderboard or achievements.

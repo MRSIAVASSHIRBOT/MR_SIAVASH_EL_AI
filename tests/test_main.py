@@ -596,7 +596,7 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
     assert [call[1]["chat_id"] for call in api.calls[1:]] == [100, 900]
     public_names = {item["command"] for item in api.calls[0][0]}
     owner_names = {item["command"] for item in api.calls[1][0]}
-    assert public_names == {"start", "help", "draw", "poll", "quiz", "irnid"}
+    assert public_names == {"start", "help", "draw", "poll", "quiz", "irnid", "wordle"}
     assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
 
 
@@ -2664,3 +2664,10 @@ def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
     persisted = ReminderStore(reminder_path)
     assert persisted.list_for_user(123)[0].reminder_id == reminder.reminder_id
     assert persisted.list_for_user(123)[0].status == "sent"
+
+
+def test_wordle_is_available_in_public_and_owner_command_menus():
+    public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
+    owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
+    assert "wordle" in public_names
+    assert "wordle" in owner_names
