@@ -1184,6 +1184,7 @@ test("native runtime requires Workers AI and the existing encryption secret for 
     service: "mr-siavash-el-ai-edge",
   });
 
+  env.NATIVE_DB = env.DB;
   env.AI = { run: async () => ({ response: "test" }) };
   env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
   const ready = await worker.fetch(new Request("https://edge.test/ready"), env);
@@ -1199,6 +1200,7 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
   const d1 = createMemoryD1();
   env.DB = d1.DB;
   env.TELEGRAM_RUNTIME_MODE = "native";
+  env.NATIVE_DB = d1.DB;
   env.AI = { run: async () => ({ response: "unused" }) };
   env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
   const telegramRequests = [];
