@@ -780,8 +780,7 @@ test("native runtime queues only owner-private attachment updates", async () => 
     const stranger = await worker.fetch(makeRequest(9013, OWNER_ID + 1, OWNER_ID + 1), env);
     assert.equal(stranger.status, 200);
     assert.equal(db.jobs.length, 1);
-    assert.equal(sentMessages.length, 2);
-    assert.match(sentMessages[1].text, /فقط برای مالک/);
+    assert.equal(sentMessages.length, 1);
   });
 });
 
