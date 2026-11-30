@@ -1405,7 +1405,7 @@ test("native /pair CODE enters the encrypted queue while /start stays on the nat
         message: {
           from: { id: 123456789 },
           chat: { id: 123456789, type: "private" },
-          text: "/pair ${"P".repeat(32)}",
+          text: "/pair " + "P".repeat(32),
         },
       }),
     }), env);
