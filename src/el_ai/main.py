@@ -11,6 +11,7 @@ import os
 import re
 import signal
 import time
+from pathlib import Path
 from uuid import UUID
 
 from dotenv import load_dotenv
@@ -2751,7 +2752,7 @@ def main() -> None:
     parser.add_argument(
         "command",
         nargs="?",
-        choices=("run", "doctor", "agent-token"),
+        choices=("run", "doctor", "agent-token", "client-id"),
         default="run",
     )
     parser.add_argument(
@@ -2773,6 +2774,17 @@ def main() -> None:
         if args.json_output:
             parser.error("--json is only supported with the doctor command")
         _agent_token_command(args.agent_token_action)
+        return
+    if args.command == "client-id":
+        if args.agent_token_action is not None or args.json_output:
+            parser.error("client-id does not accept additional arguments")
+        try:
+            client_id = load_or_create_client_id(
+                Path(os.getenv("EL_AI_STATE_DIR", "./data")).expanduser()
+            )
+        except InstanceIdentityError as exc:
+            raise SystemExit("EL_AI client identity is unavailable") from exc
+        print(f"EL_AI client ID: {client_id}")
         return
     if args.agent_token_action is not None:
         parser.error("run does not accept a second positional argument")
