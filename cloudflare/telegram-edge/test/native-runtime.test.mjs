@@ -29,7 +29,8 @@ function update(text, overrides = {}) {
 class MemoryD1 {
   constructor() {
     this.messages = [];
-    this.rate = null;
+    this.rates = new Map();
+    this.conversationReads = 0;
   }
 
   prepare(sql) {
@@ -42,10 +43,13 @@ class MemoryD1 {
       },
       async all() {
         if (sql.includes("FROM native_conversation_messages")) {
+          db.conversationReads += 1;
+          const [scope, limit] = this.values;
           return {
-            results: [...db.messages]
+            results: db.messages
+              .filter((item) => item.owner_scope === scope)
               .sort((a, b) => b.created_at - a.created_at)
-              .slice(0, 8)
+              .slice(0, limit)
               .map(({ role, payload_ciphertext }) => ({ role, payload_ciphertext })),
           };
         }
@@ -61,12 +65,14 @@ class MemoryD1 {
         }
         if (sql.includes("native_rate_limits")) {
           const [scope, windowStart] = this.values;
-          if (!db.rate || db.rate.owner_scope !== scope || db.rate.window_start !== windowStart) {
-            db.rate = { owner_scope: scope, window_start: windowStart, request_count: 1 };
+          let rate = db.rates.get(scope);
+          if (!rate || rate.window_start !== windowStart) {
+            rate = { owner_scope: scope, window_start: windowStart, request_count: 1 };
           } else {
-            db.rate.request_count += 1;
+            rate.request_count += 1;
           }
-          return { request_count: db.rate.request_count };
+          db.rates.set(scope, rate);
+          return { request_count: rate.request_count };
         }
         throw new Error("unexpected query");
       },
@@ -111,10 +117,18 @@ test("parses Telegram commands with optional bot suffix", () => {
   });
 });
 
-test("authorizes only the configured owner in a private chat", () => {
-  assert.equal(authorizeNativeMessage(update("سلام"), String(OWNER_ID)).userId, OWNER_ID);
+test("authorizes any user in their own private chat and marks owner status", () => {
+  const owner = authorizeNativeMessage(update("سلام"), String(OWNER_ID));
+  assert.equal(owner.userId, OWNER_ID);
+  assert.equal(owner.isOwner, true);
+  const publicUser = authorizeNativeMessage(
+    { update_id: 502, message: { text: "سلام", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } } },
+    String(OWNER_ID),
+  );
+  assert.equal(publicUser.userId, 987654321);
+  assert.equal(publicUser.isOwner, false);
   assert.equal(
-    authorizeNativeMessage(update("سلام", { from: { id: 987654321 } }), String(OWNER_ID)),
+    authorizeNativeMessage({ update_id: 503, message: { text: "سلام", from: { id: 987654321 }, chat: { id: CHAT_ID, type: "private" } } }, String(OWNER_ID)),
     null,
   );
   assert.equal(
@@ -122,6 +136,7 @@ test("authorizes only the configured owner in a private chat", () => {
     null,
   );
 });
+
 
 test("rejects empty and oversized owner messages", () => {
   assert.equal(authorizeNativeMessage(update("   "), String(OWNER_ID)), null);
@@ -169,18 +184,67 @@ test("processes an owner message with AI and persists only ciphertext", async ()
   assert.equal(modelInput.messages.at(-1).content, "سلام، خودت را معرفی کن");
 });
 
-test("does not call AI or persist messages from a non-owner or group chat", async () => {
+test("public private-chat users receive AI replies without reading or storing conversation history", async () => {
   const db = new MemoryD1();
-  const env = environment(db);
-  let calls = 0;
-  const nonOwner = update("hello", { from: { id: 999 } });
-  const group = update("hello", { chat: { id: -1001, type: "group" } });
-  const deps = { runAI: async () => { calls += 1; }, sendMessage: async () => {} };
-  assert.equal((await handleNativeTelegramUpdate(env, nonOwner, deps)).status, "ignored");
-  assert.equal((await handleNativeTelegramUpdate(env, group, deps)).status, "ignored");
-  assert.equal(calls, 0);
+  db.messages.push({ owner_scope: "owner", update_id: 400, role: "user", payload_ciphertext: "owner-only-ciphertext", created_at: 10 });
+  const sent = [];
+  let modelInput;
+  const publicUpdate = { update_id: 502, message: { text: "سلام، من کاربر عمومی هستم", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } } };
+  const result = await handleNativeTelegramUpdate(environment(db), publicUpdate, {
+    now: () => 1_800_000_000_000,
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
+    runAI: async (_env, _model, input) => { modelInput = input; return { response: "پاسخ کاربر عمومی" }; },
+  });
+  assert.equal(result.status, "replied");
+  assert.deepEqual(sent, [{ chatId: 987654321, text: "پاسخ کاربر عمومی" }]);
+  assert.equal(modelInput.messages.length, 2);
+  assert.equal(modelInput.messages.at(-1).content, "سلام، من کاربر عمومی هستم");
+  assert.equal(db.conversationReads, 0);
+  assert.equal(db.messages.length, 1);
+  assert.equal(db.rates.get("user:987654321").request_count, 1);
+  assert.equal(db.rates.get("global").request_count, 1);
+});
+
+test("public users can use public commands but cannot invoke owner data commands or group chats", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  let modelCalls = 0;
+  const deps = { runAI: async () => { modelCalls += 1; return { response: "ok" }; }, sendMessage: async (_env, _chatId, text) => sent.push(text) };
+  const help = await handleNativeTelegramUpdate(environment(db), { update_id: 510, message: { text: "/help", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
+  const ownerCommand = await handleNativeTelegramUpdate(environment(db), { update_id: 511, message: { text: "/tasks", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
+  const group = await handleNativeTelegramUpdate(environment(db), { update_id: 512, message: { text: "hello", from: { id: 999 }, chat: { id: -1001, type: "group" } } }, deps);
+  assert.equal(help.status, "replied");
+  assert.match(sent[0], /\/status/);
+  assert.doesNotMatch(sent[0], /\/tasks|\/memory|\/clear/);
+  assert.equal(ownerCommand.status, "owner_only");
+  assert.equal(group.status, "ignored");
+  assert.equal(modelCalls, 0);
   assert.equal(db.messages.length, 0);
 });
+
+test("public users have isolated request limits and the service has a global safety cap", async () => {
+  const db = new MemoryD1();
+  let modelCalls = 0;
+  const deps = { runAI: async () => { modelCalls += 1; return { response: "ok" }; }, sendMessage: async () => {} };
+  for (let index = 0; index < 8; index += 1) {
+    const result = await handleNativeTelegramUpdate(environment(db), { update_id: 600 + index, message: { text: "hello", from: { id: 1001 }, chat: { id: 1001, type: "private" } } }, { ...deps, now: () => 1_800_000_000_000 });
+    assert.equal(result.status, "replied");
+  }
+  const ninth = await handleNativeTelegramUpdate(environment(db), { update_id: 608, message: { text: "hello", from: { id: 1001 }, chat: { id: 1001, type: "private" } } }, { ...deps, now: () => 1_800_000_000_000 });
+  assert.equal(ninth.status, "rate_limited");
+  const otherUser = await handleNativeTelegramUpdate(environment(db), { update_id: 609, message: { text: "hello", from: { id: 1002 }, chat: { id: 1002, type: "private" } } }, { ...deps, now: () => 1_800_000_000_000 });
+  assert.equal(otherUser.status, "replied");
+  assert.equal(db.rates.get("user:1001").request_count, 9);
+  assert.equal(db.rates.get("user:1002").request_count, 1);
+  assert.equal(db.rates.get("global").request_count, 9);
+  for (let index = 0; index < 51; index += 1) {
+    await handleNativeTelegramUpdate(environment(db), { update_id: 700 + index, message: { text: "hello", from: { id: 2000 + index }, chat: { id: 2000 + index, type: "private" } } }, { ...deps, now: () => 1_800_000_000_000 });
+  }
+  const overGlobal = await handleNativeTelegramUpdate(environment(db), { update_id: 751, message: { text: "hello", from: { id: 3000 }, chat: { id: 3000, type: "private" } } }, { ...deps, now: () => 1_800_000_000_000 });
+  assert.equal(overGlobal.status, "global_rate_limited");
+  assert.equal(modelCalls, 60);
+});
+
 
 test("clears only the native owner's encrypted conversation", async () => {
   const db = new MemoryD1();
