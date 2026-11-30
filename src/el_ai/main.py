@@ -97,7 +97,7 @@ BRIDGE_OWNER_COMMANDS = frozenset({
 
 OWNER_AGENT_COMMANDS = frozenset({
     "/winstatus", "/winprocesses", "/wintasks", "/winopen", "/wincancel",
-    "/winfiles", "/winread", "/winwrite", "/windelete", "/winstop", "/winconfirm",
+    "/winfiles", "/winread", "/winwrite", "/windelete", "/winstop", "/winconfirm", "/windiag",
 })
 
 
@@ -2125,6 +2125,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "windelete", "description": "حذف فایل با تأیید دو مرحله‌ای"},
     {"command": "winstop", "description": "توقف عادی برنامه مجاز با تأیید دو مرحله‌ای"},
     {"command": "winconfirm", "description": "تأیید نهایی عملیات ویندوز"},
+    {"command": "windiag", "description": "اجرای ابزار تشخیصی ثابت Python یا PowerShell"},
     {"command": "health", "description": "سلامت و آمار ربات"},
     {"command": "site", "description": "پرسش از دانش سایت"},
 )
