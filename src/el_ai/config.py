@@ -88,6 +88,27 @@ def _public_url(raw: str | None, default: str, name: str) -> str:
     return value.rstrip("/")
 
 
+def _loopback_http_url(raw: str | None, default: str, name: str) -> str:
+    value = (raw or default).strip()
+    parsed = urlsplit(value)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ConfigurationError(f"{name} contains an invalid port") from exc
+    if (
+        parsed.scheme != "http"
+        or (parsed.hostname or "").lower() not in {"127.0.0.1", "localhost", "::1"}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or (port is not None and not 1 <= port <= 65535)
+    ):
+        raise ConfigurationError(f"{name} must be an HTTP loopback origin")
+    return f"http://{parsed.netloc}"
+
+
 _RENDER_PRIVATE_HOST = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
@@ -176,6 +197,8 @@ class Settings:
     hub_integration_enabled: bool = False
     hub_allow_remote: bool = False
     hub_allow_render_private_network: bool = False
+    local_agent_control_enabled: bool = False
+    local_agent_api_base_url: str = "http://127.0.0.1:8765"
     site_public_api_base_url: str = "https://mr-siavash-ai-gateway.mrsiavashirbot.workers.dev"
     site_public_web_base_url: str = "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI"
     telegram_business_updates_enabled: bool = False
@@ -220,6 +243,20 @@ class Settings:
         )
         if hub_enabled and hub_url is None:
             raise ConfigurationError("HUB_API_BASE_URL is required when Hub integration is enabled")
+        local_agent_enabled = _boolean("LOCAL_AGENT_CONTROL_ENABLED", False)
+        local_agent_url = (
+            _loopback_http_url(
+                os.getenv("EL_AGENT_API_BASE_URL"),
+                "http://127.0.0.1:8765",
+                "EL_AGENT_API_BASE_URL",
+            )
+            if local_agent_enabled
+            else "http://127.0.0.1:8765"
+        )
+        if local_agent_enabled and transport != "cloudflare_bridge":
+            raise ConfigurationError(
+                "LOCAL_AGENT_CONTROL_ENABLED requires cloudflare_bridge transport"
+            )
         owner_ids = _owner_ids(os.getenv("TELEGRAM_OWNER_IDS"))
         business_updates_enabled = _boolean("TELEGRAM_BUSINESS_UPDATES_ENABLED", False)
         if business_updates_enabled and transport != "local_polling":
@@ -235,9 +272,10 @@ class Settings:
                 raise ConfigurationError(
                     "TELEGRAM_OWNER_IDS is required for cloudflare_bridge transport"
                 )
-            if not hub_enabled:
+            if not (hub_enabled or local_agent_enabled):
                 raise ConfigurationError(
-                    "HUB_INTEGRATION_ENABLED=true is required for cloudflare_bridge transport"
+                    "cloudflare_bridge requires HUB_INTEGRATION_ENABLED=true or "
+                    "LOCAL_AGENT_CONTROL_ENABLED=true"
                 )
         return cls(
             telegram_bot_token=token,
@@ -262,6 +300,8 @@ class Settings:
             hub_integration_enabled=hub_enabled,
             hub_allow_remote=hub_allow_remote,
             hub_allow_render_private_network=hub_allow_render_private_network,
+            local_agent_control_enabled=local_agent_enabled,
+            local_agent_api_base_url=local_agent_url,
             site_public_api_base_url=_public_url(
                 os.getenv("SITE_PUBLIC_API_BASE_URL"),
                 "https://mr-siavash-ai-gateway.mrsiavashirbot.workers.dev",
