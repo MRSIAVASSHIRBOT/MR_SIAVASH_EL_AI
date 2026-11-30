@@ -349,7 +349,7 @@ async function readQueueSummary(env) {
 
 async function handleNativeBridgeCommand(env, update) {
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
-  if (!message) return false;
+  if (!message || message.chatId !== message.userId) return false;
   const { command, args } = parseNativeCommand(message.text);
   if (command === "/queue") {
     try {
@@ -357,7 +357,7 @@ async function handleNativeBridgeCommand(env, update) {
       await sendMessage(
         env,
         message.chatId,
-        `وضعیت صف اتصال محلی\\nدر انتظار: ${summary.pending_count}\\nفعال: ${summary.active_count}\\nقرنطینه: ${summary.quarantined_count}\\nاین آمار وضعیت صف را نشان می‌دهد، نه آنلاین‌بودن رایانه.`,
+        `وضعیت صف اتصال محلی\nدر انتظار: ${summary.pending_count}\nفعال: ${summary.active_count}\nقرنطینه: ${summary.quarantined_count}\nاین آمار وضعیت صف را نشان می‌دهد، نه آنلاین‌بودن رایانه.`,
       );
     } catch {
       await sendMessage(env, message.chatId, "خواندن وضعیت صف فعلاً ممکن نیست؛ هسته ابری ربات فعال است.");
@@ -370,7 +370,7 @@ async function handleNativeBridgeCommand(env, update) {
   if (command === "/pair") {
     const code = args[0] || "";
     if (args.length !== 1 || !/^[A-Za-z0-9_-]{32,128}$/.test(code)) {
-      await sendMessage(env, message.chatId, "روش استفاده: /pair CODE\\nکد باید از صفحه جفت‌سازی مالک در HUB و به‌صورت یک‌بارمصرف دریافت شود.");
+      await sendMessage(env, message.chatId, "روش استفاده: /pair CODE\nکد باید از صفحه جفت‌سازی مالک در HUB و به‌صورت یک‌بارمصرف دریافت شود.");
       return true;
     }
     payload = { command: "pair", pairing_code: code };
@@ -379,7 +379,7 @@ async function handleNativeBridgeCommand(env, update) {
       message.text.length > 4096 ||
       [...message.text].some((character) => {
         const code = character.codePointAt(0);
-        return (code < 32 && character !== "\\t") || code === 127;
+        return (code < 32 && character !== "\t") || code === 127;
       })
     ) {
       await sendMessage(env, message.chatId, "متن فرمان معتبر نیست؛ درخواست به صف افزوده نشد.");
