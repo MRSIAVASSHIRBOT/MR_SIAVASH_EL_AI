@@ -19,7 +19,7 @@ import httpx
 from el_ai.integrations.secrets import KeyringCredentialStore, SecretStoreError
 
 KEYRING_USERNAME = "local-agent-api-token"
-_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,128}$")
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,128}\\Z")
 _ALLOWED_APPS = frozenset({"notepad", "calculator", "explorer", "browser", "chatgpt"})
 _TASK_STATUSES = frozenset({
     "pending", "running", "completed", "failed", "cancelled",
@@ -401,15 +401,15 @@ async def handle_owner_local_agent_command(
             minutes = remainder // 60
             uptime_text = f"{days} روز، {hours} ساعت و {minutes} دقیقه"
             return (
-                "وضعیت عامل محلی ویندوز: متصل و پاسخ‌گو\\n"
-                "سیستم‌عامل: Windows\\n"
-                "نوع اجرا: محلی · بدون دسترسی ورودی شبکه\\n"
-                f"CPU: {metrics['cpu_percent']:.1f}%\\n"
-                f"RAM: {used_ram_gib:.1f}/{total_ram_gib:.1f} GiB ({metrics['memory_percent']:.1f}%)\\n"
-                f"Disk {metrics['disk_root']}: {used_disk_gib:.1f}/{total_disk_gib:.1f} GiB ({metrics['disk_percent']:.1f}%)\\n"
-                f"زمان روشن‌بودن: {uptime_text}\\n"
-                f"فرایندهای فعال: {metrics['process_count']}\\n"
-                f"برنامه‌های مجاز برای اجرا: {apps}\\n"
+                "وضعیت عامل محلی ویندوز: متصل و پاسخ‌گو\n"
+                "سیستم‌عامل: Windows\n"
+                "نوع اجرا: محلی · بدون دسترسی ورودی شبکه\n"
+                f"CPU: {metrics['cpu_percent']:.1f}%\n"
+                f"RAM: {used_ram_gib:.1f}/{total_ram_gib:.1f} GiB ({metrics['memory_percent']:.1f}%)\n"
+                f"Disk {str(metrics['disk_root']).rstrip(chr(92) + '/')}: {used_disk_gib:.1f}/{total_disk_gib:.1f} GiB ({metrics['disk_percent']:.1f}%)\n"
+                f"زمان روشن‌بودن: {uptime_text}\n"
+                f"فرایندهای فعال: {metrics['process_count']}\n"
+                f"برنامه‌های مجاز برای اجرا: {apps}\n"
                 "دسترسی Shell و اجرای آزاد: غیرفعال"
             )
         if command == "/winprocesses":
@@ -432,7 +432,7 @@ async def handle_owner_local_agent_command(
                     f"RAM: {memory_mib:.1f} MiB ({item['memory_percent']:.2f}%)"
                 )
             lines.append("این فهرست فقط‌خواندنی است؛ command line و مسیر فایل‌ها نمایش داده نمی‌شوند.")
-            return "\\n".join(lines)
+            return "\n".join(lines)
         if command == "/wintasks":
             limit = 10
             if argument:
