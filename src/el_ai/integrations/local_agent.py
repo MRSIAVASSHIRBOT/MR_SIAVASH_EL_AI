@@ -445,9 +445,42 @@ class LocalAgentClient:
         return {"task_id": normalized_id, "status": "cancelled"}
 
 
+class OwnerOperationConfirmations:
+    """Short-lived, owner-bound confirmation codes for mutating device operations."""
+
+    def __init__(self, *, ttl_seconds: int = 90) -> None:
+        if not 15 <= ttl_seconds <= 300:
+            raise ValueError("Confirmation lifetime must be between 15 and 300 seconds")
+        self._ttl = ttl_seconds
+        self._pending: dict[int, tuple[str, str, dict[str, object], float]] = {}
+
+    def issue(self, owner_id: int, action: str, payload: dict[str, object]) -> str:
+        if isinstance(owner_id, bool) or not isinstance(owner_id, int) or owner_id <= 0:
+            raise LocalAgentError("Owner identity is required for confirmation")
+        code = f"{secrets.randbelow(100_000_000):08d}"
+        self._pending[owner_id] = (code, action, dict(payload), time.monotonic() + self._ttl)
+        return code
+
+    def consume(self, owner_id: int, code: str) -> tuple[str, dict[str, object]] | None:
+        pending = self._pending.get(owner_id)
+        if pending is None:
+            return None
+        expected, action, payload, expires_at = pending
+        if time.monotonic() >= expires_at:
+            self._pending.pop(owner_id, None)
+            return None
+        if not isinstance(code, str) or not hmac.compare_digest(expected, code):
+            return None
+        self._pending.pop(owner_id, None)
+        return action, payload
+
+
 async def handle_owner_local_agent_command(
     client: LocalAgentClient | None,
     text: str,
+    *,
+    owner_id: int | None = None,
+    confirmations: OwnerOperationConfirmations | None = None,
 ) -> str:
     """Handle only fixed owner commands; never parse or execute free-form OS commands."""
     if client is None:
@@ -502,11 +535,93 @@ async def handle_owner_local_agent_command(
             for item in processes:
                 memory_mib = int(item["memory_rss_bytes"]) / (1024 ** 2)
                 lines.append(
-                    f"• {item['name']} | PID: {item['pid']} | "
-                    f"RAM: {memory_mib:.1f} MiB ({item['memory_percent']:.2f}%)"
+                    f"• {item['name']} | PID: {item['pid']} | RAM: {memory_mib:.1f} MiB"
                 )
             lines.append("این فهرست فقط‌خواندنی است؛ command line و مسیر فایل‌ها نمایش داده نمی‌شوند.")
             return "\n".join(lines)
+        if command == "/winfiles":
+            limit = 30
+            if argument:
+                try:
+                    limit = int(argument)
+                except ValueError:
+                    return "روش استفاده: /winfiles [1 تا 100]"
+            entries = await client.workspace_list(limit)
+            if not entries:
+                return "پوشه امن EL_AGENT خالی است."
+            lines = ["فایل‌های فضای کاری مجاز (Documents/MR_SIAVASH_EL_AGENT):"]
+            for entry in entries:
+                size = entry["size_bytes"]
+                size_text = "" if size is None else f" · {int(size) / 1024:.1f} KiB"
+                lines.append(f"• {entry['kind']}: {entry['name']}{size_text}")
+            return "\\n".join(lines)
+        if command == "/winread":
+            if not argument:
+                return "روش استفاده: /winread RELATIVE_PATH"
+            result = await client.workspace_read(argument)
+            content = result["content"]
+            if len(content) > 3000:
+                content = content[:3000] + "\\n… (ادامه فایل در تلگرام نمایش داده نشد)"
+            return f"محتوای {result['path']}:\\n{content}"
+        if command == "/winwrite":
+            if owner_id is None or confirmations is None:
+                return "تأیید مالک برای این عملیات در دسترس نیست."
+            relative_path, separator, content = argument.partition("|")
+            relative_path, content = relative_path.strip(), content.lstrip()
+            if not separator or not relative_path or not content:
+                return "روش استفاده: /winwrite RELATIVE_PATH | CONTENT"
+            if len(content.encode("utf-8")) > 1_000_000:
+                return "حجم متن بیش از ۱ مگابایت است."
+            code = confirmations.issue(owner_id, "workspace.write", {
+                "path": relative_path, "content": content,
+            })
+            return (
+                f"درخواست نوشتن فایل {relative_path} آماده است.\\n"
+                f"برای تأیید نهایی تا ۹۰ ثانیه دیگر بفرست: /winconfirm {code}\\n"
+                "برای لغو، هیچ کاری نکن؛ درخواست خودکار منقضی می‌شود."
+            )
+        if command == "/windelete":
+            if owner_id is None or confirmations is None or not argument:
+                return "روش استفاده: /windelete RELATIVE_PATH"
+            code = confirmations.issue(owner_id, "workspace.delete", {"path": argument})
+            return (
+                f"درخواست حذف فایل {argument} آماده است.\\n"
+                f"برای تأیید نهایی تا ۹۰ ثانیه دیگر بفرست: /winconfirm {code}"
+            )
+        if command == "/winstop":
+            if owner_id is None or confirmations is None:
+                return "تأیید مالک برای این عملیات در دسترس نیست."
+            fields = argument.split()
+            if len(fields) != 2 or not fields[0].isdigit():
+                return "روش استفاده: /winstop PID PROCESS_NAME"
+            pid = int(fields[0])
+            name = fields[1].casefold()
+            if name not in {"notepad.exe", "calc.exe", "calculatorapp.exe", "mspaint.exe"}:
+                return "فقط Notepad، Calculator و Paint قابل توقف هستند."
+            code = confirmations.issue(owner_id, "process.terminate", {
+                "pid": pid, "name": name,
+            })
+            return (
+                f"درخواست توقف عادی {name} با PID {pid} آماده است.\\n"
+                f"برای تأیید نهایی تا ۹۰ ثانیه دیگر بفرست: /winconfirm {code}"
+            )
+        if command == "/winconfirm":
+            if owner_id is None or confirmations is None:
+                return "تأیید مالک برای این عملیات در دسترس نیست."
+            pending = confirmations.consume(owner_id, argument)
+            if pending is None:
+                return "کد تأیید نامعتبر یا منقضی شده است؛ هیچ عملیاتی انجام نشد."
+            action, payload = pending
+            if action == "workspace.write":
+                result = await client.workspace_write(str(payload["path"]), str(payload["content"]))
+                return f"فایل با موفقیت ذخیره شد: {result['path']}"
+            if action == "workspace.delete":
+                result = await client.workspace_delete(str(payload["path"]))
+                return f"فایل حذف شد: {result['path']}"
+            if action == "process.terminate":
+                result = await client.terminate_process(int(payload["pid"]), str(payload["name"]))
+                return f"درخواست توقف عادی برنامه ثبت شد: {result['name']} · PID {result['pid']}"
+            return "نوع عملیات تأییدشده پشتیبانی نمی‌شود."
         if command == "/wintasks":
             limit = 10
             if argument:
