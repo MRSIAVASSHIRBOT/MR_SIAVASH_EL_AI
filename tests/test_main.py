@@ -598,6 +598,7 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
     owner_names = {item["command"] for item in api.calls[1][0]}
     assert public_names == {"start", "help", "draw", "poll", "quiz", "irnid"}
     assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
+    assert {"winstatus", "wintasks", "winopen", "wincancel"} <= owner_names
 
 
 def test_command_menu_registration_continues_after_one_owner_scope_failure():
