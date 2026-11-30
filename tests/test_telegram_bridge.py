@@ -515,7 +515,7 @@ async def test_renew_signs_the_exact_job_lease():
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.append(request)
-        payload = json.loads(_assert_signature(request))
+        _assert_signature(request)
         return httpx.Response(200, json={"ok": True})
 
     client = TelegramBridgeClient(
