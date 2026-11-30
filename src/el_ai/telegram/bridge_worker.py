@@ -130,6 +130,7 @@ class TelegramBridgeWorker:
         idle_seconds: float = 1.0,
         min_backoff_seconds: float = 1.0,
         max_backoff_seconds: float = 30.0,
+        lease_renew_seconds: float = 20.0,
         metrics: BridgeWorkerMetrics | None = None,
     ) -> None:
         if not _valid_seconds(idle_seconds, maximum=60):
@@ -140,11 +141,14 @@ class TelegramBridgeWorker:
             or max_backoff_seconds < min_backoff_seconds
         ):
             raise ValueError("Bridge worker backoff bounds are invalid")
+        if not _valid_seconds(lease_renew_seconds, maximum=45):
+            raise ValueError("Bridge worker lease renewal interval must be between 0 and 45 seconds")
         self._client = client
         self._handler = handler
         self._idle_seconds = idle_seconds
         self._min_backoff = min_backoff_seconds
         self._max_backoff = max_backoff_seconds
+        self._lease_renew_seconds = lease_renew_seconds
         self._metrics = metrics or BridgeWorkerMetrics()
 
     async def _wait_or_stop(self, stop: asyncio.Event, delay: float) -> None:
@@ -172,8 +176,26 @@ class TelegramBridgeWorker:
                     task.cancel()
             await asyncio.gather(pull_task, stop_task, return_exceptions=True)
 
+    async def _renew_until_handler_done(
+        self,
+        job: BridgeJob,
+        handler_task: asyncio.Task[str],
+    ) -> None:
+        """Renew a lease before expiry while a bounded long-running handler is active."""
+        while not handler_task.done():
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(handler_task),
+                    timeout=self._lease_renew_seconds,
+                )
+                return
+            except TimeoutError:
+                if handler_task.done():
+                    return
+                await self._client.renew(job)
+
     async def _handle_or_stop(self, stop: asyncio.Event, job: BridgeJob) -> str | object:
-        """Cancel application work on shutdown and leave the edge lease unacknowledged."""
+        """Cancel work on shutdown and renew its lease until processing finishes."""
         async def invoke_handler() -> str:
             # The Bridge job UUID is stable across lease retries. ContextVars flow
             # into HubClient calls made by this handler task and are reset on exit.
@@ -182,23 +204,34 @@ class TelegramBridgeWorker:
 
         handler_task = asyncio.create_task(invoke_handler())
         stop_task = asyncio.create_task(stop.wait())
+        heartbeat_task = asyncio.create_task(
+            self._renew_until_handler_done(job, handler_task)
+        )
         try:
             done, _pending = await asyncio.wait(
-                (handler_task, stop_task),
+                (handler_task, stop_task, heartbeat_task),
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            # A completed handler result is authoritative. If only shutdown is
-            # ready, cancel the handler and leave the lease unacknowledged.
             if handler_task in done:
                 return await handler_task
             if stop_task in done:
                 return _STOPPED
+            if heartbeat_task in done:
+                # A failed renewal means ownership may have expired. Cancel the
+                # handler rather than risk uploading or acknowledging stale work.
+                await heartbeat_task
+                return await handler_task
             return _STOPPED
         finally:
-            for task in (handler_task, stop_task):
+            for task in (handler_task, stop_task, heartbeat_task):
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(handler_task, stop_task, return_exceptions=True)
+            await asyncio.gather(
+                handler_task,
+                stop_task,
+                heartbeat_task,
+                return_exceptions=True,
+            )
 
     async def run(self, stop: asyncio.Event) -> None:
         """Run until stop is set; always emit aggregate metrics and close the client."""
