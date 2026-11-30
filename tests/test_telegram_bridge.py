@@ -228,6 +228,19 @@ def test_bridge_client_requires_https_and_a_strong_shared_secret():
     "timeout_seconds",
     [True, False, "8", 0, 2, 31, float("nan"), float("inf"), float("-inf"), 10**1000],
 )
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://bridge.example.test/telegram/webhook",
+        "https://bridge.example.test/bridge/pull",
+        "https://user:pass@bridge.example.test",
+    ],
+)
+def test_bridge_client_rejects_non_origin_urls(base_url):
+    with pytest.raises(ValueError, match="Bridge URL"):
+        TelegramBridgeClient(base_url, SECRET)
+
+
 def test_bridge_client_rejects_non_numeric_non_finite_or_unbounded_timeouts(timeout_seconds):
     with pytest.raises(ValueError, match="Bridge timeout"):
         TelegramBridgeClient(
