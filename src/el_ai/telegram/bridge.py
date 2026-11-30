@@ -315,6 +315,7 @@ class TelegramBridgeClient:
                 path,
                 content=body,
                 headers=headers,
+                timeout=httpx.Timeout(30),
             ) as response:
                 if response.status_code != 200:
                     raise TelegramBridgeError(
@@ -452,6 +453,7 @@ class TelegramBridgeClient:
                 path,
                 content=body,
                 headers=headers,
+                timeout=httpx.Timeout(30),
             ) as response:
                 response.raise_for_status()
                 result = await self._decode_response(response)
