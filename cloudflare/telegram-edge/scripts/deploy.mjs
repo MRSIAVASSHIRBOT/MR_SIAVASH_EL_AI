@@ -1,0 +1,153 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+const commitSha = process.env.GITHUB_SHA;
+const workerName = "mr-siavash-el-ir-bot";
+const compatibilityDate = "2026-11-11";
+const expectedBindings = [
+  ["AI", "ai"],
+  ["AI_MODEL", "plain_text"],
+  ["ALLOWED_TELEGRAM_USER_ID", "plain_text"],
+  ["BRIDGE_SHARED_SECRET", "secret_text"],
+  ["DB", "d1"],
+  ["NATIVE_DB", "d1"],
+  ["QUEUE_ENCRYPTION_KEY", "secret_text"],
+  ["TELEGRAM_BOT_TOKEN", "secret_text"],
+  ["TELEGRAM_RUNTIME_MODE", "plain_text"],
+  ["TELEGRAM_WEBHOOK_SECRET", "secret_text"],
+  ["TELEGRAM_WEBHOOK_URL", "plain_text"],
+  ["WEBHOOK_SETUP_SECRET", "secret_text"],
+];
+const keepBindingTypes = ["ai", "d1", "plain_text", "secret_text"];
+
+if (!accountId || !/^[a-f0-9]{32}$/i.test(accountId)) {
+  throw new Error("CLOUDFLARE_ACCOUNT_ID is missing or malformed.");
+}
+if (!apiToken) throw new Error("CLOUDFLARE_API_TOKEN is not configured.");
+if (!commitSha || !/^[a-f0-9]{40}$/i.test(commitSha)) {
+  throw new Error("GITHUB_SHA is missing or malformed.");
+}
+
+const basePath = `/accounts/${accountId}/workers/scripts/${workerName}`;
+async function api(method, path, body) {
+  const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+      ...(body instanceof FormData ? {} : body ? { "content-type": "application/json" } : {}),
+    },
+    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+  });
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`Cloudflare API returned a non-JSON response (HTTP ${response.status}).`);
+  }
+  if (!response.ok || payload.success !== true) {
+    const code = payload.errors?.[0]?.code;
+    throw new Error(`Cloudflare API ${method} failed (HTTP ${response.status}${code ? `, code ${code}` : ""}).`);
+  }
+  return payload.result;
+}
+function bindingInventory(bindings) {
+  return (bindings || []).map(({ name, type }) => [name, type].join(":")).sort();
+}
+function assertBindings(bindings, label) {
+  const actual = bindingInventory(bindings);
+  const expected = expectedBindings.map(([name, type]) => `${name}:${type}`).sort();
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`${label}: Worker binding inventory changed; deployment stopped safely.`);
+  }
+}
+function activeVersion(deployments) {
+  const latest = deployments?.[0];
+  const versions = latest?.versions || [];
+  if (!latest || versions.length !== 1 || versions[0].percentage !== 100) {
+    throw new Error("Current production deployment is not a single 100% version; deployment stopped safely.");
+  }
+  return versions[0].version_id;
+}
+
+const settingsBefore = await api("GET", `${basePath}/settings`);
+assertBindings(settingsBefore.bindings, "Pre-deploy check");
+
+const schedulesBefore = await api("GET", `${basePath}/schedules`);
+const cronBefore = (schedulesBefore.schedules || []).map((item) => item.cron).sort();
+
+const deploymentsBefore = await api("GET", `${basePath}/deployments`);
+const previousVersionId = activeVersion(deploymentsBefore.deployments);
+
+const tempDir = mkdtempSync(join(tmpdir(), "el-ai-worker-"));
+try {
+  const outputFile = join(tempDir, "worker.js");
+  const sourceFile = resolve("src/index.js");
+  const build = spawnSync(
+    "npx",
+    ["--yes", "esbuild@0.25.12", sourceFile, "--bundle", "--format=esm", "--platform=browser", "--target=es2022", `--outfile=${outputFile}`],
+    { cwd: process.cwd(), encoding: "utf8", stdio: "pipe" },
+  );
+  if (build.status !== 0) {
+    throw new Error(`Worker bundle failed: ${(build.stderr || "esbuild failed").slice(0, 1200)}`);
+  }
+
+  const metadata = {
+    main_module: "worker.js",
+    compatibility_date: compatibilityDate,
+    compatibility_flags: [],
+    usage_model: "standard",
+    keep_bindings: keepBindingTypes,
+    annotations: {
+      "workers/commit_sha": commitSha,
+      "workers/repository_url": "https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI",
+      "workers/message": `GitHub Actions production deploy ${commitSha.slice(0, 7)}`,
+    },
+  };
+  const form = new FormData();
+  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }), "metadata.json");
+  form.append("worker.js", new Blob([readFileSync(outputFile)], { type: "application/javascript+module" }), "worker.js");
+
+  const uploaded = await api("POST", `${basePath}/versions`, form);
+  const versionId = uploaded?.id;
+  if (!versionId) throw new Error("Cloudflare did not return a Worker version ID.");
+
+  const version = await api("GET", `${basePath}/versions/${versionId}`);
+  assertBindings(version.resources?.bindings, "Uploaded-version verification");
+
+  const deploymentsImmediatelyBefore = await api("GET", `${basePath}/deployments`);
+  const stillActiveVersionId = activeVersion(deploymentsImmediatelyBefore.deployments);
+  if (stillActiveVersionId !== previousVersionId) {
+    throw new Error("Production changed during this run; uploaded version was not promoted.");
+  }
+
+  await api("POST", `${basePath}/deployments`, {
+    strategy: "percentage",
+    versions: [{ version_id: versionId, percentage: 100 }],
+    annotations: {
+      "workers/message": `GitHub Actions deploy ${commitSha.slice(0, 7)}`,
+    },
+  });
+
+  const [deploymentsAfter, settingsAfter, schedulesAfter] = await Promise.all([
+    api("GET", `${basePath}/deployments`),
+    api("GET", `${basePath}/settings`),
+    api("GET", `${basePath}/schedules`),
+  ]);
+  const latest = deploymentsAfter.deployments?.[0];
+  if (latest?.versions?.length !== 1 || latest.versions[0].version_id !== versionId || latest.versions[0].percentage !== 100) {
+    throw new Error("Post-deploy verification failed: new version is not serving 100% traffic.");
+  }
+  assertBindings(settingsAfter.bindings, "Post-deploy check");
+  const cronAfter = (schedulesAfter.schedules || []).map((item) => item.cron).sort();
+  if (JSON.stringify(cronBefore) !== JSON.stringify(cronAfter)) {
+    throw new Error("Cron schedule changed unexpectedly; investigate the deployment.");
+  }
+
+  console.log(`Deployed Worker version ${versionId} for commit ${commitSha.slice(0, 7)}; bindings and Cron schedules verified.`);
+} finally {
+  rmSync(tempDir, { recursive: true, force: true });
+}
