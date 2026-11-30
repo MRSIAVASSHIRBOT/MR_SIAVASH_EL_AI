@@ -565,8 +565,8 @@ test("owner PDF attachment crosses encrypted queue and signed binary bridge with
     QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
     DB: db,
   };
-  const inputDocument = Buffer.from("%PDF-1.7\\ninbound-pdf");
-  const outputDocument = Buffer.from("%PDF-1.7\\ncompressed-pdf");
+  const inputDocument = Buffer.from("%PDF-1.7\ninbound-pdf");
+  const outputDocument = Buffer.from("%PDF-1.7\ncompressed-pdf");
 
   await withTelegramFileFetchMock(inputDocument, async (telegramCalls) => {
     const update = {
