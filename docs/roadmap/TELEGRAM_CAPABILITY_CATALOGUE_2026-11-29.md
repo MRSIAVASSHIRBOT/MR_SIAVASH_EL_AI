@@ -228,3 +228,25 @@ Capability #18 has a secure ZIP creation/extraction core, but is **not yet a Tel
 - Cross-platform path checks reject traversal segments, absolute paths, Windows separators/device names and unsafe components.
 - The core has no network access and reads no arbitrary source filesystem paths.
 - Telegram document intake/download, user-facing ZIP commands, archive retention and production acceptance remain unimplemented; therefore capability #18 remains **partial**.
+
+
+## PDF processing core — partial file-processing foundation
+
+Capability #16 has a bounded, in-memory PDF processing core:
+- Merge 2–10 PDF documents, split using zero-based half-open page ranges, and re-encode page content streams for compression.
+- Enforce input/output byte limits and per-document/aggregate page limits.
+- Reject encrypted documents, malformed PDF structures, root-level automatic actions, JavaScript name trees and embedded-file name trees.
+- The module accepts bytes only and does not access local filesystem paths.
+- Telegram document ingress, user-facing commands and real-device/production file acceptance remain pending; #16 therefore remains partial.
+
+
+## Image, GIF, QR and OCR processing cores — partial
+
+Capabilities #4, #5, #8 and #20 now have bounded local processing primitives:
+- Image editing supports crop, 90/180/270-degree rotation, grayscale/blur/sharpen/autocontrast filters and a bounded watermark.
+- GIF conversion emits animated WebP with frame-count, cumulative-pixel, duration and output-byte limits.
+- QR and barcode decoding uses a local ZXing binding; decoded values are returned as text only and are not opened or fetched.
+- OCR uses pytesseract with an explicit Persian/English language allow-list, a 12-second timeout and a bounded result length. It fails closed when Tesseract or the requested trained language data is absent.
+- All inputs are bytes-only and bounded by input size and decoded pixel count; no network requests are made.
+- Dependencies include Pillow, zxing-cpp and pytesseract; QR test fixtures use qrcode. Tesseract and Persian `fas` trained data remain host-level prerequisites.
+- Telegram file ingress, user-facing routing, sticker registration, OCR confidence UI and production acceptance remain outstanding; these capabilities remain partial.
