@@ -53,6 +53,12 @@ jobs:
         run: pytest
       - name: Check Node.js runtime
         run: node --version
+      - name: Validate deployment script syntax
+        working-directory: cloudflare/telegram-edge
+        run: node --check scripts/deploy.mjs
+      - name: Validate production Worker bundle
+        working-directory: cloudflare/telegram-edge
+        run: npx --yes esbuild@0.25.12 src/index.js --bundle --format=esm --platform=browser --target=es2022 --outfile=/tmp/el-ai-worker.js
       - name: Worker tests
         working-directory: cloudflare/telegram-edge
         run: npm test
