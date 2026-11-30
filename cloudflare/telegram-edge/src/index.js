@@ -1,3 +1,5 @@
+import { handleNativeTelegramUpdate, runNativeScheduled } from "./native.js";
+
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_NETWORK_ERROR_CODES = new Set([
   "EAI_AGAIN",
@@ -259,6 +261,21 @@ function validateBridgeEnvironment(env) {
     }
   } catch {
     return "Queue encryption key format is invalid";
+  }
+  return null;
+}
+
+function validateNativeEnvironment(env) {
+  if (!env.AI || typeof env.AI.run !== "function") return "Workers AI binding is missing";
+  if (!/^[A-Za-z0-9_-]{43}$/.test(String(env.QUEUE_ENCRYPTION_KEY || ""))) {
+    return "Conversation encryption key is missing or invalid";
+  }
+  try {
+    if (base64UrlToBytes(env.QUEUE_ENCRYPTION_KEY).byteLength !== 32) {
+      return "Conversation encryption key must encode exactly 32 bytes";
+    }
+  } catch {
+    return "Conversation encryption key is invalid";
   }
   return null;
 }
@@ -525,9 +542,10 @@ export default {
       return json({ status: "ok", service: "mr-siavash-el-ir-bot-edge" });
     }
     if (request.method === "GET" && url.pathname === "/ready") {
-      const ready = validateTelegramEnvironment(env) === null;
+      const nativeReady = env.TELEGRAM_RUNTIME_MODE !== "native" || validateNativeEnvironment(env) === null;
+      const ready = validateTelegramEnvironment(env) === null && nativeReady;
       return json(
-        { status: ready ? "ready" : "not_ready", service: "mr-siavash-el-ir-bot-edge" },
+        { status: ready ? "ready" : "not_ready", service: "mr-siavash-el-ai-edge" },
         ready ? 200 : 503,
       );
     }
@@ -581,7 +599,11 @@ export default {
         claim = await claimUpdate(env, update.update_id);
         if (claim === "done") return json({ ok: true, duplicate: true });
         if (claim === "busy") return json({ error: "update_in_progress" }, 503);
-        await handleTelegramMessage(env, update);
+        if (env.TELEGRAM_RUNTIME_MODE === "native") {
+          await handleNativeTelegramUpdate(env, update);
+        } else {
+          await handleTelegramMessage(env, update);
+        }
         await completeUpdate(env, update.update_id);
         return json({ ok: true });
       } catch (error) {
@@ -631,6 +653,13 @@ export default {
       env.DB.prepare("DELETE FROM telegram_jobs WHERE state='done' AND updated_at < unixepoch()-604800").run(),
       env.DB.prepare("DELETE FROM bridge_nonces WHERE expires_at < unixepoch()").run(),
     ]);
+    if (env.TELEGRAM_RUNTIME_MODE === "native") {
+      try {
+        await runNativeScheduled(env);
+      } catch {
+        console.error(JSON.stringify({ event: "native_retention_cleanup_failed" }));
+      }
+    }
     try {
       const info = await telegramCall(env, "getWebhookInfo", {});
       if (info?.url !== webhookUrl) {
