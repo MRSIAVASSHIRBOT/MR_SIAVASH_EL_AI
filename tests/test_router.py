@@ -167,6 +167,7 @@ def test_windows_agent_commands_are_documented_for_owner_only():
     assert "/windelete PATH" in owner_help
     assert "/winstop PID NAME" in owner_help
     assert "/winconfirm CODE" in owner_help
+    assert "/windiag [SCRIPT_ID]" in owner_help
     assert "/winstatus" not in public_help
     assert "/winprocesses" not in public_help
     assert "/wintasks" not in public_help
@@ -178,3 +179,4 @@ def test_windows_agent_commands_are_documented_for_owner_only():
     assert "/windelete" not in public_help
     assert "/winstop" not in public_help
     assert "/winconfirm" not in public_help
+    assert "/windiag" not in public_help
