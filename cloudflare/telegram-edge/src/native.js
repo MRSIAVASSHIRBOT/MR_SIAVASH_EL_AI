@@ -461,6 +461,10 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "replied" };
   }
   if (command && !message.isOwner) {
+    await reply(env, message.chatId, "این دستور فقط برای مالک ربات فعال است. برای امکانات عمومی /help را ببین.", deps);
+    return { status: "owner_only" };
+  }
+  if (command === "/clear") {
     if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
       await reply(env, message.chatId, "ذخیره‌سازی فعلاً در دسترس نیست.", deps);
       return { status: "unavailable" };
@@ -471,6 +475,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "تاریخچه گفت‌وگوی ذخیره‌شده پاک شد.", deps);
     return { status: "cleared" };
   }
+
   if (command === "/task") return handleTaskCommand(env, message, deps, nowMs);
   if (command === "/tasks") return listTasks(env, message, deps);
   if (command === "/done") return completeTask(env, message, deps, nowMs);
