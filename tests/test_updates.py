@@ -37,6 +37,7 @@ def test_parser_keeps_valid_non_text_messages_for_the_router():
     assert parsed.message == {
         "chat": {"id": 123, "type": "private"},
         "from": {"id": 123},
+        "photo": {"file_id": "opaque"},
     }
     assert parsed.ignored_reason is None
 
@@ -378,3 +379,93 @@ def test_callback_query_must_be_the_only_update_variant():
             "message": {"chat": {"id": 1, "type": "private"}, "text": "hello"},
             "callback_query": {"id": "q", "from": {"id": 1}, "data": "menu:help"},
         })
+
+
+def test_parser_preserves_bounded_document_metadata_and_caption():
+    parsed = parse_telegram_update({
+        "update_id": 18,
+        "message": {
+            "chat": {"id": 123, "type": "private"},
+            "from": {"id": 123},
+            "caption": "/pdfcompress",
+            "document": {
+                "file_id": "file-id-123",
+                "file_size": 1024,
+                "file_name": "secret-name.pdf",
+                "mime_type": "application/pdf",
+            },
+        },
+    })
+    assert parsed.message == {
+        "chat": {"id": 123, "type": "private"},
+        "from": {"id": 123},
+        "caption": "/pdfcompress",
+        "document": {"file_id": "file-id-123", "file_size": 1024},
+    }
+    assert "secret-name.pdf" not in str(parsed.message)
+    assert "application/pdf" not in str(parsed.message)
+
+
+def test_parser_uses_pixel_dimensions_when_photo_file_sizes_are_missing():
+    parsed = parse_telegram_update({
+        "update_id": 22,
+        "message": {
+            "chat": {"id": 123, "type": "private"},
+            "from": {"id": 123},
+            "photo": [
+                {"file_id": "small", "width": 90, "height": 90},
+                {"file_id": "large", "width": 1280, "height": 720},
+            ],
+        },
+    })
+    assert parsed.message["photo"] == {"file_id": "large"}
+
+
+def test_parser_selects_largest_photo_metadata_without_retaining_extra_fields():
+    parsed = parse_telegram_update({
+        "update_id": 19,
+        "message": {
+            "chat": {"id": 123, "type": "private"},
+            "from": {"id": 123},
+            "photo": [
+                {"file_id": "small", "file_size": 100},
+                {"file_id": "large", "file_size": 900, "width": 1000, "height": 900},
+            ],
+        },
+    })
+    assert parsed.message["photo"] == {"file_id": "large", "file_size": 900}
+
+
+@pytest.mark.parametrize(
+    "media",
+    [
+        {"document": {"file_id": "bad id"}},
+        {"document": {"file_id": "x", "file_size": True}},
+        {"photo": [{"file_id": "x"}, {"file_id": "bad id"}]},
+        {"photo": []},
+        {"document": {"file_id": "x"}, "photo": [{"file_id": "y"}]},
+    ],
+)
+def test_parser_rejects_malformed_file_metadata(media):
+    parsed = parse_telegram_update({
+        "update_id": 20,
+        "message": {
+            "chat": {"id": 123, "type": "private"},
+            **media,
+        },
+    })
+    assert parsed.message is None
+    assert parsed.ignored_reason is not None
+
+
+def test_parser_rejects_oversized_media_caption():
+    parsed = parse_telegram_update({
+        "update_id": 21,
+        "message": {
+            "chat": {"id": 123, "type": "private"},
+            "caption": "😀" * 513,
+            "document": {"file_id": "file-id-123"},
+        },
+    })
+    assert parsed.message is None
+    assert parsed.ignored_reason == "invalid_text"

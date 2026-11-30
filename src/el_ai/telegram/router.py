@@ -11,6 +11,24 @@ class MessageRouter:
         self._access = access
         self._client_id = client_id
 
+    def allow_media(self, message: dict) -> bool:
+        """Authorize one bounded media update through the same private-chat policy."""
+        sender = message.get("from") or {}
+        chat = message.get("chat") or {}
+        user_id = sender.get("id") if isinstance(sender.get("id"), int) and not isinstance(sender.get("id"), bool) else None
+        chat_id = chat.get("id")
+        chat_type = chat.get("type") if isinstance(chat.get("type"), str) else None
+        has_supported_media = isinstance(message.get("document"), dict) or isinstance(message.get("photo"), dict)
+        if (
+            not has_supported_media
+            or user_id is None
+            or isinstance(chat_id, bool)
+            or not isinstance(chat_id, int)
+            or chat_id != user_id
+        ):
+            return False
+        return self._access.allow_message(user_id=user_id, chat_type=chat_type)
+
     def route(self, message: dict) -> str | None:
         sender = message.get("from") or {}
         chat = message.get("chat") or {}
@@ -33,7 +51,7 @@ class MessageRouter:
                 else "سلام! به MR_SIAVASH_EL_AI خوش آمدی. برای راهنما /help را بفرست."
             )
         if command == "/help":
-            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی"
+            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"

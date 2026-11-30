@@ -11,6 +11,7 @@ import httpx
 MAX_TELEGRAM_PHOTO_BYTES = 10_000_000
 MAX_TELEGRAM_VIDEO_BYTES = 48_000_000
 MAX_TELEGRAM_DOCUMENT_BYTES = 48_000_000
+MAX_TELEGRAM_DOWNLOAD_BYTES = 20_000_000
 
 
 MAX_TELEGRAM_RETRY_AFTER_SECONDS = 7 * 24 * 60 * 60
@@ -135,6 +136,13 @@ class TelegramBotAPI:
             base_url=f"https://api.telegram.org/bot{token}/",
             timeout=httpx.Timeout(timeout_seconds),
             transport=transport,
+            follow_redirects=False,
+        )
+        self._file_client = httpx.AsyncClient(
+            base_url=f"https://api.telegram.org/file/bot{token}/",
+            timeout=httpx.Timeout(timeout_seconds),
+            transport=transport,
+            follow_redirects=False,
         )
 
     async def call(self, method: str, payload: dict[str, Any]) -> Any:
@@ -451,6 +459,85 @@ class TelegramBotAPI:
             operation_error="Telegram video upload failed",
         )
 
+    async def download_file(
+        self,
+        file_id: str,
+        *,
+        max_bytes: int = MAX_TELEGRAM_DOWNLOAD_BYTES,
+    ) -> bytes:
+        """Download one Telegram file with strict path, redirect and byte limits."""
+        if (
+            not isinstance(file_id, str)
+            or not 1 <= len(file_id) <= 1024
+            or file_id != file_id.strip()
+            or any(character.isspace() for character in file_id)
+        ):
+            raise ValueError("Telegram file ID is invalid")
+        if (
+            isinstance(max_bytes, bool)
+            or not isinstance(max_bytes, int)
+            or not 1 <= max_bytes <= MAX_TELEGRAM_DOWNLOAD_BYTES
+        ):
+            raise ValueError("Telegram download limit is invalid")
+
+        metadata = await self.call("getFile", {"file_id": file_id})
+        if not isinstance(metadata, dict):
+            raise TelegramAPIError("Telegram returned invalid file metadata")
+        declared_size = metadata.get("file_size")
+        if declared_size is not None:
+            if (
+                isinstance(declared_size, bool)
+                or not isinstance(declared_size, int)
+                or declared_size < 0
+            ):
+                raise TelegramAPIError("Telegram returned invalid file size metadata")
+            if declared_size > max_bytes:
+                raise ValueError("Telegram file exceeds the configured download limit")
+
+        file_path = metadata.get("file_path")
+        if (
+            not isinstance(file_path, str)
+            or not 1 <= len(file_path) <= 1024
+            or not re.fullmatch(r"[A-Za-z0-9._/-]+", file_path)
+            or file_path.startswith("/")
+            or file_path.endswith("/")
+            or any(part in {"", ".", ".."} for part in file_path.split("/"))
+        ):
+            raise TelegramAPIError("Telegram returned an unsafe file path")
+
+        chunks: list[bytes] = []
+        total_bytes = 0
+        try:
+            async with self._file_client.stream(
+                "GET",
+                file_path,
+                follow_redirects=False,
+            ) as response:
+                if 300 <= response.status_code < 400:
+                    raise TelegramAPIError("Telegram file download redirect was rejected")
+                if response.status_code != 200:
+                    raise TelegramAPIError("Telegram file download failed")
+                content_length = response.headers.get("content-length")
+                if content_length is not None:
+                    if not content_length.isdecimal() or int(content_length) > max_bytes:
+                        raise ValueError("Telegram file exceeds the configured download limit")
+                async for chunk in response.aiter_bytes(64 * 1024):
+                    total_bytes += len(chunk)
+                    if total_bytes > max_bytes:
+                        raise ValueError("Telegram file exceeds the configured download limit")
+                    chunks.append(chunk)
+        except (ValueError, TelegramAPIError):
+            raise
+        except httpx.HTTPError:
+            # HTTPX exceptions retain a request URL containing the bot token.
+            raise TelegramAPIError("Telegram file download failed") from None
+
+        if not chunks or total_bytes == 0:
+            raise TelegramAPIError("Telegram returned an empty file")
+        if declared_size is not None and total_bytes != declared_size:
+            raise TelegramAPIError("Telegram file size did not match its metadata")
+        return b"".join(chunks)
+
     async def send_document(
         self,
         chat_id: int,
@@ -459,7 +546,7 @@ class TelegramBotAPI:
         filename: str,
         caption: str | None = None,
     ) -> Any:
-        """Upload a bounded CSV document using Telegram's multipart sendDocument method."""
+        """Upload a bounded allow-listed document using Telegram's multipart API."""
         if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id <= 0:
             raise ValueError("Telegram chat ID must be a positive integer")
         if (
@@ -468,9 +555,32 @@ class TelegramBotAPI:
         ):
             raise ValueError("Telegram document must be non-empty and within the upload limit")
         if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.csv", filename
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:csv|txt|zip|pdf|png|jpe?g|webp)",
+            filename,
+            re.IGNORECASE,
         ):
-            raise ValueError("Telegram CSV filename is invalid")
+            raise ValueError("Telegram document filename is invalid")
+        suffix = filename.rsplit(".", 1)[-1].lower()
+        content_types = {
+            "csv": "text/csv; charset=utf-8",
+            "txt": "text/plain; charset=utf-8",
+            "zip": "application/zip",
+            "pdf": "application/pdf",
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "webp": "image/webp",
+        }
+        signatures = {
+            "zip": document.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")),
+            "pdf": document.startswith(b"%PDF-"),
+            "png": document.startswith(b"\x89PNG\r\n\x1a\n"),
+            "jpg": document.startswith(b"\xff\xd8\xff"),
+            "jpeg": document.startswith(b"\xff\xd8\xff"),
+            "webp": len(document) >= 12 and document[:4] == b"RIFF" and document[8:12] == b"WEBP",
+        }
+        if suffix in signatures and not signatures[suffix]:
+            raise ValueError("Telegram document signature does not match its filename")
         if caption is not None and (
             not isinstance(caption, str) or _utf16_length(caption) > 1024
         ):
@@ -483,7 +593,7 @@ class TelegramBotAPI:
             response = await self._client.post(
                 "sendDocument",
                 data=data,
-                files={"document": (filename, document, "text/csv; charset=utf-8")},
+                files={"document": (filename, document, content_types[suffix])},
                 timeout=httpx.Timeout(120),
             )
         except httpx.HTTPError:
@@ -496,3 +606,4 @@ class TelegramBotAPI:
 
     async def close(self) -> None:
         await self._client.aclose()
+        await self._file_client.aclose()
