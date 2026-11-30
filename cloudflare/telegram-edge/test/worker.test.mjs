@@ -1452,3 +1452,44 @@ test("scheduled failure compares Bot API POST path using a non-secret fake token
   assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
   assert.equal(line.includes("private actual-token transport detail"), false);
 });
+
+
+test("Bot API fake-token GET and POST requests distinguish method behavior", async () => {
+  const env = createEnv();
+  const logs = [];
+  const calls = [];
+  const fakePath = "/bot000000000:00000000000000000000000000000000000/getWebhookInfo";
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      calls.push({ url, method: init?.method, redirect: init?.redirect, body: init?.body });
+      if (url === "https://api.telegram.org/" || url === "https://example.com/") {
+        return new Response("not used", { status: 200 });
+      }
+      if (url.includes(fakePath)) {
+        return Response.json({ ok: false, error_code: 404, description: "Not Found" }, { status: 404 });
+      }
+      throw new TypeError("private actual-token transport detail must not be logged");
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  const fakeGet = calls.find(call => call.url.includes(fakePath) && call.method === "GET");
+  const fakePost = calls.find(call => call.url.includes(fakePath) && call.method === "POST");
+  assert.ok(fakeGet);
+  assert.ok(fakePost);
+  assert.equal(fakeGet.redirect, "follow");
+  assert.equal(fakePost.redirect, "follow");
+  assert.equal(fakePost.body, "{}");
+
+  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
+  assert.ok(line);
+  const diagnostic = JSON.parse(line);
+  assert.equal(diagnostic.telegram_method_probe_status, 404);
+  assert.equal(diagnostic.telegram_method_get_probe_status, 404);
+  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
+  assert.equal(line.includes("private actual-token transport detail"), false);
+});
