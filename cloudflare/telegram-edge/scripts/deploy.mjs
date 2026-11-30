@@ -1,3 +1,4 @@
+import { assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,6 +76,16 @@ function activeVersion(deployments) {
 
 const settingsBefore = await api("GET", `${basePath}/settings`);
 assertBindings(settingsBefore.bindings, "Pre-deploy check");
+
+// File-bridge routes select the durable output receipt columns. Never upload
+// or promote a Worker until the exact queue D1 database has the additive schema.
+const queueDatabaseId = findQueueDatabaseBinding(settingsBefore.bindings);
+const queueSchema = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${queueDatabaseId}/query`,
+  { sql: "PRAGMA table_info(telegram_jobs)" },
+);
+assertTelegramJobFileSchema(queueSchema);
 
 const schedulesBefore = await api("GET", `${basePath}/schedules`);
 const cronBefore = (schedulesBefore.schedules || []).map((item) => item.cron).sort();
