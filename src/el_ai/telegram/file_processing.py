@@ -11,7 +11,7 @@ from typing import Any
 
 from el_ai.telegram.api import TelegramAPIError
 from el_ai.telegram.archive_tools import ArchiveToolError, inspect_zip
-from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.delivery import DeliveryStore, send_update_response
 from el_ai.telegram.image_tools import (
     ImageToolError,
     OcrNotConfigured,
