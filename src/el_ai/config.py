@@ -87,6 +87,27 @@ def _public_url(raw: str | None, default: str, name: str) -> str:
         raise ConfigurationError(f"{name} must use HTTPS for remote hosts")
     return value.rstrip("/")
 
+def _local_agent_url(raw: str | None) -> str:
+    """The device-agent API must stay on HTTP loopback; network hosts are forbidden."""
+    value = (raw or "http://127.0.0.1:8765").strip()
+    parsed = urlsplit(value)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ConfigurationError("EL_AGENT_API_BASE_URL contains an invalid port") from exc
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or (port is not None and not 1 <= port <= 65535)
+    ):
+        raise ConfigurationError("EL_AGENT_API_BASE_URL must be an HTTP loopback origin")
+    return f"http://{parsed.netloc}"
+
 
 _RENDER_PRIVATE_HOST = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -179,6 +200,8 @@ class Settings:
     site_public_api_base_url: str = "https://mr-siavash-ai-gateway.mrsiavashirbot.workers.dev"
     site_public_web_base_url: str = "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI"
     telegram_business_updates_enabled: bool = False
+    local_agent_control_enabled: bool = False
+    local_agent_api_base_url: str = "http://127.0.0.1:8765"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -221,6 +244,16 @@ class Settings:
         if hub_enabled and hub_url is None:
             raise ConfigurationError("HUB_API_BASE_URL is required when Hub integration is enabled")
         owner_ids = _owner_ids(os.getenv("TELEGRAM_OWNER_IDS"))
+        local_agent_enabled = _boolean("LOCAL_AGENT_CONTROL_ENABLED", False)
+        local_agent_url = _local_agent_url(os.getenv("EL_AGENT_API_BASE_URL"))
+        if local_agent_enabled and transport != "local_polling":
+            raise ConfigurationError(
+                "LOCAL_AGENT_CONTROL_ENABLED requires TELEGRAM_TRANSPORT=local_polling"
+            )
+        if local_agent_enabled and not owner_ids:
+            raise ConfigurationError(
+                "TELEGRAM_OWNER_IDS is required when local EL_AGENT control is enabled"
+            )
         business_updates_enabled = _boolean("TELEGRAM_BUSINESS_UPDATES_ENABLED", False)
         if business_updates_enabled and transport != "local_polling":
             raise ConfigurationError(
@@ -273,4 +306,6 @@ class Settings:
                 "SITE_PUBLIC_WEB_BASE_URL",
             ),
             telegram_business_updates_enabled=business_updates_enabled,
+            local_agent_control_enabled=local_agent_enabled,
+            local_agent_api_base_url=local_agent_url,
         )
