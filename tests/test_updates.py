@@ -406,6 +406,21 @@ def test_parser_preserves_bounded_document_metadata_and_caption():
     assert "application/pdf" not in str(parsed.message)
 
 
+def test_parser_uses_pixel_dimensions_when_photo_file_sizes_are_missing():
+    parsed = parse_telegram_update({
+        "update_id": 22,
+        "message": {
+            "chat": {"id": 123, "type": "private"},
+            "from": {"id": 123},
+            "photo": [
+                {"file_id": "small", "width": 90, "height": 90},
+                {"file_id": "large", "width": 1280, "height": 720},
+            ],
+        },
+    })
+    assert parsed.message["photo"] == {"file_id": "large"}
+
+
 def test_parser_selects_largest_photo_metadata_without_retaining_extra_fields():
     parsed = parse_telegram_update({
         "update_id": 19,
