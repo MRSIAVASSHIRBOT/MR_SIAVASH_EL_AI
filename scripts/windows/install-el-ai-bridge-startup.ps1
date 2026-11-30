@@ -54,8 +54,24 @@ if ($Health.status -ne "ok" -or $Health.service -ne "MR_SIAVASH_EL_AGENT") {
   throw "The loopback service on port 8765 did not identify itself as MR_SIAVASH_EL_AGENT."
 }
 
-& $Python -m el_ai agent-token status
-if ($LASTEXITCODE -ne 0) {
+$TokenStatus = & $Python -m el_ai agent-token status
+if ($LASTEXITCODE -ne 0 -or ($TokenStatus -notmatch '^EL_AGENT token: configured
+$TaskName = "MR_SIAVASH_EL_AI_Bridge"
+$Identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$PowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+$Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $Runner + '"'
+$Action = New-ScheduledTaskAction -Execute $PowerShell -Argument $Arguments -WorkingDirectory $Root
+$Trigger = New-ScheduledTaskTrigger -AtLogOn -User $Identity
+$Principal = New-ScheduledTaskPrincipal -UserId $Identity -LogonType Interactive -RunLevel Limited
+$Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
+
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "Starts the outbound-only, signed-queue EL_AI consumer for the local Windows Agent." -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+Write-Host "EL_AI bridge task installed and started for the current Windows user."
+Write-Host "The task runs without administrator elevation and retries a non-zero exit every minute."
+Write-Host "Telegram remains on the Cloudflare Worker if this local task or Windows is unavailable."
+Write-Host "Inspect with: Get-ScheduledTaskInfo -TaskName $TaskName"
+)) {
   throw "EL_AGENT API token is not available in the current Windows credential vault."
 }
 
