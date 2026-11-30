@@ -113,6 +113,13 @@ class MessageRouter:
                 "\n/wintasks [LIMIT] — فهرست وظایف زمان‌بندی‌شده ویندوز"
                 "\n/winopen APP CONFIRM — بازکردن برنامهٔ ازپیش‌مجاز"
                 "\n/wincancel TASK_ID CONFIRM — لغو وظیفهٔ در انتظار"
+                "\\n/winfiles [LIMIT] — فهرست فضای کاری امن"
+                "\\n/winread PATH — خواندن فایل متنی"
+                "\\n/winwrite PATH | CONTENT — نوشتن فایل با تأیید دو مرحله‌ای"
+                "\\n/windelete PATH — حذف فایل با تأیید دو مرحله‌ای"
+                "\\n/winstop PID NAME — توقف برنامه مجاز با تأیید دو مرحله‌ای"
+                "\\n/winconfirm CODE — تأیید نهایی عملیات"
+
             )
             public_help = "\nارسال پرسش متنی — دریافت پاسخ از دانش عمومی سایت"
             return common + (owner_commands if owner else public_help)
