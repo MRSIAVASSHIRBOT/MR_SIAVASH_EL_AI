@@ -234,11 +234,202 @@ async function runModel(env, model, input, deps) {
   return env.AI.run(model, input);
 }
 
+const MAX_TASK_TITLE_CHARS = 500;
+const MAX_MEMORY_CHARS = 1200;
+const MAX_REMINDER_CHARS = 800;
+const MAX_REMINDER_AHEAD_SECONDS = 365 * 24 * 60 * 60;
+
+function commandArgumentText(text) {
+  const firstSpace = text.indexOf(" ");
+  return firstSpace < 0 ? "" : text.slice(firstSpace + 1).trim();
+}
+
+function createRecordId() {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+}
+
+function formatUtcTimestamp(seconds) {
+  return new Date(seconds * 1000).toISOString().replace("T", " ").replace("Z", " UTC");
+}
+
+export function parseReminderInput(text, nowMs = Date.now()) {
+  if (typeof text !== "string") return null;
+  const match = text.trim().match(/^\/remind(?:@[a-z0-9_]+)?\s+([^\s|]+)\s*\|\s*([\s\S]+)$/i);
+  if (!match) return null;
+  const timestamp = match[1];
+  const content = match[2].trim();
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(timestamp) || !content || content.length > MAX_REMINDER_CHARS) {
+    return null;
+  }
+  const dueMs = Date.parse(timestamp);
+  if (!Number.isFinite(dueMs) || dueMs < nowMs + 60_000 || dueMs > nowMs + MAX_REMINDER_AHEAD_SECONDS * 1000) {
+    return null;
+  }
+  return { dueAt: Math.floor(dueMs / 1000), content };
+}
+
+async function handleTaskCommand(env, message, deps, nowMs) {
+  const argument = commandArgumentText(message.text);
+  const nowSeconds = Math.floor(nowMs / 1000);
+  if (!argument) {
+    await reply(env, message.chatId, "روش استفاده: /task عنوان وظیفه", deps);
+    return { status: "invalid_task" };
+  }
+  if (argument.length > MAX_TASK_TITLE_CHARS) {
+    await reply(env, message.chatId, "عنوان وظیفه بیش از حد طولانی است.", deps);
+    return { status: "invalid_task" };
+  }
+  const taskId = createRecordId();
+  const ciphertext = await encryptConversationPayload(argument, env.QUEUE_ENCRYPTION_KEY);
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_tasks (task_id, owner_scope, title_ciphertext, status, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?)",
+  ).bind(taskId, OWNER_SCOPE, ciphertext, nowSeconds, nowSeconds).run();
+  await reply(env, message.chatId, `وظیفه ثبت شد: ${taskId}`, deps);
+  return { status: "task_created", id: taskId };
+}
+
+async function listTasks(env, message, deps) {
+  const result = await env.NATIVE_DB.prepare(
+    "SELECT task_id, title_ciphertext, created_at FROM native_tasks WHERE owner_scope = ? AND status = 'open' ORDER BY created_at DESC LIMIT 10",
+  ).bind(OWNER_SCOPE).all();
+  const rows = Array.isArray(result?.results) ? result.results : [];
+  if (!rows.length) {
+    await reply(env, message.chatId, "در حال حاضر وظیفهٔ بازی ثبت نشده است.", deps);
+    return { status: "tasks_listed", count: 0 };
+  }
+  const lines = [];
+  for (const row of rows) {
+    const title = await decryptConversationPayload(row.title_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+    lines.push(`• ${row.task_id}: ${title}`);
+  }
+  await reply(env, message.chatId, `وظایف باز:\n${lines.join("\n")}`, deps);
+  return { status: "tasks_listed", count: rows.length };
+}
+
+async function completeTask(env, message, deps, nowMs) {
+  const taskId = commandArgumentText(message.text).split(/\s+/)[0] || "";
+  if (!/^[a-f0-9]{8}$/i.test(taskId)) {
+    await reply(env, message.chatId, "روش استفاده: /done شناسه‌وظیفه", deps);
+    return { status: "invalid_task_id" };
+  }
+  const result = await env.NATIVE_DB.prepare(
+    "UPDATE native_tasks SET status = 'done', updated_at = ? WHERE task_id = ? AND owner_scope = ? AND status = 'open'",
+  ).bind(Math.floor(nowMs / 1000), taskId, OWNER_SCOPE).run();
+  if (!result?.meta?.changes) {
+    await reply(env, message.chatId, "وظیفهٔ بازی با این شناسه پیدا نشد.", deps);
+    return { status: "task_not_found" };
+  }
+  await reply(env, message.chatId, `وظیفهٔ ${taskId} تکمیل شد.`, deps);
+  return { status: "task_completed", id: taskId };
+}
+
+async function saveMemory(env, message, deps, nowMs) {
+  const content = commandArgumentText(message.text);
+  if (!content || content.length > MAX_MEMORY_CHARS) {
+    await reply(env, message.chatId, "روش استفاده: /memory متن کوتاه برای نگهداری (حداکثر ۱۲۰۰ نویسه)", deps);
+    return { status: "invalid_memory" };
+  }
+  const memoryId = createRecordId();
+  const ciphertext = await encryptConversationPayload(content, env.QUEUE_ENCRYPTION_KEY);
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_memory_items (memory_id, owner_scope, content_ciphertext, created_at) VALUES (?, ?, ?, ?)",
+  ).bind(memoryId, OWNER_SCOPE, ciphertext, Math.floor(nowMs / 1000)).run();
+  await reply(env, message.chatId, `یادداشت امن ذخیره شد: ${memoryId}`, deps);
+  return { status: "memory_saved", id: memoryId };
+}
+
+async function listMemories(env, message, deps) {
+  const result = await env.NATIVE_DB.prepare(
+    "SELECT memory_id, content_ciphertext FROM native_memory_items WHERE owner_scope = ? ORDER BY created_at DESC LIMIT 10",
+  ).bind(OWNER_SCOPE).all();
+  const rows = Array.isArray(result?.results) ? result.results : [];
+  if (!rows.length) {
+    await reply(env, message.chatId, "یادداشت ذخیره‌شده‌ای وجود ندارد.", deps);
+    return { status: "memories_listed", count: 0 };
+  }
+  const lines = [];
+  for (const row of rows) {
+    const content = await decryptConversationPayload(row.content_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+    lines.push(`• ${row.memory_id}: ${content}`);
+  }
+  await reply(env, message.chatId, `یادداشت‌های امن:\n${lines.join("\n")}`, deps);
+  return { status: "memories_listed", count: rows.length };
+}
+
+async function forgetMemory(env, message, deps) {
+  const memoryId = commandArgumentText(message.text).split(/\s+/)[0] || "";
+  if (!/^[a-f0-9]{8}$/i.test(memoryId)) {
+    await reply(env, message.chatId, "روش استفاده: /forget شناسه‌یادداشت", deps);
+    return { status: "invalid_memory_id" };
+  }
+  const result = await env.NATIVE_DB.prepare(
+    "DELETE FROM native_memory_items WHERE memory_id = ? AND owner_scope = ?",
+  ).bind(memoryId, OWNER_SCOPE).run();
+  if (!result?.meta?.changes) {
+    await reply(env, message.chatId, "یادداشتی با این شناسه پیدا نشد.", deps);
+    return { status: "memory_not_found" };
+  }
+  await reply(env, message.chatId, `یادداشت ${memoryId} پاک شد.`, deps);
+  return { status: "memory_forgotten", id: memoryId };
+}
+
+async function createReminder(env, message, deps, nowMs) {
+  const parsed = parseReminderInput(message.text, nowMs);
+  if (!parsed) {
+    await reply(env, message.chatId, "روش استفاده: /remind 2026-12-01T18:30:00+01:00 | متن یادآوری\nزمان باید منطقهٔ زمانی داشته باشد و دست‌کم یک دقیقه تا یک سال آینده باشد.", deps);
+    return { status: "invalid_reminder" };
+  }
+  const reminderId = createRecordId();
+  const ciphertext = await encryptConversationPayload(parsed.content, env.QUEUE_ENCRYPTION_KEY);
+  const nowSeconds = Math.floor(nowMs / 1000);
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_reminders (reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)",
+  ).bind(reminderId, OWNER_SCOPE, ciphertext, parsed.dueAt, nowSeconds, nowSeconds).run();
+  await reply(env, message.chatId, `یادآوری ثبت شد: ${reminderId}\nزمان: ${formatUtcTimestamp(parsed.dueAt)}`, deps);
+  return { status: "reminder_created", id: reminderId };
+}
+
+async function listReminders(env, message, deps) {
+  const result = await env.NATIVE_DB.prepare(
+    "SELECT reminder_id, payload_ciphertext, due_at FROM native_reminders WHERE owner_scope = ? AND status = 'pending' ORDER BY due_at ASC LIMIT 10",
+  ).bind(OWNER_SCOPE).all();
+  const rows = Array.isArray(result?.results) ? result.results : [];
+  if (!rows.length) {
+    await reply(env, message.chatId, "یادآوری فعالی ثبت نشده است.", deps);
+    return { status: "reminders_listed", count: 0 };
+  }
+  const lines = [];
+  for (const row of rows) {
+    const content = await decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+    lines.push(`• ${row.reminder_id}: ${formatUtcTimestamp(row.due_at)} | ${content}`);
+  }
+  await reply(env, message.chatId, `یادآوری‌های فعال (زمان UTC):\n${lines.join("\n")}`, deps);
+  return { status: "reminders_listed", count: rows.length };
+}
+
+async function cancelReminder(env, message, deps, nowMs) {
+  const reminderId = commandArgumentText(message.text).split(/\s+/)[0] || "";
+  if (!/^[a-f0-9]{8}$/i.test(reminderId)) {
+    await reply(env, message.chatId, "روش استفاده: /cancelremind شناسه‌یادآوری", deps);
+    return { status: "invalid_reminder_id" };
+  }
+  const result = await env.NATIVE_DB.prepare(
+    "UPDATE native_reminders SET status = 'cancelled', updated_at = ? WHERE reminder_id = ? AND owner_scope = ? AND status = 'pending'",
+  ).bind(Math.floor(nowMs / 1000), reminderId, OWNER_SCOPE).run();
+  if (!result?.meta?.changes) {
+    await reply(env, message.chatId, "یادآوری فعال با این شناسه پیدا نشد.", deps);
+    return { status: "reminder_not_found" };
+  }
+  await reply(env, message.chatId, `یادآوری ${reminderId} لغو شد.`, deps);
+  return { status: "reminder_cancelled", id: reminderId };
+}
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message) return { status: "ignored" };
 
   const { command } = parseNativeCommand(message.text);
+  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   if (command === "/start") {
     await reply(env, message.chatId, "سلام ✨ دستیار مستقل MR_SIAVASH_EL_AI فعال است. برای راهنما /help را بفرست.", deps);
     return { status: "replied" };
@@ -247,13 +438,13 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(
       env,
       message.chatId,
-      "فرمان‌های نسخه ابری:\n/start — شروع\n/help — راهنما\n/clear — پاک‌کردن تاریخچه گفت‌وگو\n/status — وضعیت دستیار\n\nپیام عادی بفرست تا با مدل هوش مصنوعی گفت‌وگو کنی. اتصال به HUB و EL_AGENT در این مرحله غیرفعال است.",
+      "فرمان‌های نسخه ابری:\n/start — شروع\n/help — راهنما\n/status — وضعیت\n/clear — پاک‌کردن تاریخچه گفت‌وگو\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nپیام عادی بفرست تا با مدل هوش مصنوعی گفت‌وگو کنی. اتصال به HUB و EL_AGENT در این مرحله غیرفعال است.",
       deps,
     );
     return { status: "replied" };
   }
   if (command === "/status") {
-    const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function");
+    const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function" && env.QUEUE_ENCRYPTION_KEY);
     await reply(env, message.chatId, ready ? "دستیار ابری آماده دریافت پیام است." : "بخشی از تنظیمات دستیار ابری هنوز آماده نیست.", deps);
     return { status: "replied" };
   }
@@ -268,6 +459,16 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "تاریخچه گفت‌وگوی ذخیره‌شده پاک شد.", deps);
     return { status: "cleared" };
   }
+  if (command === "/task") return handleTaskCommand(env, message, deps, nowMs);
+  if (command === "/tasks") return listTasks(env, message, deps);
+  if (command === "/done") return completeTask(env, message, deps, nowMs);
+  if (command === "/memory") return saveMemory(env, message, deps, nowMs);
+  if (command === "/memories") return listMemories(env, message, deps);
+  if (command === "/forget") return forgetMemory(env, message, deps);
+  if (command === "/remind") return createReminder(env, message, deps, nowMs);
+  if (command === "/reminders") return listReminders(env, message, deps);
+  if (command === "/cancelremind") return cancelReminder(env, message, deps, nowMs);
+
   if (command) {
     await reply(env, message.chatId, "این فرمان هنوز در نسخه ابری پیاده‌سازی نشده است. برای قابلیت‌های متصل به HUB یا EL_AGENT باید تا مرحله اتصال صبر کنیم.", deps);
     return { status: "unsupported_command" };
@@ -278,7 +479,6 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "unavailable" };
   }
 
-  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   if (message.updateId !== null) {
     try {
       const savedAnswer = await readSavedAssistantResponse(env, message.updateId);
@@ -335,12 +535,47 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   return { status: "replied" };
 }
 
-export async function runNativeScheduled(env, nowMs = Date.now()) {
-  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return;
-  const cutoff = Math.floor(nowMs / 1000) - CONVERSATION_RETENTION_SECONDS;
-  const oldRateWindow = Math.floor(nowMs / 60_000) - 24 * 60;
-  await Promise.all([
-    env.NATIVE_DB.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
-    env.NATIVE_DB.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
-  ]);
+export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, options = {}) {
+  const db = env.NATIVE_DB;
+  if (!db || typeof db.prepare !== "function") return;
+  const nowSeconds = Math.floor(nowMs / 1000);
+  if (options.cleanup !== false) {
+    const cutoff = nowSeconds - CONVERSATION_RETENTION_SECONDS;
+    const oldRateWindow = Math.floor(nowMs / 60_000) - 24 * 60;
+    await Promise.all([
+      db.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
+      db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
+      db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
+      db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
+    ]);
+  }
+  await db.prepare(
+    "UPDATE native_reminders SET status = 'failed', failure_reason = 'delivery_unknown', lease_until = 0, updated_at = ? WHERE owner_scope = ? AND status = 'sending' AND lease_until < ?",
+  ).bind(nowSeconds, OWNER_SCOPE, nowSeconds).run();
+
+  const due = await db.prepare(
+    "SELECT reminder_id, payload_ciphertext FROM native_reminders WHERE owner_scope = ? AND status = 'pending' AND due_at <= ? ORDER BY due_at ASC LIMIT 10",
+  ).bind(OWNER_SCOPE, nowSeconds).all();
+  const rows = Array.isArray(due?.results) ? due.results : [];
+
+  for (const row of rows) {
+    const claim = await db.prepare(
+      "UPDATE native_reminders SET status = 'sending', lease_until = ?, updated_at = ? WHERE reminder_id = ? AND owner_scope = ? AND status = 'pending' AND lease_until <= ?",
+    ).bind(nowSeconds + 120, nowSeconds, row.reminder_id, OWNER_SCOPE, nowSeconds).run();
+    if (!claim?.meta?.changes) continue;
+
+    try {
+      const content = await decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+      const ownerChatId = Number(env.ALLOWED_TELEGRAM_USER_ID);
+      if (!Number.isSafeInteger(ownerChatId)) throw new Error("owner_chat_id_invalid");
+      await reply(env, ownerChatId, `⏰ یادآوری: ${content}`, deps);
+      await db.prepare(
+        "UPDATE native_reminders SET status = 'sent', updated_at = ?, sent_at = ?, lease_until = 0 WHERE reminder_id = ? AND status = 'sending'",
+      ).bind(nowSeconds, nowSeconds, row.reminder_id).run();
+    } catch {
+      await db.prepare(
+        "UPDATE native_reminders SET status = 'failed', failure_reason = 'delivery_unknown', updated_at = ?, lease_until = 0 WHERE reminder_id = ? AND status = 'sending'",
+      ).bind(nowSeconds, row.reminder_id).run();
+    }
+  }
 }

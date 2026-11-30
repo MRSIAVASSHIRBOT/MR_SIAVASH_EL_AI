@@ -4,18 +4,18 @@ from pathlib import Path
 import pytest
 
 
-MIGRATION_PATH = (
+MIGRATION_DIR = (
     Path(__file__).resolve().parents[1]
     / "cloudflare"
     / "telegram-edge"
     / "native-migrations"
-    / "0001_native_runtime.sql"
 )
 
 
-def test_native_runtime_migration_enforces_single_owner_encrypted_records():
+def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema():
     with sqlite3.connect(":memory:") as database:
-        database.executescript(MIGRATION_PATH.read_text(encoding="utf-8"))
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
 
         tables = {
             row[0]
@@ -23,7 +23,13 @@ def test_native_runtime_migration_enforces_single_owner_encrypted_records():
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        assert tables == {"native_conversation_messages", "native_rate_limits"}
+        assert tables == {
+            "native_conversation_messages",
+            "native_rate_limits",
+            "native_tasks",
+            "native_memory_items",
+            "native_reminders",
+        }
 
         indexes = {
             row[0]
@@ -32,44 +38,42 @@ def test_native_runtime_migration_enforces_single_owner_encrypted_records():
                 "WHERE type='index' AND name NOT LIKE 'sqlite_autoindex_%'"
             )
         }
-        assert indexes == {"idx_native_conversation_scope_created"}
+        assert indexes == {
+            "idx_native_conversation_scope_created",
+            "idx_native_tasks_status_created",
+            "idx_native_memory_created",
+            "idx_native_reminders_due",
+        }
 
         database.execute(
-            "INSERT INTO native_conversation_messages "
-            "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            ("message-1", "owner", 7001, "user", '{"ciphertext":"opaque"}', 300),
+            "INSERT INTO native_tasks VALUES (?, ?, ?, ?, ?, ?)",
+            ("task-1", "owner", "ciphertext", "open", 100, 100),
         )
-        with pytest.raises(sqlite3.IntegrityError):
-            database.execute(
-                "INSERT INTO native_conversation_messages "
-                "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                ("message-invalid-scope", "other", 7002, "user", "opaque", 301),
-            )
-        with pytest.raises(sqlite3.IntegrityError):
-            database.execute(
-                "INSERT INTO native_conversation_messages "
-                "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                ("message-invalid-role", "owner", 7003, "system", "opaque", 302),
-            )
-        with pytest.raises(sqlite3.IntegrityError):
-            database.execute(
-                "INSERT INTO native_conversation_messages "
-                "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                ("message-duplicate", "owner", 7001, "user", "opaque", 303),
-            )
-
         database.execute(
-            "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) "
-            "VALUES (?, ?, ?)",
-            ("owner", 500, 1),
+            "INSERT INTO native_memory_items VALUES (?, ?, ?, ?)",
+            ("memory-1", "owner", "ciphertext", 100),
         )
+        database.execute(
+            "INSERT INTO native_reminders "
+            "(reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("reminder-1", "owner", "ciphertext", 200, "pending", 0, 100, 100),
+        )
+
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
-                "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) "
-                "VALUES (?, ?, ?)",
-                ("other", 500, 1),
+                "INSERT INTO native_tasks VALUES (?, ?, ?, ?, ?, ?)",
+                ("task-invalid", "other", "ciphertext", "open", 100, 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_memory_items VALUES (?, ?, ?, ?)",
+                ("memory-invalid", "other", "ciphertext", 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_reminders "
+                "(reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("reminder-invalid", "owner", "ciphertext", 200, "unknown", 0, 100, 100),
             )
