@@ -691,6 +691,9 @@ export default {
       let telegramHostProbeStatus = null;
       let telegramHostProbeErrorName = null;
       let telegramHostProbeErrorCode = null;
+      let neutralHostProbeStatus = null;
+      let neutralHostProbeErrorName = null;
+      let neutralHostProbeErrorCode = null;
       try {
         const response = await fetch("https://api.telegram.org/", {
           method: "GET",
@@ -708,6 +711,25 @@ export default {
         telegramHostProbeErrorCode =
           typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
       }
+      // Use example.com as a neutral HTTPS control to distinguish a Telegram-only
+      // egress problem from a broader outbound fetch failure.
+      try {
+        const response = await fetch("https://example.com/", {
+          method: "GET",
+          signal: AbortSignal.timeout(3000),
+          redirect: "error",
+        });
+        neutralHostProbeStatus = response.status;
+      } catch (probeError) {
+        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
+        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
+        neutralHostProbeErrorName = safeNames.includes(cause?.name)
+          ? cause.name
+          : safeNames.includes(probeError?.name) ? probeError.name : null;
+        const code = cause?.code || probeError?.code;
+        neutralHostProbeErrorCode =
+          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
+      }
       console.error(JSON.stringify({
         event: "telegram_webhook_auto_registration_failed",
         stage: error?.stage || "verification",
@@ -721,6 +743,9 @@ export default {
         telegram_host_probe_status: telegramHostProbeStatus,
         telegram_host_probe_error_name: telegramHostProbeErrorName,
         telegram_host_probe_error_code: telegramHostProbeErrorCode,
+        neutral_host_probe_status: neutralHostProbeStatus,
+        neutral_host_probe_error_name: neutralHostProbeErrorName,
+        neutral_host_probe_error_code: neutralHostProbeErrorCode,
       }));
     }
   },
