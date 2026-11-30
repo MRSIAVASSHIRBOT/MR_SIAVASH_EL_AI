@@ -783,3 +783,124 @@ test("native runtime queues only owner-private attachment updates", async () => 
     assert.equal(sentMessages.length, 1);
   });
 });
+
+
+test("bridge file download rejects Telegram traversal paths before making a file request", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.pathname.endsWith("/sendMessage")) {
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    }
+    if (url.pathname.endsWith("/getFile")) {
+      return Response.json({
+        ok: true,
+        result: {
+          file_path: "documents/../private.pdf",
+          file_size: 10,
+        },
+      });
+    }
+    if (url.pathname.includes("/file/bot")) {
+      assert.fail("unsafe Telegram file path must never be fetched");
+    }
+    throw new Error("Unexpected request");
+  };
+  try {
+    const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9014,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          document: { file_id: "telegram-file-id-private", file_size: 10 },
+        },
+      }),
+    }), env);
+    assert.equal(ingress.status, 200);
+    const pulled = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "file-path-pull-nonce-01"),
+      env,
+    );
+    const job = (await pulled.json()).job;
+    const download = await worker.fetch(
+      await signedBridgeRequest("/bridge/download", {
+        job_id: job.job_id,
+        lease_token: job.lease_token,
+      }, "file-path-download-nonce"),
+      env,
+    );
+    assert.equal(download.status, 502);
+    assert.deepEqual(await download.json(), { error: "telegram_file_metadata_invalid" });
+    assert.equal(calls.filter(call => call.url.pathname.endsWith("/getFile")).length, 1);
+    assert.equal(calls.filter(call => call.url.pathname.includes("/file/bot")).length, 0);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+
+test("Worker refuses an oversized attachment before queueing or downloading it", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    if (url.pathname.endsWith("/sendMessage")) {
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    }
+    throw new Error("Unexpected request");
+  };
+  try {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9015,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          document: {
+            file_id: "oversized-file-id",
+            file_size: 20_000_001,
+          },
+        },
+      }),
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal(db.jobs.length, 0);
+    assert.deepEqual(calls, ["/botDUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS/sendMessage"]);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
