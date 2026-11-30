@@ -9,9 +9,9 @@ Provide an independently running Telegram assistant on Cloudflare Workers, so th
 
 ## Goals
 
-- Reuse the existing Telegram webhook endpoint and secret bindings without exposing or copying secret values.
+- Reuse the existing Telegram webhook endpoint and inherit the existing secret bindings without exposing or copying secret values.
 - Keep the currently deployed Worker source and D1 data recoverable; preserve the legacy bridge routes behind an explicit runtime mode.
-- Add a native runtime mode with a Cloudflare Workers AI binding and D1 persistence.
+- Add a native runtime mode with a Cloudflare Workers AI binding and dedicated D1 persistence.
 - Restrict all private assistant commands and stored data to the configured owner in private Telegram chats.
 - Store conversation content encrypted at rest using the existing 32-byte queue encryption key.
 - Bound input, model context, output, storage retention, and per-owner request rate.
@@ -40,7 +40,7 @@ The existing /bridge/pull and /bridge/complete routes remain available only for 
 
 ## Data and privacy
 
-- D1 stores a single owner scope rather than raw Telegram user IDs in conversation records.
+- The dedicated native dedicated native D1 database stores a single owner scope rather than raw Telegram user IDs in conversation records.
 - Conversation message payloads are AES-GCM encrypted before insertion; the encryption key is read only from the existing secret binding.
 - Update IDs are used only for idempotency and are not logged with message content.
 - Logs contain event names and coarse failure categories only, never prompts, responses, Telegram IDs, or secrets.
