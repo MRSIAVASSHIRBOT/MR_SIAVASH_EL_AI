@@ -1382,3 +1382,28 @@ test("scheduled Telegram probe includes a neutral HTTPS control without credenti
   assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
   assert.equal(line.includes("private transport detail"), false);
 });
+
+
+test("public host probes follow redirects because they carry no credentials", async () => {
+  const env = createEnv();
+  const logs = [];
+  const redirects = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      if (url === "https://api.telegram.org/" || url === "https://example.com/") {
+        redirects.push({ url, redirect: init?.redirect });
+        return new Response("not used", { status: url.includes("telegram") ? 200 : 200 });
+      }
+      throw new TypeError("expected Bot API request to fail for this test");
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  assert.ok(redirects.length >= 2);
+  assert.ok(redirects.every(item => item.redirect === "follow"));
+  assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
+});
