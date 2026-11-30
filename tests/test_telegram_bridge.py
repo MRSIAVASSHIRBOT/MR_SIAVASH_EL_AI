@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import re
+import struct
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -469,7 +470,7 @@ def _signed_file_response(body: bytes, request: httpx.Request) -> httpx.Response
     timestamp = str(int(time.time()))
     nonce = request.headers["X-Bridge-Nonce"]
     digest = hashlib.sha256(body).hexdigest()
-    message = "\\n".join((
+    message = "\n".join((
         timestamp,
         nonce,
         "RESPONSE",
@@ -534,7 +535,7 @@ async def test_renew_signs_the_exact_job_lease():
 @pytest.mark.asyncio
 async def test_download_file_verifies_signed_binary_response_and_raw_request_body():
     job = _file_job()
-    document = b"%PDF-1.7\\nsmall-pdf-payload"
+    document = b"%PDF-1.7\nsmall-pdf-payload"
     captured = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -558,7 +559,7 @@ async def test_download_file_verifies_signed_binary_response_and_raw_request_bod
 @pytest.mark.asyncio
 async def test_download_file_rejects_tampered_signature_digest_and_nonce():
     job = _file_job()
-    document = b"%PDF-1.7\\nsmall-pdf-payload"
+    document = b"%PDF-1.7\nsmall-pdf-payload"
 
     def handler(request: httpx.Request) -> httpx.Response:
         response = _signed_file_response(document, request)
@@ -618,7 +619,7 @@ async def test_download_file_rejects_oversized_and_compressed_responses():
 @pytest.mark.asyncio
 async def test_deliver_document_signs_full_binary_frame_and_accepts_receipt():
     job = _file_job()
-    document = b"%PDF-1.7\\nsmall-pdf-payload"
+    document = b"%PDF-1.7\nsmall-pdf-payload"
     captured = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -661,7 +662,7 @@ async def test_deliver_document_signs_full_binary_frame_and_accepts_receipt():
 @pytest.mark.asyncio
 async def test_deliver_document_treats_existing_receipt_as_already_delivered():
     job = _file_job()
-    document = b"%PDF-1.7\\nsmall-pdf-payload"
+    document = b"%PDF-1.7\nsmall-pdf-payload"
 
     client = TelegramBridgeClient(
         "https://bridge.example.test",
