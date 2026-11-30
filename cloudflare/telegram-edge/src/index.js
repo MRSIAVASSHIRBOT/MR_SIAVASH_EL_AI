@@ -652,36 +652,41 @@ export default {
       }));
       return;
     }
-    await Promise.all([
-      env.DB.prepare("DELETE FROM telegram_processed_updates WHERE state='done' AND processed_at < unixepoch()-604800").run(),
-      env.DB.prepare("DELETE FROM telegram_jobs WHERE state='done' AND updated_at < unixepoch()-604800").run(),
-      env.DB.prepare("DELETE FROM bridge_nonces WHERE expires_at < unixepoch()").run(),
-    ]);
+    const reminderTick = _event?.cron === "* * * * *";
+    if (!reminderTick) {
+      await Promise.all([
+        env.DB.prepare("DELETE FROM telegram_processed_updates WHERE state='done' AND processed_at < unixepoch()-604800").run(),
+        env.DB.prepare("DELETE FROM telegram_jobs WHERE state='done' AND updated_at < unixepoch()-604800").run(),
+        env.DB.prepare("DELETE FROM bridge_nonces WHERE expires_at < unixepoch()").run(),
+      ]);
+    }
     if (env.TELEGRAM_RUNTIME_MODE === "native") {
       try {
-        await runNativeScheduled(env);
+        await runNativeScheduled(env, Date.now(), {}, { cleanup: !reminderTick });
       } catch {
-        console.error(JSON.stringify({ event: "native_retention_cleanup_failed" }));
+        console.error(JSON.stringify({ event: "native_scheduled_processing_failed" }));
       }
     }
-    try {
-      const info = await telegramCall(env, "getWebhookInfo", {});
+    if (!reminderTick) {
+      try {
+        const info = await telegramCall(env, "getWebhookInfo", {});
       if (info?.url !== webhookUrl) {
         await registerWebhook(env);
         console.log(JSON.stringify({ event: "telegram_webhook_auto_registered" }));
       } else {
         console.log(JSON.stringify({ event: "telegram_webhook_already_registered" }));
       }
-    } catch (error) {
-      console.error(JSON.stringify({
-        event: "telegram_webhook_auto_registration_failed",
-        stage: error?.stage || "verification",
-        kind: error?.kind || "unexpected",
-        http_status: error?.http_status || null,
-        telegram_error_code: error?.telegram_error_code || null,
-        network_error_name: error?.network_error_name || null,
-        network_error_code: error?.network_error_code || null
-      }));
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: "telegram_webhook_auto_registration_failed",
+          stage: error?.stage || "verification",
+          kind: error?.kind || "unexpected",
+          http_status: error?.http_status || null,
+          telegram_error_code: error?.telegram_error_code || null,
+          network_error_name: error?.network_error_name || null,
+          network_error_code: error?.network_error_code || null
+        }));
+      }
     }
   },
 };
