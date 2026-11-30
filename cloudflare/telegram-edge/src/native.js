@@ -177,7 +177,7 @@ async function reply(env, chatId, text, deps) {
 }
 
 async function readConversation(env) {
-  const result = await env.DB.prepare(
+  const result = await env.NATIVE_DB.prepare(
     "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
   ).bind(OWNER_SCOPE, MAX_CONTEXT_MESSAGES).all();
   const rows = Array.isArray(result?.results) ? result.results.slice().reverse() : [];
@@ -192,7 +192,7 @@ async function readConversation(env) {
 
 async function readSavedAssistantResponse(env, updateId) {
   if (!Number.isSafeInteger(updateId) || updateId < 0) return null;
-  const row = await env.DB.prepare(
+  const row = await env.NATIVE_DB.prepare(
     "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND update_id = ? AND role = 'assistant'",
   ).bind(OWNER_SCOPE, updateId).first();
   if (!row) return null;
@@ -205,17 +205,17 @@ async function saveConversationTurn(env, updateId, userText, assistantText, nowS
   }
   const userCiphertext = await encryptConversationPayload(userText, env.QUEUE_ENCRYPTION_KEY);
   const assistantCiphertext = await encryptConversationPayload(assistantText, env.QUEUE_ENCRYPTION_KEY);
-  await env.DB.prepare(
+  await env.NATIVE_DB.prepare(
     "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'user', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
   ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, userCiphertext, nowSeconds).run();
-  await env.DB.prepare(
+  await env.NATIVE_DB.prepare(
     "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'assistant', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
   ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds).run();
 }
 
 async function incrementRateLimit(env, nowMs) {
   const windowStart = Math.floor(nowMs / 60_000);
-  const row = await env.DB.prepare(
+  const row = await env.NATIVE_DB.prepare(
     "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) VALUES (?, ?, 1) ON CONFLICT(owner_scope) DO UPDATE SET request_count = CASE WHEN window_start = excluded.window_start THEN request_count + 1 ELSE 1 END, window_start = excluded.window_start RETURNING request_count",
   ).bind(OWNER_SCOPE, windowStart).first();
   return Number(row?.request_count || 0);
@@ -253,16 +253,16 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "replied" };
   }
   if (command === "/status") {
-    const ready = Boolean(env.DB && typeof env.DB.prepare === "function" && env.AI && typeof env.AI.run === "function");
+    const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function");
     await reply(env, message.chatId, ready ? "دستیار ابری آماده دریافت پیام است." : "بخشی از تنظیمات دستیار ابری هنوز آماده نیست.", deps);
     return { status: "replied" };
   }
   if (command === "/clear") {
-    if (!env.DB || typeof env.DB.prepare !== "function") {
+    if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
       await reply(env, message.chatId, "ذخیره‌سازی فعلاً در دسترس نیست.", deps);
       return { status: "unavailable" };
     }
-    await env.DB.prepare(
+    await env.NATIVE_DB.prepare(
       "DELETE FROM native_conversation_messages WHERE owner_scope = ?",
     ).bind(OWNER_SCOPE).run();
     await reply(env, message.chatId, "تاریخچه گفت‌وگوی ذخیره‌شده پاک شد.", deps);
@@ -273,7 +273,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "unsupported_command" };
   }
 
-  if (!env.DB || typeof env.DB.prepare !== "function" || !env.QUEUE_ENCRYPTION_KEY) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function" || !env.QUEUE_ENCRYPTION_KEY) {
     await reply(env, message.chatId, "ذخیره‌سازی امن گفت‌وگو پیکربندی نشده است.", deps);
     return { status: "unavailable" };
   }
@@ -336,11 +336,11 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 }
 
 export async function runNativeScheduled(env, nowMs = Date.now()) {
-  if (!env.DB || typeof env.DB.prepare !== "function") return;
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return;
   const cutoff = Math.floor(nowMs / 1000) - CONVERSATION_RETENTION_SECONDS;
   const oldRateWindow = Math.floor(nowMs / 60_000) - 24 * 60;
   await Promise.all([
-    env.DB.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
-    env.DB.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
+    env.NATIVE_DB.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
+    env.NATIVE_DB.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
   ]);
 }
