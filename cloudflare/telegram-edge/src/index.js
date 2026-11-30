@@ -189,7 +189,7 @@ async function sha256HexBytes(value) {
 
 async function readBoundedBytes(request, maximumBytes) {
   const rawLength = request.headers.get("content-length");
-  if (rawLength !== null && (!/^\\d+$/.test(rawLength) || Number(rawLength) > maximumBytes)) {
+  if (rawLength !== null && (!/^\d+$/.test(rawLength) || Number(rawLength) > maximumBytes)) {
     return { ok: false, status: 413 };
   }
   if (!request.body) return { ok: false, status: 400 };
@@ -287,7 +287,7 @@ async function downloadTelegramFile(env, fileId) {
   }
   const declaredLength = response.headers.get("content-length");
   if (declaredLength !== null && (
-    !/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_BRIDGE_FILE_BYTES
+    !/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_BRIDGE_FILE_BYTES
   )) {
     try { await response.body.cancel(); } catch { /* response is discarded */ }
     throw new Error("telegram_file_size_rejected");
@@ -336,7 +336,7 @@ async function signedBridgeFileResponse(env, request, bytes) {
     "200",
     contentType,
     digest,
-  ].join("\\n");
+  ].join("\n");
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(env.BRIDGE_SHARED_SECRET),
@@ -396,7 +396,7 @@ async function loadBridgeFileJob(env, payload) {
     queued.file_id.length < 1 ||
     queued.file_id.length > 1024 ||
     queued.file_id !== queued.file_id.trim() ||
-    /[\\s\\x00-\\x1f\\x7f]/.test(queued.file_id) ||
+    /[\s\x00-\x1f\x7f]/.test(queued.file_id) ||
     (queued.file_size !== null && queued.file_size !== undefined &&
       (!Number.isSafeInteger(queued.file_size) || queued.file_size < 0 || queued.file_size > MAX_BRIDGE_FILE_BYTES)) ||
     typeof queued.caption !== "string" ||
@@ -434,7 +434,7 @@ async function bridgeDownload(env, request, payload) {
 
 function bridgeOutputMime(filename, bytes) {
   const match = typeof filename === "string"
-    ? filename.match(/^([A-Za-z0-9][A-Za-z0-9._-]{0,79})\\.(zip|pdf|png|jpe?g|webp)$/i)
+    ? filename.match(/^([A-Za-z0-9][A-Za-z0-9._-]{0,79})\.(zip|pdf|png|jpe?g|webp)$/i)
     : null;
   if (!match || !(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BRIDGE_FILE_BYTES) return null;
   const extension = match[2].toLowerCase();
@@ -797,11 +797,11 @@ function selectTelegramAttachment(message) {
     fileId.length < 1 ||
     fileId.length > 1024 ||
     fileId !== fileId.trim() ||
-    /[\\s\\x00-\\x1f\\x7f]/.test(fileId) ||
+    /[\s\x00-\x1f\x7f]/.test(fileId) ||
     (fileSize !== null && (!Number.isSafeInteger(fileSize) || fileSize < 0))
   ) return null;
   const caption = typeof message.caption === "string" ? message.caption : "";
-  if (caption.length > 1024 || /[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/.test(caption)) return null;
+  if (caption.length > 1024 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(caption)) return null;
   return { file_id: fileId, file_size: fileSize, caption, media_kind: mediaKind };
 }
 
