@@ -844,6 +844,10 @@ export default {
         telegram_method_get_probe_status: telegramMethodGetProbeStatus,
         telegram_method_get_probe_error_name: telegramMethodGetProbeErrorName,
         telegram_method_get_probe_error_code: telegramMethodGetProbeErrorCode,
+        manual_probe_status: error?.manual_probe_status ?? null,
+        manual_probe_redirect: error?.manual_probe_redirect ?? false,
+        manual_probe_location_origin: error?.manual_probe_location_origin || null,
+        manual_probe_error_name: error?.manual_probe_error_name || null,
       }));
     }
   },
