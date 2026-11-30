@@ -555,9 +555,32 @@ class TelegramBotAPI:
         ):
             raise ValueError("Telegram document must be non-empty and within the upload limit")
         if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.csv", filename
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:csv|txt|zip|pdf|png|jpe?g|webp)",
+            filename,
+            re.IGNORECASE,
         ):
-            raise ValueError("Telegram CSV filename is invalid")
+            raise ValueError("Telegram document filename is invalid")
+        suffix = filename.rsplit(".", 1)[-1].lower()
+        content_types = {
+            "csv": "text/csv; charset=utf-8",
+            "txt": "text/plain; charset=utf-8",
+            "zip": "application/zip",
+            "pdf": "application/pdf",
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "webp": "image/webp",
+        }
+        signatures = {
+            "zip": document.startswith((b"PK\\x03\\x04", b"PK\\x05\\x06", b"PK\\x07\\x08")),
+            "pdf": document.startswith(b"%PDF-"),
+            "png": document.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+            "jpg": document.startswith(b"\\xff\\xd8\\xff"),
+            "jpeg": document.startswith(b"\\xff\\xd8\\xff"),
+            "webp": len(document) >= 12 and document[:4] == b"RIFF" and document[8:12] == b"WEBP",
+        }
+        if suffix in signatures and not signatures[suffix]:
+            raise ValueError("Telegram document signature does not match its filename")
         if caption is not None and (
             not isinstance(caption, str) or _utf16_length(caption) > 1024
         ):
