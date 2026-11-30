@@ -88,6 +88,14 @@ def _public_url(raw: str | None, default: str, name: str) -> str:
     return value.rstrip("/")
 
 
+def _bridge_url(raw: str | None) -> str:
+    value = _public_url(raw, "", "TELEGRAM_BRIDGE_URL")
+    parsed = urlsplit(value)
+    if parsed.path not in {"", "/"}:
+        raise ConfigurationError("TELEGRAM_BRIDGE_URL must be an HTTPS origin without a path")
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
 def _loopback_http_url(raw: str | None, default: str, name: str) -> str:
     value = (raw or default).strip()
     parsed = urlsplit(value)
@@ -222,9 +230,7 @@ class Settings:
             bridge_timeout = _positive_int(
                 "TELEGRAM_BRIDGE_TIMEOUT_SECONDS", 8, minimum=3, maximum=30
             )
-            bridge_url = _public_url(
-                os.getenv("TELEGRAM_BRIDGE_URL"), "", "TELEGRAM_BRIDGE_URL"
-            )
+            bridge_url = _bridge_url(os.getenv("TELEGRAM_BRIDGE_URL"))
             bridge_secret = os.getenv("TELEGRAM_BRIDGE_SHARED_SECRET", "")
             if len(bridge_secret) < 32:
                 raise ConfigurationError(
