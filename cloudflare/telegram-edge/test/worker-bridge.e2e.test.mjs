@@ -628,9 +628,40 @@ test("owner PDF attachment crosses encrypted queue and signed binary bridge with
     assert.equal(download.headers.get("content-type"), "application/octet-stream");
     const downloaded = new Uint8Array(await download.arrayBuffer());
     assert.deepEqual(Buffer.from(downloaded), inputDocument);
+    const downloadedDigest = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", downloaded)),
+      byte => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    assert.equal(download.headers.get("X-Bridge-Response-SHA256"), downloadedDigest);
+    assert.equal(download.headers.get("cache-control"), "no-store");
+    const responseTimestamp = download.headers.get("X-Bridge-Response-Timestamp");
+    const responseNonce = download.headers.get("X-Bridge-Response-Nonce");
+    assert.equal(responseNonce, "file-job-download-nonce-01");
+    const responseMessage = [
+      responseTimestamp,
+      responseNonce,
+      "RESPONSE",
+      "POST",
+      "/bridge/download",
+      "200",
+      "application/octet-stream",
+      downloadedDigest,
+    ].join("\\n");
+    const responseKey = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(BRIDGE_SECRET),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const expectedResponseSignature = await crypto.subtle.sign(
+      "HMAC",
+      responseKey,
+      new TextEncoder().encode(responseMessage),
+    );
     assert.equal(
-      download.headers.get("X-Bridge-Response-SHA256"),
-      Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", downloaded)), b => b.toString(16).padStart(2, "0")).join(""),
+      download.headers.get("X-Bridge-Response-Signature"),
+      Array.from(new Uint8Array(expectedResponseSignature), byte => byte.toString(16).padStart(2, "0")).join(""),
     );
 
     const outputSha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", outputDocument)), b => b.toString(16).padStart(2, "0")).join("");
