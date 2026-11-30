@@ -840,9 +840,28 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
 
 async function handleNativeBridgeCommand(env, update) {
   const hasAttachment = Boolean(update?.message?.document || update?.message?.photo);
+  if (hasAttachment) {
+    // All media updates are intercepted here. A non-owner attachment must not
+    // fall through to the generic native AI chat handler as an empty message.
+    const mediaMessage = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
+    if (!mediaMessage) return true;
+    if (!mediaMessage.isOwner || mediaMessage.chatId !== mediaMessage.userId) {
+      await sendMessage(
+        env,
+        mediaMessage.chatId,
+        "دریافت و پردازش فایل در این نسخه فقط برای مالک ربات فعال است.",
+      );
+      return true;
+    }
+    return await queueTelegramAttachment(
+      env,
+      update,
+      mediaMessage.userId,
+      mediaMessage.chatId,
+    );
+  }
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message || !message.isOwner || message.chatId !== message.userId) return false;
-  if (hasAttachment) return await queueTelegramAttachment(env, update, message.userId, message.chatId);
   const { command, args } = parseNativeCommand(message.text);
   if (command === "/queue") {
     try {
