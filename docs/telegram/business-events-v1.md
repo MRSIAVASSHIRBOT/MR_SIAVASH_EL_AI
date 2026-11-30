@@ -4,7 +4,7 @@
 **Contract:** telegram-business-event.v1  
 **Owner:** MR_SIAVASH_EL_AI  
 **Source protocol:** Telegram Bot API 10.5, reviewed 2026-11-26  
-**Implementation status:** Parser, JSON Schema, owner-bound local registry and isolated processor are implemented. Business Update subscription is now explicitly opt-in for local polling through `TELEGRAM_BUSINESS_UPDATES_ENABLED`; it remains disabled by default and requires configured owner IDs. The current processor only stores connection lifecycle state or resolves a read-only customer actor; it does not call a model, access Hub, or send replies. Cloudflare Bridge integration, Business reply execution, automatic model handling and production delivery are not implemented.
+**Implementation status:** Parser, JSON Schema, owner-bound local registry, isolated processor and a guarded exact-connection reply adapter are implemented. Business Update subscription remains opt-in for local polling through `TELEGRAM_BUSINESS_UPDATES_ENABLED`; it is disabled by default and requires configured owner IDs. The reply adapter re-reads current connection state and requires an enabled connection with both `can_read_messages` and `can_reply`, but it is not wired to an automatic customer workflow. It does not call a model, access Hub or create customer sessions. Cloudflare Bridge integration, automatic model handling and production delivery are not implemented.
 
 ## Scope
 
@@ -47,7 +47,7 @@ Malformed Business events retain the Telegram update_id and a stable ignored_rea
 ## Explicit non-goals for v1
 
 This parser, registry and processor do not:
-- reply to a Business customer;
+- automatically reply to a Business customer; a guarded, explicitly invoked low-level reply adapter exists, but is not connected to the update loop or a customer workflow;
 - enable Business Update subscriptions by default; an operator must explicitly set `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` for local polling after the required acceptance gates pass;
 - wire Business event processing into the legacy Cloudflare Bridge loop;
 - call getBusinessConnection;
@@ -63,7 +63,7 @@ This parser, registry and processor do not:
 2. Define bounded attachment references and a reviewed media-processing policy.
 3. Extend the Cloudflare edge queue with a distinct Business event envelope, durable idempotency and revocation-safe delivery.
 4. Add worker-consumer tests proving Business customers cannot invoke owner commands or Hub scopes.
-5. Add exact-connection reply adapters that re-check enabled state and can_reply immediately before sending.
+5. Complete exact-connection reply adapter acceptance: it now re-checks enabled state and both required rights immediately before sending; remaining work is integration-level and non-production account testing.
 6. Verify connection changes, new/edit/delete messages, text, captions and supported media types on a non-production Business account.
 7. Run the full offline/negative authorization matrix before enabling the opt-in setting on any non-test runtime.
 8. Verify connection creation, rights changes, disablement and duplicate/out-of-order updates with a dedicated non-production Business account.
