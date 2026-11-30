@@ -587,7 +587,6 @@ export default {
           network_error_name: error?.network_error_name || null,
           network_error_code: error?.network_error_code || null,
         telegram_bot_token_format_valid: error?.telegram_bot_token_format_valid ?? null,
-          telegram_bot_token_format_valid: error?.telegram_bot_token_format_valid ?? null,
         }));
         return json({ error: "webhook_registration_failed", stage: error?.stage || "verification", reason: error?.kind || "unexpected" }, 502);
       }
@@ -688,6 +687,27 @@ export default {
         console.log(JSON.stringify({ event: "telegram_webhook_already_registered" }));
       }
     } catch (error) {
+      // Public host probe uses no bot token and discards the response body.
+      let telegramHostProbeStatus = null;
+      let telegramHostProbeErrorName = null;
+      let telegramHostProbeErrorCode = null;
+      try {
+        const response = await fetch("https://api.telegram.org/", {
+          method: "GET",
+          signal: AbortSignal.timeout(3000),
+          redirect: "error",
+        });
+        telegramHostProbeStatus = response.status;
+      } catch (probeError) {
+        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
+        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
+        telegramHostProbeErrorName = safeNames.includes(cause?.name)
+          ? cause.name
+          : safeNames.includes(probeError?.name) ? probeError.name : null;
+        const code = cause?.code || probeError?.code;
+        telegramHostProbeErrorCode =
+          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
+      }
       console.error(JSON.stringify({
         event: "telegram_webhook_auto_registration_failed",
         stage: error?.stage || "verification",
@@ -695,7 +715,12 @@ export default {
         http_status: error?.http_status || null,
         telegram_error_code: error?.telegram_error_code || null,
         network_error_name: error?.network_error_name || null,
-        network_error_code: error?.network_error_code || null
+        network_error_code: error?.network_error_code || null,
+        telegram_bot_token_format_valid:
+          /^[0-9]{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || "")),
+        telegram_host_probe_status: telegramHostProbeStatus,
+        telegram_host_probe_error_name: telegramHostProbeErrorName,
+        telegram_host_probe_error_code: telegramHostProbeErrorCode,
       }));
     }
   },
