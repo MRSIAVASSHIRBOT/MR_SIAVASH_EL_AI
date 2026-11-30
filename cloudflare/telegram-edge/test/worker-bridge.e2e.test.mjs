@@ -646,7 +646,7 @@ test("owner PDF attachment crosses encrypted queue and signed binary bridge with
       "200",
       "application/octet-stream",
       downloadedDigest,
-    ].join("\\n");
+    ].join("\n");
     const responseKey = await crypto.subtle.importKey(
       "raw",
       new TextEncoder().encode(BRIDGE_SECRET),
