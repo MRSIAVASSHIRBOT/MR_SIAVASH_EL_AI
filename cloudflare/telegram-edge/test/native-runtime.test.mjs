@@ -72,7 +72,8 @@ class MemoryD1 {
       },
       async run() {
         if (sql.includes("INSERT INTO native_conversation_messages")) {
-          const [message_id, owner_scope, update_id, role, payload_ciphertext, created_at] = this.values;
+          const [message_id, owner_scope, update_id, payload_ciphertext, created_at] = this.values;
+          const role = sql.includes("'user'") ? "user" : "assistant";
           if (!db.messages.some((item) => item.update_id === update_id && item.role === role)) {
             db.messages.push({ message_id, owner_scope, update_id, role, payload_ciphertext, created_at });
           }
@@ -225,5 +226,5 @@ test("does not persist a fabricated assistant response when AI fails", async () 
   });
   assert.equal(result.status, "ai_unavailable");
   assert.equal(db.messages.length, 0);
-  assert.match(sent[0], /موقتاً در دسترس نیست/);
+  assert.match(sent[0], /فعلاً در دسترس نیست/);
 });
