@@ -258,13 +258,12 @@ def test_process_inventory_is_bounded_and_sanitized():
             "pid": 42,
             "name": "explorer.exe",
             "memory_rss_bytes": 2_000_000,
-            "memory_percent": 1.25,
         }],
         "command_line": "must not pass through",
     }
 
     def handler(request):
-        assert request.url.path == "/v1/system/processes"
+        assert request.url.path == "/v1/processes"
         assert request.url.params["limit"] == "1"
         return httpx.Response(200, json=payload)
 
@@ -274,7 +273,6 @@ def test_process_inventory_is_bounded_and_sanitized():
         "pid": 42,
         "name": "explorer.exe",
         "memory_rss_bytes": 2_000_000,
-        "memory_percent": 1.25,
     }]
     with pytest.raises(local_agent.LocalAgentError):
         asyncio.run(client.processes(16))
@@ -333,3 +331,112 @@ def test_telegram_winprocesses_has_a_small_limit_and_discloses_only_safe_fields(
         local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses 16")
     )
     assert "۱ تا ۱۵" in invalid
+
+
+def test_nested_system_diagnostics_contract_is_normalized():
+    payload = {
+        "collected_at": "2026-11-30T12:00:00+00:00",
+        "platform": {"system": "Windows", "release": "11", "architecture": "AMD64", "logical_cpu_count": 8},
+        "cpu": {"usage_percent": 12.5},
+        "memory": {"total_bytes": 16_000, "used_bytes": 8_000, "available_bytes": 8_000, "usage_percent": 50.0},
+        "system_disk": {"total_bytes": 100_000, "used_bytes": 25_000, "free_bytes": 75_000, "usage_percent": 25.0},
+        "network_totals": {"bytes_sent": 100, "bytes_received": 200},
+        "uptime_seconds": 3600,
+        "process_count": 123,
+    }
+    client = _client(lambda _request: httpx.Response(200, json=payload))
+    result = asyncio.run(client.system_status())
+    assert result["cpu_percent"] == 12.5
+    assert result["memory_percent"] == 50.0
+    assert result["disk_percent"] == 25.0
+    assert result["process_count"] == 123
+    asyncio.run(client.close())
+
+
+def test_workspace_client_methods_are_path_bound_and_confirmed():
+    seen = []
+    def handler(request):
+        seen.append((request.method, request.url.path, request.read()))
+        if request.method == "GET" and request.url.path == "/v1/workspace":
+            return httpx.Response(200, json={"root_label": "Documents/MR_SIAVASH_EL_AGENT", "entries": [
+                {"name": "notes.txt", "kind": "file", "size_bytes": 12}
+            ]})
+        if request.method == "GET":
+            return httpx.Response(200, json={"path": "notes.txt", "content": "hello"})
+        if request.method == "PUT":
+            return httpx.Response(200, json={"path": "notes.txt", "written_bytes": 5, "status": "written"})
+        return httpx.Response(200, json={"path": "notes.txt", "status": "deleted"})
+
+    client = _client(handler)
+    assert asyncio.run(client.workspace_list()) == [
+        {"name": "notes.txt", "kind": "file", "size_bytes": 12}
+    ]
+    assert asyncio.run(client.workspace_read("notes.txt")) == {"path": "notes.txt", "content": "hello"}
+    assert asyncio.run(client.workspace_write("notes.txt", "hello"))["status"] == "written"
+    assert asyncio.run(client.workspace_delete("notes.txt"))["status"] == "deleted"
+    assert seen[2][0] == "PUT"
+    assert b'"owner_confirmed":true' in seen[2][2]
+    assert seen[3][0] == "DELETE"
+    assert b'"owner_confirmed":true' in seen[3][2]
+    with pytest.raises(local_agent.LocalAgentError):
+        asyncio.run(client.workspace_read("../outside.txt"))
+    asyncio.run(client.close())
+
+
+def test_allowlisted_process_termination_client_rejects_other_names():
+    seen = []
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={
+            "pid": 42, "name": "notepad.exe", "status": "termination_requested"
+        })
+    client = _client(handler)
+    with pytest.raises(local_agent.LocalAgentError):
+        asyncio.run(client.terminate_process(42, "winlogon.exe"))
+    result = asyncio.run(client.terminate_process(42, "notepad.exe"))
+    assert result["status"] == "termination_requested"
+    assert seen[0].url.path == "/v1/processes/42/terminate"
+    assert b'"owner_confirmed":true' in seen[0].content
+    asyncio.run(client.close())
+
+
+def test_owner_operation_confirmation_is_single_use_owner_bound_and_expires(monkeypatch):
+    store = local_agent.OwnerOperationConfirmations(ttl_seconds=15)
+    code = store.issue(123, "workspace.delete", {"path": "notes.txt"})
+    assert store.consume(456, code) is None
+    assert store.consume(123, "00000000") is None
+    assert store.consume(123, code) == ("workspace.delete", {"path": "notes.txt"})
+    assert store.consume(123, code) is None
+
+    now = [100.0]
+    monkeypatch.setattr(local_agent.time, "monotonic", lambda: now[0])
+    expired_store = local_agent.OwnerOperationConfirmations(ttl_seconds=15)
+    expired = expired_store.issue(123, "workspace.delete", {"path": "notes.txt"})
+    now[0] += 16
+    assert expired_store.consume(123, expired) is None
+
+
+def test_telegram_workspace_write_uses_second_owner_confirmation():
+    calls = []
+    class FakeClient:
+        async def workspace_write(self, path, content):
+            calls.append((path, content))
+            return {"path": path, "status": "written"}
+
+    confirmations = local_agent.OwnerOperationConfirmations()
+    prepared = asyncio.run(local_agent.handle_owner_local_agent_command(
+        FakeClient(), "/winwrite notes.txt | hello", owner_id=123, confirmations=confirmations
+    ))
+    assert "/winconfirm" in prepared
+    assert calls == []
+    code = prepared.split("/winconfirm ", 1)[1].split()[0]
+    wrong_owner = asyncio.run(local_agent.handle_owner_local_agent_command(
+        FakeClient(), f"/winconfirm {code}", owner_id=456, confirmations=confirmations
+    ))
+    assert "نامعتبر" in wrong_owner
+    assert calls == []
+    accepted = asyncio.run(local_agent.handle_owner_local_agent_command(
+        FakeClient(), f"/winconfirm {code}", owner_id=123, confirmations=confirmations
+    ))
+    assert "ذخیره شد" in accepted
+    assert calls == [("notes.txt", "hello")]
