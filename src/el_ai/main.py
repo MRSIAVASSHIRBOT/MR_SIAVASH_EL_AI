@@ -95,7 +95,7 @@ BRIDGE_OWNER_COMMANDS = frozenset({
 
 
 OWNER_AGENT_COMMANDS = frozenset({
-    "/winstatus", "/wintasks", "/winopen", "/wincancel",
+    "/winstatus", "/winprocesses", "/wintasks", "/winopen", "/wincancel",
 })
 
 
@@ -2112,7 +2112,8 @@ OWNER_BOT_COMMANDS = (
     {"command": "videoscenecancel", "description": "لغو تحلیل صحنه"},
     {"command": "videoscenehistory", "description": "تاریخچه تحلیل صحنه"},
     {"command": "videosceneexport", "description": "خروجی CSV زمان‌های صحنه"},
-    {"command": "winstatus", "description": "وضعیت عامل محلی ویندوز"},
+    {"command": "winstatus", "description": "وضعیت و مصرف منابع ویندوز"},
+    {"command": "winprocesses", "description": "فهرست محدود فرایندهای ویندوز"},
     {"command": "wintasks", "description": "وظایف زمان‌بندی‌شده ویندوز"},
     {"command": "winopen", "description": "بازکردن برنامه مجاز با تأیید"},
     {"command": "wincancel", "description": "لغو وظیفه ویندوز با تأیید"},
