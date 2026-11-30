@@ -162,3 +162,33 @@ The first increment covers replies to inbound updates in local polling. Backgrou
 task-watch and dependency-plan notifications still use their separate best-effort
 notification path; they are not covered by this outbox and must not be described as
 exactly-once or ambiguity-safe.
+
+
+## Owner-only signed file processing
+
+The native Worker can queue a Telegram document or photo from the configured owner-private chat for the local EL_AI consumer. This file path is owner-only even when ordinary text chat is public.
+
+Supported inbound signatures are ZIP, PDF, PNG, JPEG, GIF and WebP. The local processor offers ZIP inspection, PDF compression, OCR/QR, bounded image filters/rotation and GIF-to-WebP conversion. It never executes uploaded content or extracts archive members onto disk. Files are held in memory and capped at 20 MB; output documents are capped at 20 MB and checked again by the Worker against their filename and actual byte signature.
+
+The encrypted D1 queue stores a Telegram file ID, a bounded size hint, a caption and a media-kind label. It does not store raw file bytes, filenames, MIME declarations or Telegram unique file IDs. The signed Bridge download route checks the exact active job lease and owner/chat binding, fetches the file from Telegram with redirects disabled, validates the path returned by \`getFile\`, and enforces the streamed byte cap. Python verifies the response HMAC, request nonce, timestamp and SHA-256 digest before processing.
+
+The output route accepts only a job-bound binary frame with an exact metadata shape, an allowed filename, a supported file signature and a matching SHA-256. The Worker sends the document to the original owner chat and saves an output receipt in D1. Retried jobs read that receipt and skip a second document send. The Python consumer renews leases while processing and cancels work if lease renewal fails; OCR and PDF/image CPU work is moved off the event loop so the heartbeat can run.
+
+### Development rollout prerequisites
+
+Migration \`0003_bridge_file_output.sql\` adds nullable \`output_delivered_at\` and \`output_sha256\` columns to \`telegram_jobs\`. Existing rows and text commands remain valid.
+
+**Apply migration 0003 before deploying the Worker code that selects or updates these columns.** A Worker deployed before the migration will fail its Bridge job-pull query.
+
+For a dedicated non-production setup, use a separate D1 database, Worker and Telegram test bot:
+
+\`\`\`bash
+npx wrangler d1 migrations apply mr-siavash-el-ai-edge-dev --local --config wrangler.dev.jsonc
+npm test
+\`\`\`
+
+For remote development, apply migrations 0001–0003 only to the explicitly named development D1 database, verify its migration list, deploy only with \`wrangler.dev.jsonc\`, check \`/health\` and \`/ready\`, verify Telegram webhook read-back, then start the local consumer with \`TELEGRAM_TRANSPORT=cloudflare_bridge\`. Do not run \`local_polling\` concurrently with the active webhook.
+
+Acceptance must include a small owner-private PDF and PNG, matching output digest, duplicate-delivery suppression, 20 MB rejection, invalid \`getFile\` path rejection, expired-lease rejection, lease renewal during longer processing, consumer shutdown, and ambiguous Telegram send handling.
+
+**Production boundary:** this code change does not apply migration 0003 to production D1, deploy the Worker, change secrets or bindings, or modify Telegram webhook registration. The live Worker remains on its previously observed version until a separately approved production release. The offline E2E tests use an in-memory D1 mock and fake Telegram responses; they are not evidence of production delivery.
