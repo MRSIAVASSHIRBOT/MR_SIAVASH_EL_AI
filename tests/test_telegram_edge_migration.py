@@ -17,7 +17,6 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
     assert [path.name for path in MIGRATION_PATHS] == [
         "0001_initial.sql",
         "0002_queue_delivery_safety.sql",
-        "0003_native_runtime.sql",
     ]
 
     with sqlite3.connect(":memory:") as database:
@@ -36,8 +35,6 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "telegram_jobs",
             "telegram_processed_updates",
             "telegram_sessions",
-            "native_conversation_messages",
-            "native_rate_limits",
         }
 
         indexes = {
@@ -53,41 +50,8 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "idx_telegram_jobs_updated_at",
             "idx_telegram_jobs_quarantine",
             "idx_telegram_processed_updates_processed_at",
-            "idx_native_conversation_scope_created",
         }
         assert "_cf_KV" not in tables
-
-        database.execute(
-            "INSERT INTO native_conversation_messages "
-            "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            ("message-1", "owner", 7001, "user", '{"ciphertext":"opaque"}', 300),
-        )
-        with pytest.raises(sqlite3.IntegrityError):
-            database.execute(
-                "INSERT INTO native_conversation_messages "
-                "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                ("message-invalid-scope", "other", 7002, "user", "opaque", 301),
-            )
-        with pytest.raises(sqlite3.IntegrityError):
-            database.execute(
-                "INSERT INTO native_conversation_messages "
-                "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                ("message-invalid-role", "owner", 7003, "system", "opaque", 302),
-            )
-        database.execute(
-            "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) "
-            "VALUES (?, ?, ?)",
-            ("owner", 500, 1),
-        )
-        with pytest.raises(sqlite3.IntegrityError):
-            database.execute(
-                "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) "
-                "VALUES (?, ?, ?)",
-                ("other", 500, 1),
-            )
 
         job_columns = {
             row[1] for row in database.execute("PRAGMA table_info(telegram_jobs)")
