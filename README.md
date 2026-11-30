@@ -84,6 +84,7 @@ Owner-only Telegram commands:
 - `/wintasks [LIMIT]` lists bounded scheduled tasks.
 - `/winopen APP CONFIRM` launches only Notepad, Calculator, Explorer, the default browser, or the fixed ChatGPT shortcut.
 - `/wincancel TASK_ID CONFIRM` cancels a pending scheduled launch.
+- `/windiag [SCRIPT_ID]` lists or runs fixed read-only Python/PowerShell diagnostics. Supported IDs are `python.runtime`, `powershell.version` and `powershell.os_summary`; caller-supplied scripts and command arguments are not accepted.
 - `/winfiles [LIMIT]` lists entries in the dedicated Documents/MR_SIAVASH_EL_AGENT workspace.
 - `/winread RELATIVE_PATH` reads a UTF-8 text file from that workspace (up to 1 MB; Telegram displays at most 3,000 characters).
 - `/winwrite RELATIVE_PATH | CONTENT` prepares a file write; the owner must then send the one-time `/winconfirm CODE` within 90 seconds.
