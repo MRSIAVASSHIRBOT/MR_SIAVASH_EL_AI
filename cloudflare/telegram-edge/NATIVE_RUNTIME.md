@@ -43,14 +43,15 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The current production Worker does not yet have a Workers AI binding or a verified `TELEGRAM_WEBHOOK_URL` variable. The live D1 database also requires a fresh schema read before migration. Before native mode can be enabled:
+The current production Worker does not yet have a Workers AI binding or a verified `TELEGRAM_WEBHOOK_URL` variable. Create a dedicated native D1 database and apply only `native-migrations/0001_native_runtime.sql`; do not migrate or repurpose the legacy bridge database. Before native mode can be enabled:
 
-1. Verify the exact production Worker name, D1 database, and current applied migration state.
-2. Apply the additive migrations in order, first the existing queue-safety migration and then `0003_native_runtime.sql`.
-3. Add the AI binding and non-secret runtime/webhook vars while preserving all current secret bindings.
-4. Deploy the exact CI-verified commit.
-5. Verify `/ready`, Telegram `getWebhookInfo` read-back, and an owner-only private-message round-trip while the PC is offline.
-6. Verify non-owner/group messages are ignored and `/clear` removes only the owner's conversation.
-7. Retain the previous Worker version and legacy bridge mode as rollback.
+1. Verify the exact production Worker name and current deployment version.
+2. Create a dedicated D1 database for native conversations and apply `native-migrations/0001_native_runtime.sql` to that database only.
+3. Add `NATIVE_DB` and `AI` bindings plus non-secret runtime/webhook vars while preserving all current secret bindings by inheritance.
+4. Deploy the exact CI-verified commit with `TELEGRAM_RUNTIME_MODE=legacy_bridge` first.
+5. Verify `/health`, `/ready`, the current webhook URL, and legacy bridge routes before switching modes.
+6. Enable native mode only after the new bindings and D1 schema have been read back successfully.
+7. Verify an owner-only private-message round-trip while the PC is offline, and confirm non-owner/group messages are ignored and `/clear` works.
+8. Retain the previous Worker version and legacy bridge mode as rollback.
 
 A successful repository test or Worker readiness response alone is not end-to-end acceptance.
