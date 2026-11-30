@@ -104,6 +104,7 @@ def test_cloudflare_bridge_mode_does_not_require_telegram_bot_token(monkeypatch)
     [
         ("TELEGRAM_TRANSPORT", "unknown"),
         ("TELEGRAM_BRIDGE_URL", "http://bridge.example.test"),
+        ("TELEGRAM_BRIDGE_URL", "https://bridge.example.test/telegram/webhook"),
         ("TELEGRAM_BRIDGE_SHARED_SECRET", "too-short"),
     ],
 )
@@ -122,7 +123,7 @@ def test_cloudflare_bridge_mode_rejects_invalid_configuration(monkeypatch, name,
         Settings.from_env()
 
 
-def test_cloudflare_bridge_mode_requires_owner_allowlist_and_hub(monkeypatch):
+def test_cloudflare_bridge_mode_requires_owner_allowlist_and_scoped_adapter(monkeypatch):
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
     monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
@@ -130,9 +131,19 @@ def test_cloudflare_bridge_mode_requires_owner_allowlist_and_hub(monkeypatch):
     monkeypatch.delenv("TELEGRAM_OWNER_IDS", raising=False)
     monkeypatch.delenv("HUB_INTEGRATION_ENABLED", raising=False)
     monkeypatch.delenv("HUB_API_BASE_URL", raising=False)
+    monkeypatch.delenv("LOCAL_AGENT_CONTROL_ENABLED", raising=False)
 
     with pytest.raises(ConfigurationError, match="TELEGRAM_OWNER_IDS"):
         Settings.from_env()
+
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    with pytest.raises(ConfigurationError, match="LOCAL_AGENT_CONTROL_ENABLED"):
+        Settings.from_env()
+
+    monkeypatch.setenv("LOCAL_AGENT_CONTROL_ENABLED", "true")
+    settings = Settings.from_env()
+    assert settings.hub_integration_enabled is False
+    assert settings.local_agent_control_enabled is True
 
 
 
