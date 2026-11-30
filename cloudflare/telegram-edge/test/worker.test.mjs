@@ -1171,3 +1171,71 @@ test("Telegram 429 uses bounded retry-after without discarding the job", async (
   const retried = await retryPull.json();
   assert.equal(retried.job.attempts, 2);
 });
+
+
+test("native runtime requires Workers AI and the existing encryption secret for readiness", async () => {
+  const env = createEnv();
+  env.TELEGRAM_RUNTIME_MODE = "native";
+
+  const notReady = await worker.fetch(new Request("https://edge.test/ready"), env);
+  assert.equal(notReady.status, 503);
+  assert.deepEqual(await notReady.json(), {
+    status: "not_ready",
+    service: "mr-siavash-el-ai-edge",
+  });
+
+  env.NATIVE_DB = env.DB;
+  env.AI = { run: async () => ({ response: "test" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  const ready = await worker.fetch(new Request("https://edge.test/ready"), env);
+  assert.equal(ready.status, 200);
+  assert.deepEqual(await ready.json(), {
+    status: "ready",
+    service: "mr-siavash-el-ai-edge",
+  });
+});
+
+test("native runtime handles owner /start directly and does not enqueue a legacy bridge job", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.NATIVE_DB = d1.DB;
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  const telegramRequests = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 81 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(
+      new Request("https://edge.test/telegram/webhook", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+        },
+        body: JSON.stringify({
+          update_id: 53001,
+          message: {
+            from: { id: 123456789 },
+            chat: { id: 123456789, type: "private" },
+            text: "/start",
+          },
+        }),
+      }),
+      env,
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(d1.processedUpdates.get(53001).state, "done");
+    assert.equal(d1.jobs.size, 0);
+    assert.equal(telegramRequests.length, 1);
+    assert.match(telegramRequests[0].payload.text, /دستیار مستقل/);
+  });
+});
