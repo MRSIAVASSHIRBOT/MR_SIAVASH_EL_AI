@@ -67,11 +67,11 @@ The preflight does not contact Telegram, Hub, or the public Gateway, does not wr
 
 The optional Telegram-to-Windows path works only when EL_AI and EL_AGENT run on the same Windows PC. EL_AGENT keeps its API on 127.0.0.1:8765; EL_AI connects outbound to that loopback API. No router port-forwarding, public tunnel or remote API listener is needed.
 
-1. Install EL_AGENT and create its local API token with el-agent setup if setup has not already run. The default token file is under %LOCALAPPDATA%\\MR_SIAVASH_EL_AGENT\\api.token.
+1. Install EL_AGENT and create its local API token with el-agent setup if setup has not already run. The default token file is under %LOCALAPPDATA%\MR_SIAVASH_EL_AGENT\api.token.
 2. Import the existing token directly into the OS credential manager without printing it:
 
    ```powershell
-   Get-Content "$env:LOCALAPPDATA\\MR_SIAVASH_EL_AGENT\\api.token" -Raw | el-ai agent-token import-stdin
+   Get-Content "$env:LOCALAPPDATA\MR_SIAVASH_EL_AGENT\api.token" -Raw | el-ai agent-token import-stdin
    ```
 
    To enter a token manually, use `el-ai agent-token set`; input is hidden and verified after storage. Use `el-ai agent-token status` to check vault configuration or `el-ai agent-token delete` to remove it.
