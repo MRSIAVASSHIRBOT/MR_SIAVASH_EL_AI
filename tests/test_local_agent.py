@@ -440,3 +440,42 @@ def test_telegram_workspace_write_uses_second_owner_confirmation():
     ))
     assert "ذخیره شد" in accepted
     assert calls == [("notes.txt", "hello")]
+
+
+def test_fixed_diagnostic_client_catalogue_and_execution():
+    seen = []
+    def handler(request):
+        seen.append((request.method, request.url.path, request.content))
+        if request.method == "GET":
+            return httpx.Response(200, json={"scripts": [
+                {"id": "python.runtime", "runtime": "python", "description": "Python runtime", "mutating": False}
+            ]})
+        return httpx.Response(200, json={
+            "id": "python.runtime", "runtime": "python",
+            "result": {"version": "3.11.9", "implementation": "CPython"}
+        })
+    client = _client(handler)
+    assert asyncio.run(client.diagnostic_scripts()) == [
+        {"id": "python.runtime", "runtime": "python", "description": "Python runtime"}
+    ]
+    result = asyncio.run(client.run_diagnostic_script("python.runtime"))
+    assert result["result"]["version"] == "3.11.9"
+    assert seen[1][0] == "POST"
+    assert b'"owner_confirmed":true' in seen[1][2]
+    with pytest.raises(local_agent.LocalAgentError):
+        asyncio.run(client.run_diagnostic_script("powershell.Get-Process"))
+    asyncio.run(client.close())
+
+
+def test_telegram_diagnostic_command_lists_and_runs_fixed_scripts():
+    class FakeClient:
+        async def diagnostic_scripts(self):
+            return [{"id": "python.runtime", "runtime": "python", "description": "Python runtime"}]
+        async def run_diagnostic_script(self, script_id):
+            assert script_id == "python.runtime"
+            return {"id": script_id, "runtime": "python", "result": {"version": "3.11.9"}}
+    client = FakeClient()
+    listing = asyncio.run(local_agent.handle_owner_local_agent_command(client, "/windiag"))
+    assert "python.runtime" in listing
+    result = asyncio.run(local_agent.handle_owner_local_agent_command(client, "/windiag python.runtime"))
+    assert "3.11.9" in result
