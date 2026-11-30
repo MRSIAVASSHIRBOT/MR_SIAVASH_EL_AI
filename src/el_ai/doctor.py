@@ -224,12 +224,13 @@ def collect_report() -> dict[str, object]:
             DoctorCheck("local_agent_control", "error", "LOCAL_AGENT_CONTROL_ENABLED must be a boolean value")
         )
 
-    if transport == "cloudflare_bridge" and not (hub_enabled or local_agent_enabled):
+    if transport == "cloudflare_bridge":
+        adapters_enabled = hub_enabled or local_agent_enabled
         checks.append(
             DoctorCheck(
                 "cloudflare_bridge_adapter_requirement",
-                "error",
-                "Enable at least one scoped adapter: HUB_INTEGRATION_ENABLED or LOCAL_AGENT_CONTROL_ENABLED",
+                "ok" if adapters_enabled else "error",
+                "at least one scoped adapter is enabled" if adapters_enabled else "enable HUB_INTEGRATION_ENABLED or LOCAL_AGENT_CONTROL_ENABLED",
             )
         )
 
