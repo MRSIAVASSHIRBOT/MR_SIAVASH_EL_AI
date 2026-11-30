@@ -19,6 +19,7 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 - No shared database, browser-held Hub credential, public tunnel, or implicit trust between projects.
 - Private Hub access uses owner-initiated, Telegram-ID-bound pairing and dedicated scoped API routes.
 - Hub credentials are stored in an OS-backed credential manager by default. Headless deployments may explicitly select AES-256-GCM encrypted file storage with a 32-byte key injected by the host secret manager; no plaintext fallback, owner password, or unrestricted Hub session is stored by EL_AI.
+- Optional Windows companion control is owner-only and local-polling-only. EL_AI connects to EL_AGENT over HTTP loopback with a separate bearer token in the OS credential manager; it never exposes an inbound port or grants shell, unrestricted file, camera, microphone, keyboard or mouse access.
 - Public website queries send only the current message to the allowlisted public Gateway; private Hub context is never forwarded.
 
 ## Current implementation status
@@ -61,6 +62,28 @@ python -m el_ai doctor
 ```
 
 The preflight does not contact Telegram, Hub, or the public Gateway, does not write files, and never prints credentials. It checks required environment settings, local state-directory access, Hub URL policy and trusted keyring availability (only when Hub integration is enabled). It does not prove that a Telegram token is valid or that remote services are reachable. See [docs/operations/preflight.md](docs/operations/preflight.md).
+
+## Optional local Windows companion
+
+The optional Telegram-to-Windows path works only when EL_AI and EL_AGENT run on the same Windows PC. EL_AGENT keeps its API on 127.0.0.1:8765; EL_AI connects outbound to that loopback API. No router port-forwarding, public tunnel or remote API listener is needed.
+
+1. Install EL_AGENT and create its local API token with el-agent setup if setup has not already run. The default token file is under %LOCALAPPDATA%\\MR_SIAVASH_EL_AGENT\\api.token.
+2. Import the existing token directly into the OS credential manager without printing it:
+
+   ```powershell
+   Get-Content "$env:LOCALAPPDATA\\MR_SIAVASH_EL_AGENT\\api.token" -Raw | el-ai agent-token import-stdin
+   ```
+
+   To enter a token manually, use `el-ai agent-token set`; input is hidden and verified after storage. Use `el-ai agent-token status` to check vault configuration or `el-ai agent-token delete` to remove it.
+3. In the EL_AI `.env`, set `LOCAL_AGENT_CONTROL_ENABLED=true`. Keep `EL_AGENT_API_BASE_URL=http://127.0.0.1:8765`. Start `el-agent serve` and then start EL_AI with local polling.
+
+Owner-only Telegram commands:
+- `/winstatus` checks the local Agent API and its fixed capability profile.
+- `/wintasks [LIMIT]` lists bounded scheduled tasks.
+- `/winopen APP CONFIRM` launches only Notepad, Calculator, Explorer, the default browser, or the fixed ChatGPT shortcut.
+- `/wincancel TASK_ID CONFIRM` cancels a pending scheduled launch.
+
+The integration is disabled by default and is rejected in Cloudflare bridge mode. The local API token is stored separately from Hub credentials. Every state-changing Telegram command requires the literal `CONFIRM`. There is no arbitrary command execution, script execution, remote screenshot, webcam, microphone, unrestricted file access, keyboard or mouse control. `/winstatus` reports Agent connectivity and its fixed capabilities; detailed CPU/RAM/process telemetry is not included in this initial integration.
 
 ## Configuration
 
