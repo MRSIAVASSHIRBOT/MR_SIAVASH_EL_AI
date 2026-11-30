@@ -1315,3 +1315,34 @@ test("webhook transport diagnostics mark malformed token shape without exposing 
   assert.equal(diagnostic.telegram_bot_token_format_valid, false);
   assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
 });
+
+
+test("scheduled Telegram failure probes the public host without credentials", async () => {
+  const env = createEnv();
+  const logs = [];
+  const calls = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === "https://api.telegram.org/") {
+        return new Response("not used", { status: 404 });
+      }
+      throw new TypeError("private transport detail must not be logged");
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  assert.ok(calls.some(url => url === "https://api.telegram.org/"));
+  const line = logs.find(value => value.includes("telegram_webhook_auto_registration_failed"));
+  assert.ok(line);
+  const diagnostic = JSON.parse(line);
+  assert.equal(diagnostic.telegram_bot_token_format_valid, true);
+  assert.equal(diagnostic.telegram_host_probe_status, 404);
+  assert.equal(diagnostic.telegram_host_probe_error_name, null);
+  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
+  assert.equal(line.includes("private transport detail"), false);
+});
