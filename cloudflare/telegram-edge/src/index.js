@@ -354,7 +354,7 @@ async function readQueueSummary(env) {
 
 async function handleNativeBridgeCommand(env, update) {
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
-  if (!message || message.chatId !== message.userId) return false;
+  if (!message || !message.isOwner || message.chatId !== message.userId) return false;
   const { command, args } = parseNativeCommand(message.text);
   if (command === "/queue") {
     try {
