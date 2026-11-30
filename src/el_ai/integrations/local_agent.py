@@ -1,9 +1,9 @@
 """Least-privilege client for the local Windows companion.
 
 EL_AI talks only to EL_AGENT's authenticated loopback API. This module deliberately
-exposes a tiny allowlist: status, scheduled-task listing/cancellation, and launching
-fixed application aliases. It has no shell, arbitrary URL, file, screenshot, webcam,
-microphone, keyboard, or mouse operations.
+exposes only authenticated, bounded local operations: status, scheduled tasks, fixed
+application aliases, text files inside the dedicated workspace, and graceful stopping
+of a few allowlisted desktop apps after a second owner confirmation.
 """
 from __future__ import annotations
 
@@ -554,15 +554,15 @@ async def handle_owner_local_agent_command(
                 size = entry["size_bytes"]
                 size_text = "" if size is None else f" · {int(size) / 1024:.1f} KiB"
                 lines.append(f"• {entry['kind']}: {entry['name']}{size_text}")
-            return "\\n".join(lines)
+            return "\n".join(lines)
         if command == "/winread":
             if not argument:
                 return "روش استفاده: /winread RELATIVE_PATH"
             result = await client.workspace_read(argument)
             content = result["content"]
             if len(content) > 3000:
-                content = content[:3000] + "\\n… (ادامه فایل در تلگرام نمایش داده نشد)"
-            return f"محتوای {result['path']}:\\n{content}"
+                content = content[:3000] + "\n… (ادامه فایل در تلگرام نمایش داده نشد)"
+            return f"محتوای {result['path']}:\n{content}"
         if command == "/winwrite":
             if owner_id is None or confirmations is None:
                 return "تأیید مالک برای این عملیات در دسترس نیست."
@@ -576,8 +576,8 @@ async def handle_owner_local_agent_command(
                 "path": relative_path, "content": content,
             })
             return (
-                f"درخواست نوشتن فایل {relative_path} آماده است.\\n"
-                f"برای تأیید نهایی تا ۹۰ ثانیه دیگر بفرست: /winconfirm {code}\\n"
+                f"درخواست نوشتن فایل {relative_path} آماده است.\n"
+                f"برای تأیید نهایی تا ۹۰ ثانیه دیگر بفرست: /winconfirm {code}\n"
                 "برای لغو، هیچ کاری نکن؛ درخواست خودکار منقضی می‌شود."
             )
         if command == "/windelete":
@@ -585,7 +585,7 @@ async def handle_owner_local_agent_command(
                 return "روش استفاده: /windelete RELATIVE_PATH"
             code = confirmations.issue(owner_id, "workspace.delete", {"path": argument})
             return (
-                f"درخواست حذف فایل {argument} آماده است.\\n"
+                f"درخواست حذف فایل {argument} آماده است.\n"
                 f"برای تأیید نهایی تا ۹۰ ثانیه دیگر بفرست: /winconfirm {code}"
             )
         if command == "/winstop":
@@ -602,7 +602,7 @@ async def handle_owner_local_agent_command(
                 "pid": pid, "name": name,
             })
             return (
-                f"درخواست توقف عادی {name} با PID {pid} آماده است.\\n"
+                f"درخواست توقف عادی {name} با PID {pid} آماده است.\n"
                 f"برای تأیید نهایی تا ۹۰ ثانیه دیگر بفرست: /winconfirm {code}"
             )
         if command == "/winconfirm":
