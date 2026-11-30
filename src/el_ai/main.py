@@ -2239,12 +2239,17 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                     or not 0 <= file_size <= 20_000_000
                 ))
                 or not isinstance(caption, str)
-                or len(caption.encode("utf-16-le")) // 2 > 1024
+                or not isinstance(media_kind, str)
                 or media_kind not in {"document", "photo"}
             ):
                 return "درخواست فایل معتبر یا مجاز نیست؛ فایل پردازش نشد."
 
-            payload = await bridge.download_file(job)
+            try:
+                payload = await bridge.download_file(job)
+            except TelegramBridgeError as exc:
+                if exc.status_code == 413:
+                    return "حجم فایل از سقف امن دانلود بیشتر است؛ فایل پردازش نشد."
+                raise
             result = process_attachment_bytes(
                 payload,
                 update_id=_bridge_update_id(job),
