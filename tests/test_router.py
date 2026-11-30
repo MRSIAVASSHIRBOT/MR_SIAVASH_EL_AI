@@ -17,6 +17,7 @@ def test_owner_commands_are_separated_from_public_commands():
 def test_group_messages_are_rejected():
     router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
     assert router.route(_message("/start", chat_type="group")) is None
+    assert router.route(_message("/trivia", chat_type="group")) is None
 
 
 def test_hub_execution_is_not_claimed_as_available():
@@ -108,6 +109,7 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/remind" not in public_help
     assert "/reminders" not in public_help
     assert "/draw توضیح تصویر" in public_help
+    assert "/trivia" in public_help
 
 
 def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
@@ -115,7 +117,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert len({item.id for item in CATALOGUE}) == 58
     assert len(list_capabilities(include_aliases=False)) == 56
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
-    assert sum(item.status == "implemented" for item in CATALOGUE) == 6
+    assert sum(item.status == "implemented" for item in CATALOGUE) == 7
     assert next(item for item in CATALOGUE if item.id == 2).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 48).status == "implemented"
@@ -123,9 +125,10 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 24).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 25).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 26).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 36).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 21).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 23).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 21, 22, 23, 24, 25, 26, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 21, 22, 23, 24, 25, 26, 36, 48})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
@@ -141,6 +144,7 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "24. تایمر پومودورو — فعال" in owner_view
     assert "25. پیگیری عادت‌ها — فعال" in owner_view
     assert "26. مدیریت نشانک‌ها — فعال" in owner_view
+    assert "36. مسابقه اطلاعات عمومی روزانه — فعال" in owner_view
     assert "23. فهرست کارها و یادآورها — نسخهٔ اولیه" in owner_view
     assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view
