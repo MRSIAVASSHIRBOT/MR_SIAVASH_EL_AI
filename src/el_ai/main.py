@@ -24,6 +24,7 @@ from el_ai.integrations.identity import InstanceIdentityError, load_or_create_cl
 from el_ai.integrations.local_agent import (
     LocalAgentClient,
     LocalAgentError,
+    OwnerOperationConfirmations,
     delete_local_agent_token,
     handle_owner_local_agent_command,
     local_agent_token_is_configured,
@@ -96,6 +97,7 @@ BRIDGE_OWNER_COMMANDS = frozenset({
 
 OWNER_AGENT_COMMANDS = frozenset({
     "/winstatus", "/winprocesses", "/wintasks", "/winopen", "/wincancel",
+    "/winfiles", "/winread", "/winwrite", "/windelete", "/winstop", "/winconfirm",
 })
 
 
@@ -2117,6 +2119,12 @@ OWNER_BOT_COMMANDS = (
     {"command": "wintasks", "description": "وظایف زمان‌بندی‌شده ویندوز"},
     {"command": "winopen", "description": "بازکردن برنامه مجاز با تأیید"},
     {"command": "wincancel", "description": "لغو وظیفه ویندوز با تأیید"},
+    {"command": "winfiles", "description": "فهرست فضای کاری امن ویندوز"},
+    {"command": "winread", "description": "خواندن فایل متنی از فضای کاری امن"},
+    {"command": "winwrite", "description": "نوشتن فایل با تأیید دو مرحله‌ای"},
+    {"command": "windelete", "description": "حذف فایل با تأیید دو مرحله‌ای"},
+    {"command": "winstop", "description": "توقف عادی برنامه مجاز با تأیید دو مرحله‌ای"},
+    {"command": "winconfirm", "description": "تأیید نهایی عملیات ویندوز"},
     {"command": "health", "description": "سلامت و آمار ربات"},
     {"command": "site", "description": "پرسش از دانش سایت"},
 )
@@ -2371,6 +2379,7 @@ async def run(settings: Settings) -> None:
         if settings.local_agent_control_enabled
         else None
     )
+    local_agent_confirmations = OwnerOperationConfirmations()
     site = SiteGatewayClient(
         settings.site_public_api_base_url,
         settings.site_public_web_base_url,
@@ -2524,6 +2533,8 @@ async def run(settings: Settings) -> None:
                             response = await handle_owner_local_agent_command(
                                 local_agent,
                                 normalized_text,
+                                owner_id=user_id,
+                                confirmations=local_agent_confirmations,
                             )
                         elif command_name in OWNER_HUB_COMMANDS:
                             command_response = await _owner_hub_command(
