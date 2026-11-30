@@ -694,6 +694,9 @@ export default {
       let neutralHostProbeStatus = null;
       let neutralHostProbeErrorName = null;
       let neutralHostProbeErrorCode = null;
+      let telegramMethodProbeStatus = null;
+      let telegramMethodProbeErrorName = null;
+      let telegramMethodProbeErrorCode = null;
       try {
         const response = await fetch("https://api.telegram.org/", {
           method: "GET",
@@ -730,6 +733,30 @@ export default {
         neutralHostProbeErrorCode =
           typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
       }
+      // Use a deliberately invalid, non-secret token to test the Bot API
+      // method endpoint with the same POST shape as getWebhookInfo.
+      try {
+        const response = await fetch(
+          "https://api.telegram.org/bot000000000:00000000000000000000000000000000000/getWebhookInfo",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+            signal: AbortSignal.timeout(3000),
+            redirect: "error",
+          },
+        );
+        telegramMethodProbeStatus = response.status;
+      } catch (probeError) {
+        const cause = probeError && typeof probeError === "object" ? probeError.cause : null;
+        const safeNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
+        telegramMethodProbeErrorName = safeNames.includes(cause?.name)
+          ? cause.name
+          : safeNames.includes(probeError?.name) ? probeError.name : null;
+        const code = cause?.code || probeError?.code;
+        telegramMethodProbeErrorCode =
+          typeof code === "string" && SAFE_NETWORK_ERROR_CODES.has(code) ? code : null;
+      }
       console.error(JSON.stringify({
         event: "telegram_webhook_auto_registration_failed",
         stage: error?.stage || "verification",
@@ -746,6 +773,9 @@ export default {
         neutral_host_probe_status: neutralHostProbeStatus,
         neutral_host_probe_error_name: neutralHostProbeErrorName,
         neutral_host_probe_error_code: neutralHostProbeErrorCode,
+        telegram_method_probe_status: telegramMethodProbeStatus,
+        telegram_method_probe_error_name: telegramMethodProbeErrorName,
+        telegram_method_probe_error_code: telegramMethodProbeErrorCode,
       }));
     }
   },
