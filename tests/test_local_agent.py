@@ -194,3 +194,142 @@ def test_unexpected_content_type_and_redirect_are_rejected():
     with pytest.raises(local_agent.LocalAgentError):
         asyncio.run(client.status())
     asyncio.run(client.close())
+
+
+
+def test_system_status_validates_and_returns_only_aggregate_fields():
+    payload = {
+        "platform": "windows",
+        "cpu_percent": 12.5,
+        "memory_total_bytes": 16_000_000_000,
+        "memory_used_bytes": 8_000_000_000,
+        "memory_available_bytes": 8_000_000_000,
+        "memory_percent": 50.0,
+        "disk_root": "C:\\\\",
+        "disk_total_bytes": 100_000_000_000,
+        "disk_used_bytes": 25_000_000_000,
+        "disk_free_bytes": 75_000_000_000,
+        "disk_percent": 25.0,
+        "uptime_seconds": 3600,
+        "process_count": 123,
+        "username": "must not pass through",
+    }
+
+    def handler(request):
+        assert request.url.path == "/v1/system/status"
+        return httpx.Response(200, json=payload)
+
+    client = _client(handler)
+    result = asyncio.run(client.system_status())
+    assert result["cpu_percent"] == 12.5
+    assert result["memory_percent"] == 50.0
+    assert result["disk_percent"] == 25.0
+    assert result["uptime_seconds"] == 3600
+    assert "username" not in result
+    asyncio.run(client.close())
+
+
+def test_system_status_rejects_invalid_percentages_and_sizes():
+    payload = {
+        "platform": "windows",
+        "cpu_percent": 123.0,
+        "memory_total_bytes": 100,
+        "memory_used_bytes": 50,
+        "memory_available_bytes": 50,
+        "memory_percent": 50.0,
+        "disk_root": "C:\\\\",
+        "disk_total_bytes": 100,
+        "disk_used_bytes": 25,
+        "disk_free_bytes": 75,
+        "disk_percent": 25.0,
+        "uptime_seconds": 100,
+        "process_count": 10,
+    }
+    client = _client(lambda _request: httpx.Response(200, json=payload))
+    with pytest.raises(local_agent.LocalAgentError):
+        asyncio.run(client.system_status())
+    asyncio.run(client.close())
+
+
+def test_process_inventory_is_bounded_and_sanitized():
+    payload = {
+        "count": 1,
+        "processes": [{
+            "pid": 42,
+            "name": "explorer.exe",
+            "memory_rss_bytes": 2_000_000,
+            "memory_percent": 1.25,
+        }],
+        "command_line": "must not pass through",
+    }
+
+    def handler(request):
+        assert request.url.path == "/v1/system/processes"
+        assert request.url.params["limit"] == "1"
+        return httpx.Response(200, json=payload)
+
+    client = _client(handler)
+    result = asyncio.run(client.processes(1))
+    assert result == [{
+        "pid": 42,
+        "name": "explorer.exe",
+        "memory_rss_bytes": 2_000_000,
+        "memory_percent": 1.25,
+    }]
+    with pytest.raises(local_agent.LocalAgentError):
+        asyncio.run(client.processes(16))
+    asyncio.run(client.close())
+
+
+def test_telegram_winstatus_includes_system_metrics():
+    class FakeClient:
+        async def status(self):
+            return {"supported_apps": ["notepad", "calculator"]}
+
+        async def system_status(self):
+            return {
+                "cpu_percent": 12.5,
+                "memory_total_bytes": 16 * (1024 ** 3),
+                "memory_used_bytes": 8 * (1024 ** 3),
+                "memory_percent": 50.0,
+                "disk_root": "C:\\\\",
+                "disk_total_bytes": 100 * (1024 ** 3),
+                "disk_used_bytes": 25 * (1024 ** 3),
+                "disk_percent": 25.0,
+                "uptime_seconds": 90_061,
+                "process_count": 123,
+            }
+
+    result = asyncio.run(
+        local_agent.handle_owner_local_agent_command(FakeClient(), "/winstatus")
+    )
+    assert "CPU: 12.5%" in result
+    assert "RAM: 8.0/16.0 GiB" in result
+    assert "Disk C:" in result
+    assert "1 روز" in result
+    assert "فرایندهای فعال: 123" in result
+
+
+def test_telegram_winprocesses_has_a_small_limit_and_discloses_only_safe_fields():
+    class FakeClient:
+        async def processes(self, limit):
+            assert limit == 1
+            return [{
+                "pid": 42,
+                "name": "explorer.exe",
+                "memory_rss_bytes": 2 * (1024 ** 2),
+                "memory_percent": 1.25,
+            }]
+
+    result = asyncio.run(
+        local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses 1")
+    )
+    assert "explorer.exe" in result
+    assert "PID: 42" in result
+    assert "command line" in result
+    assert "2.0 MiB" in result
+
+    invalid = asyncio.run(
+        local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses 16")
+    )
+    assert "۱ تا ۱۵" in invalid
