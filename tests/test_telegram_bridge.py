@@ -573,7 +573,7 @@ async def test_download_file_rejects_tampered_signature_digest_and_nonce(
 
     def handler(request: httpx.Request) -> httpx.Response:
         response = _signed_file_response(document, request)
-        headers = dict(response.headers)
+        headers = httpx.Headers(response.headers)
         headers[header_name] = value
         return httpx.Response(200, content=document, headers=headers)
 
@@ -610,11 +610,18 @@ async def test_download_file_rejects_oversized_and_compressed_responses():
         await client.download_file(job)
     await client.close()
 
+    class CompressedPayload(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"payload"
+
+        async def aclose(self) -> None:
+            return None
+
     def compressed(request: httpx.Request) -> httpx.Response:
         response = _signed_file_response(b"payload", request)
-        headers = dict(response.headers)
+        headers = httpx.Headers(response.headers)
         headers["content-encoding"] = "gzip"
-        return httpx.Response(200, content=b"payload", headers=headers)
+        return httpx.Response(200, stream=CompressedPayload(), headers=headers)
 
     client = TelegramBridgeClient(
         "https://bridge.example.test",
