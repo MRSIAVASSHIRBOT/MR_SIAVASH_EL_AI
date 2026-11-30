@@ -525,9 +525,9 @@ async def handle_owner_local_agent_command(
                 try:
                     limit = int(argument)
                 except ValueError:
-                    return "روش استفاده: /winprocesses [1 تا 15]"
-                if not 1 <= limit <= 15:
-                    return "تعداد باید بین ۱ تا ۱۵ باشد."
+                    return "روش استفاده: /winprocesses [1 تا 50]"
+                if not 1 <= limit <= 50:
+                    return "تعداد باید بین ۱ تا ۵۰ باشد."
             processes = await client.processes(limit)
             if not processes:
                 return "فهرست فرایندهای قابل‌مشاهده خالی است."
@@ -628,9 +628,9 @@ async def handle_owner_local_agent_command(
                 try:
                     limit = int(argument)
                 except ValueError:
-                    return "روش استفاده: /wintasks [1 تا 15]"
-                if not 1 <= limit <= 15:
-                    return "تعداد باید بین ۱ تا ۱۵ باشد."
+                    return "روش استفاده: /wintasks [1 تا 50]"
+                if not 1 <= limit <= 50:
+                    return "تعداد باید بین ۱ تا ۵۰ باشد."
             tasks = await client.tasks()
             tasks.sort(key=lambda item: str(item["run_at"]), reverse=True)
             selected = tasks[:limit]
