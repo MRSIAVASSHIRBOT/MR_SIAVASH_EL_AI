@@ -599,7 +599,7 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
     owner_names = {item["command"] for item in api.calls[1][0]}
     assert public_names == {
         "start", "help", "draw", "poll", "quiz", "irnid", "wordle",
-        "profile", "achievements", "leaderboard",
+        "profile", "achievements", "leaderboard", "export",
     }
     assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
 
@@ -2684,3 +2684,12 @@ def test_gamification_award_deduplicates_replayed_update_ids(tmp_path):
     assert first.xp_awarded == 10
     assert duplicate.duplicate is True
     assert duplicate.progress.activity_count == 1
+
+
+def test_analytics_command_is_owner_only_but_export_is_public_private_chat_command():
+    public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
+    owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
+    assert "export" in public_names
+    assert "export" in owner_names
+    assert "analytics" not in public_names
+    assert "analytics" in owner_names

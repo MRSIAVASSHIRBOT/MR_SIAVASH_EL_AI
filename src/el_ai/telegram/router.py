@@ -33,7 +33,7 @@ class MessageRouter:
                 else "سلام! به MR_SIAVASH_EL_AI خوش آمدی. برای راهنما /help را بفرست."
             )
         if command == "/help":
-            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس"
+            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس\n/export — خروجی JSON داده‌های شخصی"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"
@@ -63,7 +63,7 @@ class MessageRouter:
                 "\n/habit timezone IANA — تنظیم منطقهٔ زمانی"
                 "\n/remind WHEN | MESSAGE — ساخت یادآور"
                 "\n/reminders — فهرست یادآورهای فعال"
-                "\n/memory QUERY — جست‌وجوی حافظه"
+                "\n/memory QUERY — جست‌وجوی حافظه"\n/analytics — گزارش تجمیعی استفاده
                 "\n/memoryentry MEMORY_ID — مشاهده یک یادداشت پیش از تأیید"
                 "\n/memoryapprove MEMORY_ID — تأیید صریح همان یادداشت با مجوز جداگانه"
                 "\n/memorydream — بازبینی تکراری‌های حافظه بدون تغییر خودکار"

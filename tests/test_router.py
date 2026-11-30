@@ -70,6 +70,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/profile" in owner_help
     assert "/achievements" in owner_help
     assert "/leaderboard" in owner_help
+    assert "/export" in owner_help
+    assert "/analytics" in owner_help
     assert "/note TAGS | CONTENT" in owner_help
     assert "/notes [LIMIT]" in owner_help
     assert "/todo add [priority]" in owner_help
@@ -107,6 +109,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/profile" in public_help
     assert "/achievements" in public_help
     assert "/leaderboard" in public_help
+    assert "/export" in public_help
+    assert "/analytics" not in public_help
     assert "/note TAGS" not in public_help
     assert "/notes" not in public_help
     assert "/todo" not in public_help
@@ -123,7 +127,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert len({item.id for item in CATALOGUE}) == 58
     assert len(list_capabilities(include_aliases=False)) == 56
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
-    assert sum(item.status == "implemented" for item in CATALOGUE) == 11
+    assert sum(item.status == "implemented" for item in CATALOGUE) == 12
     assert next(item for item in CATALOGUE if item.id == 2).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 48).status == "implemented"
@@ -136,9 +140,11 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 33).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 34).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 35).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 51).status == "partial"
+    assert next(item for item in CATALOGUE if item.id == 52).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 21).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 23).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 37, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 7, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 37, 48, 51, 52})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
@@ -159,6 +165,8 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "33. دستاوردها — فعال" in owner_view
     assert "34. زنجیره فعالیت روزانه — فعال" in owner_view
     assert "35. جدول رتبه‌بندی — فعال" in owner_view
+    assert "51. داشبورد تحلیل استفاده — نسخهٔ اولیه" in owner_view
+    assert "52. خروجی JSON — فعال" in owner_view
     assert "23. فهرست کارها و یادآورها — نسخهٔ اولیه" in owner_view
     assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view

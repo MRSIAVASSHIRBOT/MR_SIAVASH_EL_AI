@@ -283,6 +283,13 @@ class WordleStore:
         self._replace(retained + [game])
         return game
 
+    def list_for_user(self, telegram_user_id: int) -> tuple[WordleGame, ...]:
+        self._validate_user_id(telegram_user_id)
+        return tuple(
+            item for item in self._ensure_loaded()
+            if item.telegram_user_id == telegram_user_id
+        )
+
     def submit_guess(
         self,
         telegram_user_id: int,

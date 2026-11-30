@@ -33,6 +33,8 @@ from el_ai.telegram.api import TelegramAPIError, TelegramBotAPI, split_telegram_
 from el_ai.telegram.bookmarks import BookmarkError, BookmarkStore, handle_bookmark_command
 from el_ai.telegram.habits import HabitError, HabitStore, handle_habit_command
 from el_ai.telegram.gamification import GamificationError, GamificationStore, handle_gamification_command
+from el_ai.telegram.analytics import AnalyticsError, AnalyticsStore, category_for_command
+from el_ai.telegram.personal_export import PersonalExportError, build_personal_export
 from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
@@ -2042,6 +2044,7 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "profile", "description": "پروفایل و سطح کاربری"},
     {"command": "achievements", "description": "دستاوردهای بازشده"},
     {"command": "leaderboard", "description": "جدول رتبه‌بندی ناشناس"},
+    {"command": "export", "description": "خروجی JSON داده‌های شخصی"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2059,6 +2062,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "remind", "description": "ساخت یادآور شخصی"},
     {"command": "reminders", "description": "فهرست یادآورهای فعال"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
+    {"command": "analytics", "description": "گزارش تجمیعی استفاده"},
     {"command": "note", "description": "ذخیره یادداشت در حافظه خصوصی"},
     {"command": "notes", "description": "فهرست یادداشت‌های خصوصی"},
     {"command": "memoryentry", "description": "مشاهده یک یادداشت حافظه"},
@@ -2339,6 +2343,12 @@ async def run(settings: Settings) -> None:
     except GamificationError as exc:
         raise SystemExit("Stored gamification state is invalid or inaccessible") from exc
 
+    analytics_store = AnalyticsStore(settings.state_dir / "analytics.json")
+    try:
+        analytics_store.load()
+    except AnalyticsError as exc:
+        raise SystemExit("Stored analytics state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2475,7 +2485,27 @@ async def run(settings: Settings) -> None:
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if command_name in {"/profile", "/achievements", "/leaderboard"}:
+                    try:
+                        analytics_store.record_event(category_for_command(command_name))
+                    except (AnalyticsError, ValueError):
+                        LOGGER.warning("Aggregate analytics event could not be recorded")
+                    if command_name == "/export":
+                        if user_id is None:
+                            response = "شناسه کاربر معتبر نیست."
+                        else:
+                            try:
+                                response = build_personal_export(
+                                    user_id,
+                                    bookmarks=bookmark_store,
+                                    habits=habit_store,
+                                    reminders=reminder_store,
+                                    pomodoro=pomodoro_store,
+                                    gamification=gamification_store,
+                                    wordle=wordle_store,
+                                )
+                            except (PersonalExportError, ValueError):
+                                response = "خروجی داده‌های شخصی در دسترس نیست یا از سقف مجاز بزرگ‌تر است."
+                    elif command_name in {"/profile", "/achievements", "/leaderboard"}:
                         if user_id is None:
                             response = "شناسه کاربر معتبر نیست."
                         else:
@@ -2534,7 +2564,12 @@ async def run(settings: Settings) -> None:
                         else:
                             response = "قالب یا رقم کنترلی کد ملی نامعتبر است."
                     elif user_id is not None and access.is_owner(user_id):
-                        if command_name == "/health":
+                        if command_name == "/analytics":
+                            try:
+                                response = analytics_store.format_summary(days=30)
+                            except (AnalyticsError, ValueError):
+                                response = "گزارش تجمیعی استفاده در دسترس نیست."
+                        elif command_name == "/health":
                             response = _runtime_health_response(metrics)
                         elif command_name in OWNER_HUB_COMMANDS:
                             command_response = await _owner_hub_command(
