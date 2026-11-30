@@ -266,6 +266,7 @@ function validateBridgeEnvironment(env) {
 }
 
 function validateNativeEnvironment(env) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return "Native D1 database binding is missing";
   if (!env.AI || typeof env.AI.run !== "function") return "Workers AI binding is missing";
   if (!/^[A-Za-z0-9_-]{43}$/.test(String(env.QUEUE_ENCRYPTION_KEY || ""))) {
     return "Conversation encryption key is missing or invalid";
@@ -585,7 +586,10 @@ export default {
     if (url.pathname === "/telegram/webhook") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       const configError = validateTelegramEnvironment(env);
-      if (configError) return json({ error: "service_not_configured" }, 503);
+      const nativeConfigError = env.TELEGRAM_RUNTIME_MODE === "native"
+        ? validateNativeEnvironment(env)
+        : null;
+      if (configError || nativeConfigError) return json({ error: "service_not_configured" }, 503);
       const receivedSecret = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
       if (!constantTimeEqual(receivedSecret, env.TELEGRAM_WEBHOOK_SECRET)) {
         return json({ error: "unauthorized" }, 403);
