@@ -45,7 +45,7 @@ async function api(method, path, body) {
 
 function setOutput(name, value) {
   const outputPath = process.env.GITHUB_OUTPUT;
-  if (outputPath) appendFileSync(outputPath, `${name}=${value}\\n`, { encoding: "utf8", mode: 0o600 });
+  if (outputPath) appendFileSync(outputPath, `${name}=${value}\n`, { encoding: "utf8", mode: 0o600 });
 }
 
 const settings = await api(
