@@ -190,6 +190,15 @@ async function readConversation(env) {
   return history;
 }
 
+async function readSavedAssistantResponse(env, updateId) {
+  if (!Number.isSafeInteger(updateId) || updateId < 0) return null;
+  const row = await env.DB.prepare(
+    "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND update_id = ? AND role = 'assistant'",
+  ).bind(OWNER_SCOPE, updateId).first();
+  if (!row) return null;
+  return decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+}
+
 async function saveConversationTurn(env, updateId, userText, assistantText, nowSeconds) {
   if (!Number.isSafeInteger(updateId) || updateId < 0) {
     throw new Error("telegram_update_id_invalid");
@@ -270,6 +279,18 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   }
 
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+  if (message.updateId !== null) {
+    try {
+      const savedAnswer = await readSavedAssistantResponse(env, message.updateId);
+      if (savedAnswer !== null) {
+        await reply(env, message.chatId, savedAnswer, deps);
+        return { status: "replayed" };
+      }
+    } catch {
+      await reply(env, message.chatId, "پاسخ ذخیره‌شده قابل‌تأیید نیست؛ برای جلوگیری از ارسال محتوای خراب، درخواست متوقف شد.", deps);
+      return { status: "storage_unavailable" };
+    }
+  }
   const requestCount = await incrementRateLimit(env, nowMs);
   if (requestCount > MAX_AI_REQUESTS_PER_MINUTE) {
     await reply(env, message.chatId, "محدودیت موقت پیام‌ها فعال شده است؛ یک دقیقه دیگر دوباره تلاش کن.", deps);
