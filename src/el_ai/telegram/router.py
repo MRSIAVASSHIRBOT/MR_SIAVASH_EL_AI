@@ -16,9 +16,16 @@ class MessageRouter:
         sender = message.get("from") or {}
         chat = message.get("chat") or {}
         user_id = sender.get("id") if isinstance(sender.get("id"), int) and not isinstance(sender.get("id"), bool) else None
+        chat_id = chat.get("id")
         chat_type = chat.get("type") if isinstance(chat.get("type"), str) else None
         has_supported_media = isinstance(message.get("document"), dict) or isinstance(message.get("photo"), dict)
-        if not has_supported_media:
+        if (
+            not has_supported_media
+            or user_id is None
+            or isinstance(chat_id, bool)
+            or not isinstance(chat_id, int)
+            or chat_id != user_id
+        ):
             return False
         return self._access.allow_message(user_id=user_id, chat_type=chat_type)
 
