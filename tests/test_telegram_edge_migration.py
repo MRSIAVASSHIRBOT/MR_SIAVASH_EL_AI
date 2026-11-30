@@ -17,6 +17,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
     assert [path.name for path in MIGRATION_PATHS] == [
         "0001_initial.sql",
         "0002_queue_delivery_safety.sql",
+        "0003_bridge_file_output.sql",
     ]
 
     with sqlite3.connect(":memory:") as database:
@@ -56,7 +57,17 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
         job_columns = {
             row[1] for row in database.execute("PRAGMA table_info(telegram_jobs)")
         }
-        assert {"quarantined_at", "quarantine_reason"} <= job_columns
+        assert {
+            "quarantined_at",
+            "quarantine_reason",
+            "output_delivered_at",
+            "output_sha256",
+        } <= job_columns
+        output_state = database.execute(
+            "SELECT output_delivered_at, output_sha256 FROM telegram_jobs WHERE job_id=?",
+            ("job-1",),
+        ).fetchone()
+        assert tuple(output_state) == (None, None)
 
         valid_job = (
             "job-1",
