@@ -11,6 +11,17 @@ class MessageRouter:
         self._access = access
         self._client_id = client_id
 
+    def allow_media(self, message: dict) -> bool:
+        """Authorize one bounded media update through the same private-chat policy."""
+        sender = message.get("from") or {}
+        chat = message.get("chat") or {}
+        user_id = sender.get("id") if isinstance(sender.get("id"), int) and not isinstance(sender.get("id"), bool) else None
+        chat_type = chat.get("type") if isinstance(chat.get("type"), str) else None
+        has_supported_media = isinstance(message.get("document"), dict) or isinstance(message.get("photo"), dict)
+        if not has_supported_media:
+            return False
+        return self._access.allow_message(user_id=user_id, chat_type=chat_type)
+
     def route(self, message: dict) -> str | None:
         sender = message.get("from") or {}
         chat = message.get("chat") or {}
