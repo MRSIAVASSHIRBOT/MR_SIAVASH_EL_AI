@@ -718,6 +718,15 @@ async def test_download_file_rejects_traversal_redirect_and_oversized_metadata()
 async def test_download_file_enforces_actual_stream_size_without_trusting_metadata():
     calls = []
 
+    class ChunkedPayload(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"x" * 80
+            yield b"y" * 80
+            yield b"z" * 80
+
+        async def aclose(self) -> None:
+            return None
+
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append((request.method, request.url.path))
         if request.url.path.endswith("/getFile"):
@@ -725,7 +734,7 @@ async def test_download_file_enforces_actual_stream_size_without_trusting_metada
                 "ok": True,
                 "result": {"file_path": "documents/unknown-size.bin"},
             })
-        return httpx.Response(200, content=b"x" * 256)
+        return httpx.Response(200, stream=ChunkedPayload())
 
     api = TelegramBotAPI(
         "123:abcdefghijklmnop",
@@ -734,6 +743,30 @@ async def test_download_file_enforces_actual_stream_size_without_trusting_metada
     with pytest.raises(ValueError, match="download limit"):
         await api.download_file("file-id-123", max_bytes=128)
     assert len(calls) == 2
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_download_file_rejects_redirect_without_following_external_location():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url))
+        if request.url.path.endswith("/getFile"):
+            return httpx.Response(200, json={
+                "ok": True,
+                "result": {"file_path": "documents/file_123.pdf"},
+            })
+        return httpx.Response(302, headers={"location": "https://example.invalid/collect"})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(TelegramAPIError, match="redirect"):
+        await api.download_file("file-id-123")
+    assert len(calls) == 2
+    assert calls[1][1].host == "api.telegram.org"
     await api.close()
 
 
