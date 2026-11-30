@@ -102,6 +102,69 @@ async def test_send_message_rejects_invalid_chat_ids_before_network_io():
 
 
 @pytest.mark.asyncio
+async def test_send_business_message_includes_exact_connection_id():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, json.loads(request.read())))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 101}})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await api.send_business_message("business-connection-1", 900, "پاسخ مشتری")
+
+    assert result["message_id"] == 101
+    assert calls == [(
+        "/bot123:abcdefghijklmnop/sendMessage",
+        {
+            "business_connection_id": "business-connection-1",
+            "chat_id": 900,
+            "text": "پاسخ مشتری",
+        },
+    )]
+    await api.close()
+
+
+@pytest.mark.parametrize(
+    "connection_id,chat_id,text",
+    [
+        ("", 900, "reply"),
+        (" business-1", 900, "reply"),
+        ("business-1 ", 900, "reply"),
+        ("business id", 900, "reply"),
+        ("x" * 257, 900, "reply"),
+        ("business-1", True, "reply"),
+        ("business-1", 0, "reply"),
+        ("business-1", -1, "reply"),
+        ("business-1", 1 << 53, "reply"),
+        ("business-1", 900, ""),
+        ("business-1", 900, "😀" * 2049),
+        ("business-1", 900, "bad " + chr(0xD800)),
+    ],
+)
+@pytest.mark.asyncio
+async def test_send_business_message_rejects_invalid_values_before_network_io(
+    connection_id, chat_id, text
+):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ValueError):
+        await api.send_business_message(connection_id, chat_id, text)
+    assert calls == []
+    await api.close()
+
+
+@pytest.mark.asyncio
 async def test_send_message_enforces_telegram_utf16_limit():
     api = TelegramBotAPI("123:abcdefghijklmnop")
     with pytest.raises(ValueError, match="UTF-16"):

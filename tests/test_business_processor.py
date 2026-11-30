@@ -1,7 +1,15 @@
+import json
+
+import httpx
 import pytest
 
+from el_ai.telegram.api import TelegramBotAPI
 from el_ai.telegram.business_connections import BusinessConnectionStore
-from el_ai.telegram.business_processor import BusinessEventProcessor
+from el_ai.telegram.business_processor import (
+    BusinessEventProcessor,
+    BusinessReplyAuthorizationError,
+    send_business_reply,
+)
 from el_ai.telegram.updates import parse_telegram_update
 
 
@@ -124,6 +132,107 @@ def test_processor_resolves_customer_actor_without_granting_capabilities(tmp_pat
     assert result.actor.can_reply is True
     assert result.actor.capabilities == ()
     assert result.connection is None
+
+
+@pytest.mark.asyncio
+async def test_business_reply_rechecks_exact_connection_and_current_rights(tmp_path):
+    store = BusinessConnectionStore(tmp_path / "business.json")
+    processor = BusinessEventProcessor(store, frozenset({123}))
+    processor.process(connection_update(10), now=1_800_000_101)
+    actor_result = processor.process(customer_update(11), now=1_800_000_102)
+    assert actor_result.actor is not None
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.read()))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 101}})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    sent = await send_business_reply(api, store, actor_result.actor, "پاسخ آزمایشی")
+
+    assert sent["message_id"] == 101
+    assert calls == [{
+        "business_connection_id": "business-123",
+        "chat_id": 456,
+        "text": "پاسخ آزمایشی",
+    }]
+    await api.close()
+
+
+@pytest.mark.parametrize(
+    "updated_connection",
+    [
+        connection_update(
+            12,
+            is_enabled=False,
+            rights={},
+        ),
+        connection_update(
+            12,
+            rights={"can_read_messages": True},
+        ),
+        connection_update(
+            12,
+            rights={"can_reply": True},
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_business_reply_rejects_revoked_or_missing_current_rights(
+    tmp_path, updated_connection
+):
+    store = BusinessConnectionStore(tmp_path / "business.json")
+    processor = BusinessEventProcessor(store, frozenset({123}))
+    processor.process(connection_update(10), now=1_800_000_101)
+    actor_result = processor.process(customer_update(11), now=1_800_000_102)
+    assert actor_result.actor is not None
+    processor.process(updated_connection, now=1_800_000_103)
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(BusinessReplyAuthorizationError):
+        await send_business_reply(api, store, actor_result.actor, "must not send")
+    assert calls == []
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_business_reply_rejects_forged_or_stale_actor_without_network_io(tmp_path):
+    from dataclasses import replace
+
+    store = BusinessConnectionStore(tmp_path / "business.json")
+    processor = BusinessEventProcessor(store, frozenset({123}))
+    processor.process(connection_update(10), now=1_800_000_101)
+    actor_result = processor.process(customer_update(11), now=1_800_000_102)
+    assert actor_result.actor is not None
+
+    actor = replace(actor_result.actor, business_user_id=999)
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(BusinessReplyAuthorizationError):
+        await send_business_reply(api, store, actor, "must not send")
+    assert calls == []
+    await api.close()
 
 
 def test_processor_resolves_read_only_actor_when_can_reply_is_missing(tmp_path):
