@@ -55,6 +55,34 @@ class InMemoryD1 {
       return job ? { job_id: job.job_id } : null;
     }
 
+    if (sql.startsWith("SELECT chat_id, telegram_user_id, payload_ciphertext, output_delivered_at")) {
+      const [jobId, leaseHash] = values;
+      const job = this.jobs.find((item) => item.job_id === jobId);
+      if (!job || job.state !== "leased" || job.lease_token_hash !== leaseHash || job.leaseUntil < now) return null;
+      return {
+        chat_id: job.chat_id,
+        telegram_user_id: job.telegram_user_id,
+        payload_ciphertext: job.payload_ciphertext,
+        output_delivered_at: job.output_delivered_at ?? null,
+        output_sha256: job.output_sha256 ?? null,
+      };
+    }
+
+    if (sql.startsWith("UPDATE telegram_jobs SET lease_until=unixepoch()+?")) {
+      const [leaseSeconds, jobId, leaseHash] = values;
+      const job = this.jobs.find((item) => item.job_id === jobId);
+      if (
+        !job ||
+        !["leased", "sending"].includes(job.state) ||
+        job.lease_token_hash !== leaseHash ||
+        job.leaseUntil < now ||
+        job.quarantined_at != null
+      ) return null;
+      job.leaseUntil = now + leaseSeconds;
+      job.updated_at = now;
+      return { job_id: jobId };
+    }
+
     if (sql.startsWith("INSERT INTO bridge_nonces")) {
       const nonceHash = values[0];
       if (this.nonces.has(nonceHash)) return null;
@@ -127,6 +155,8 @@ class InMemoryD1 {
         attempts: 0,
         quarantined_at: null,
         quarantine_reason: null,
+        output_delivered_at: null,
+        output_sha256: null,
         created_at: now,
         updated_at: now,
       });
@@ -222,6 +252,28 @@ class InMemoryD1 {
       return { meta: { changes: 0 } };
     }
 
+    if (sql.startsWith("UPDATE telegram_jobs SET state='leased', output_delivered_at=unixepoch()")) {
+      const [digest, jobId, leaseHash] = values;
+      const job = this.jobs.find((item) => item.job_id === jobId);
+      if (
+        job &&
+        job.state === "sending" &&
+        job.lease_token_hash === leaseHash &&
+        job.quarantined_at == null &&
+        job.output_delivered_at == null &&
+        job.leaseUntil >= now
+      ) {
+        Object.assign(job, {
+          state: "leased",
+          output_delivered_at: now,
+          output_sha256: digest,
+          updated_at: now,
+        });
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 0 } };
+    }
+
     if (sql.startsWith("UPDATE telegram_jobs SET state='done'")) {
       const [jobId, leaseHash] = values;
       const job = this.jobs.find((item) => item.job_id === jobId);
@@ -273,6 +325,92 @@ async function signedBridgeRequest(path, payload, nonce, secret = BRIDGE_SECRET)
     },
     body,
   });
+}
+
+async function signedBridgeBinaryRequest(path, bodyBytes, nonce, secret = BRIDGE_SECRET) {
+  const digest = await crypto.subtle.digest("SHA-256", bodyBytes);
+  const bodyHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const message = [timestamp, nonce, "POST", path, bodyHash].join("\n");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+  const signatureHex = Array.from(new Uint8Array(signature), value => value.toString(16).padStart(2, "0")).join("");
+  return new Request("https://edge.test" + path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/octet-stream",
+      "X-Bridge-Timestamp": timestamp,
+      "X-Bridge-Nonce": nonce,
+      "X-Bridge-Signature": signatureHex,
+    },
+    body: bodyBytes,
+  });
+}
+
+function makeFileFrame(metadata, document) {
+  const header = new TextEncoder().encode(JSON.stringify(metadata));
+  const bytes = new Uint8Array(4 + header.byteLength + document.byteLength);
+  new DataView(bytes.buffer).setUint32(0, header.byteLength, false);
+  bytes.set(header, 4);
+  bytes.set(document, 4 + header.byteLength);
+  return bytes;
+}
+
+async function withTelegramFileFetchMock(documentBytes, callback) {
+  const previousFetch = globalThis.fetch;
+  const telegramCalls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    assert.equal(url.hostname, "api.telegram.org");
+    const method = url.pathname.split("/").pop();
+    telegramCalls.push({ url, method, init });
+
+    if (url.pathname.includes("/file/bot")) {
+      assert.equal(init.redirect, "manual");
+      return new Response(documentBytes, {
+        status: 200,
+        headers: { "content-length": String(documentBytes.byteLength) },
+      });
+    }
+    if (method === "getFile") {
+      const payload = JSON.parse(init.body);
+      assert.equal(payload.file_id, "telegram-file-id-private");
+      return Response.json({
+        ok: true,
+        result: {
+          file_path: "documents/inbound.pdf",
+          file_size: documentBytes.byteLength,
+        },
+      });
+    }
+    if (method === "sendDocument") {
+      const form = init.body;
+      const uploaded = form.get("document");
+      telegramCalls[telegramCalls.length - 1].upload = {
+        chat_id: form.get("chat_id"),
+        caption: form.get("caption"),
+        filename: uploaded?.name,
+        bytes: new Uint8Array(await uploaded.arrayBuffer()),
+      };
+      return Response.json({ ok: true, result: { message_id: 992 } });
+    }
+    if (method === "sendMessage") {
+      telegramCalls[telegramCalls.length - 1].payload = JSON.parse(init.body);
+      return Response.json({ ok: true, result: { message_id: 991 } });
+    }
+    throw new Error("Unexpected Telegram API method in test: " + method);
+  };
+  try {
+    return await callback(telegramCalls);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 }
 
 async function withTelegramFetchMock(callback) {
@@ -414,3 +552,386 @@ test("Worker accepts the shared deterministic Python HMAC contract vector", asyn
   }
 });
 
+
+
+test("owner PDF attachment crosses encrypted queue and signed binary bridge with at-most-once file delivery", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+  const inputDocument = Buffer.from("%PDF-1.7\ninbound-pdf");
+  const outputDocument = Buffer.from("%PDF-1.7\ncompressed-pdf");
+
+  await withTelegramFileFetchMock(inputDocument, async (telegramCalls) => {
+    const update = {
+      update_id: 9010,
+      message: {
+        message_id: 47,
+        from: { id: OWNER_ID },
+        chat: { id: OWNER_ID, type: "private" },
+        caption: "/pdfcompress",
+        document: {
+          file_id: "telegram-file-id-private",
+          file_unique_id: "must-not-be-persisted",
+          file_size: inputDocument.byteLength,
+          file_name: "invoice.pdf",
+          mime_type: "application/pdf",
+        },
+      },
+    };
+    const webhook = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(update),
+    }), env);
+    assert.equal(webhook.status, 200);
+    assert.equal(db.jobs.length, 1);
+    assert.equal(db.jobs[0].payload_ciphertext.includes("telegram-file-id-private"), false);
+    assert.equal(db.jobs[0].payload_ciphertext.includes("invoice.pdf"), false);
+    assert.equal(db.jobs[0].payload_ciphertext.includes("must-not-be-persisted"), false);
+    assert.equal(telegramCalls[0].method, "sendMessage");
+    assert.match(telegramCalls[0].payload.text, /صف امن ثبت شد/);
+
+    const pull = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "file-job-pull-nonce-00001"),
+      env,
+    );
+    assert.equal(pull.status, 200);
+    const job = (await pull.json()).job;
+    assert.equal(job.telegram_user_id, OWNER_ID);
+    assert.deepEqual(job.payload, {
+      command: "file",
+      file_id: "telegram-file-id-private",
+      file_size: inputDocument.byteLength,
+      caption: "/pdfcompress",
+      media_kind: "document",
+    });
+
+    const download = await worker.fetch(
+      await signedBridgeRequest(
+        "/bridge/download",
+        { job_id: job.job_id, lease_token: job.lease_token },
+        "file-job-download-nonce-01",
+      ),
+      env,
+    );
+    assert.equal(download.status, 200);
+    assert.equal(download.headers.get("content-type"), "application/octet-stream");
+    const downloaded = new Uint8Array(await download.arrayBuffer());
+    assert.deepEqual(Buffer.from(downloaded), inputDocument);
+    const downloadedDigest = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", downloaded)),
+      byte => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    assert.equal(download.headers.get("X-Bridge-Response-SHA256"), downloadedDigest);
+    assert.equal(download.headers.get("cache-control"), "no-store");
+    const responseTimestamp = download.headers.get("X-Bridge-Response-Timestamp");
+    const responseNonce = download.headers.get("X-Bridge-Response-Nonce");
+    assert.equal(responseNonce, "file-job-download-nonce-01");
+    const responseMessage = [
+      responseTimestamp,
+      responseNonce,
+      "RESPONSE",
+      "POST",
+      "/bridge/download",
+      "200",
+      "application/octet-stream",
+      downloadedDigest,
+    ].join("\n");
+    const responseKey = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(BRIDGE_SECRET),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const expectedResponseSignature = await crypto.subtle.sign(
+      "HMAC",
+      responseKey,
+      new TextEncoder().encode(responseMessage),
+    );
+    assert.equal(
+      download.headers.get("X-Bridge-Response-Signature"),
+      Array.from(new Uint8Array(expectedResponseSignature), byte => byte.toString(16).padStart(2, "0")).join(""),
+    );
+
+    const outputSha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", outputDocument)), b => b.toString(16).padStart(2, "0")).join("");
+    const frame = makeFileFrame({
+      caption: "نسخهٔ فشرده",
+      filename: "compressed-9010.pdf",
+      job_id: job.job_id,
+      lease_token: job.lease_token,
+      sha256: outputSha,
+    }, outputDocument);
+    const deliver = await worker.fetch(
+      await signedBridgeBinaryRequest("/bridge/deliver", frame, "file-job-deliver-nonce-01"),
+      env,
+    );
+    assert.equal(deliver.status, 200);
+    assert.deepEqual(await deliver.json(), {
+      ok: true,
+      already_delivered: false,
+      sha256: outputSha,
+    });
+    assert.equal(db.jobs[0].state, "leased");
+    assert.ok(db.jobs[0].output_delivered_at);
+    assert.equal(db.jobs[0].output_sha256, outputSha);
+    const sentDocument = telegramCalls.find(call => call.method === "sendDocument");
+    assert.ok(sentDocument);
+    assert.equal(sentDocument.upload.chat_id, String(OWNER_ID));
+    assert.equal(sentDocument.upload.filename, "compressed-9010.pdf");
+    assert.equal(sentDocument.upload.caption, "نسخهٔ فشرده");
+    assert.deepEqual(sentDocument.upload.bytes, new Uint8Array(outputDocument));
+
+    const duplicateDelivery = await worker.fetch(
+      await signedBridgeBinaryRequest("/bridge/deliver", frame, "file-job-deliver-nonce-02"),
+      env,
+    );
+    assert.equal(duplicateDelivery.status, 200);
+    assert.deepEqual(await duplicateDelivery.json(), {
+      ok: true,
+      already_delivered: true,
+      sha256: outputSha,
+    });
+    assert.equal(telegramCalls.filter(call => call.method === "sendDocument").length, 1);
+
+    const completed = await worker.fetch(
+      await signedBridgeRequest(
+        "/bridge/complete",
+        {
+          job_id: job.job_id,
+          lease_token: job.lease_token,
+          reply: "فایل فشرده شد.",
+        },
+        "file-job-complete-nonce-01",
+      ),
+      env,
+    );
+    assert.equal(completed.status, 200);
+    assert.equal(db.jobs[0].state, "done");
+    assert.equal(telegramCalls.filter(call => call.method === "sendDocument").length, 1);
+    assert.equal(telegramCalls.filter(call => call.method === "sendMessage").length, 2);
+  });
+});
+
+
+test("bridge file endpoints reject expired leases, unsigned requests and oversized Telegram files", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+  await withTelegramFileFetchMock(Buffer.from("%PDF-1.7"), async (telegramCalls) => {
+    const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9011,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          document: {
+            file_id: "telegram-file-id-private",
+            file_size: 10,
+          },
+        },
+      }),
+    }), env);
+    assert.equal(ingress.status, 200);
+    const pulled = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "file-expired-pull-nonce-001"),
+      env,
+    );
+    const job = (await pulled.json()).job;
+    db.jobs[0].leaseUntil = Math.floor(Date.now() / 1000) - 1;
+
+    const expired = await worker.fetch(
+      await signedBridgeRequest("/bridge/download", {
+        job_id: job.job_id,
+        lease_token: job.lease_token,
+      }, "file-expired-download-nonce"),
+      env,
+    );
+    assert.equal(expired.status, 409);
+    assert.equal(telegramCalls.filter(call => call.method === "getFile").length, 0);
+  });
+});
+
+
+test("native runtime queues only owner-private attachment updates", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+    NATIVE_DB: db,
+    AI: { run: async () => ({ response: "unused" }) },
+    TELEGRAM_RUNTIME_MODE: "native",
+  };
+  await withTelegramFetchMock(async (sentMessages) => {
+    const makeRequest = (updateId, userId, chatId) => new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: updateId,
+        message: {
+          from: { id: userId },
+          chat: { id: chatId, type: "private" },
+          document: { file_id: "file-id", file_size: 10 },
+        },
+      }),
+    });
+    const owner = await worker.fetch(makeRequest(9012, OWNER_ID, OWNER_ID), env);
+    assert.equal(owner.status, 200);
+    assert.equal(db.jobs.length, 1);
+    const stranger = await worker.fetch(makeRequest(9013, OWNER_ID + 1, OWNER_ID + 1), env);
+    assert.equal(stranger.status, 200);
+    assert.equal(db.jobs.length, 1);
+    assert.equal(sentMessages.length, 1);
+  });
+});
+
+
+test("bridge file download rejects Telegram traversal paths before making a file request", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.pathname.endsWith("/sendMessage")) {
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    }
+    if (url.pathname.endsWith("/getFile")) {
+      return Response.json({
+        ok: true,
+        result: {
+          file_path: "documents/../private.pdf",
+          file_size: 10,
+        },
+      });
+    }
+    if (url.pathname.includes("/file/bot")) {
+      assert.fail("unsafe Telegram file path must never be fetched");
+    }
+    throw new Error("Unexpected request");
+  };
+  try {
+    const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9014,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          document: { file_id: "telegram-file-id-private", file_size: 10 },
+        },
+      }),
+    }), env);
+    assert.equal(ingress.status, 200);
+    const pulled = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "file-path-pull-nonce-01"),
+      env,
+    );
+    const job = (await pulled.json()).job;
+    const download = await worker.fetch(
+      await signedBridgeRequest("/bridge/download", {
+        job_id: job.job_id,
+        lease_token: job.lease_token,
+      }, "file-path-download-nonce"),
+      env,
+    );
+    assert.equal(download.status, 502);
+    assert.deepEqual(await download.json(), { error: "telegram_file_metadata_invalid" });
+    assert.equal(calls.filter(call => call.url.pathname.endsWith("/getFile")).length, 1);
+    assert.equal(calls.filter(call => call.url.pathname.includes("/file/bot")).length, 0);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+
+test("Worker refuses an oversized attachment before queueing or downloading it", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    if (url.pathname.endsWith("/sendMessage")) {
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    }
+    throw new Error("Unexpected request");
+  };
+  try {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9015,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          document: {
+            file_id: "oversized-file-id",
+            file_size: 20_000_001,
+          },
+        },
+      }),
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal(db.jobs.length, 0);
+    assert.deepEqual(calls, ["/botDUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS/sendMessage"]);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});

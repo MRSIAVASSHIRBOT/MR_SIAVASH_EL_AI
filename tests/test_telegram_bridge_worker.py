@@ -28,6 +28,8 @@ class FakeBridgeClient:
         self.closed = False
         self.pull_error = None
         self.complete_error = None
+        self.renew_error = None
+        self.renew_calls = []
 
     async def pull(self):
         if self.pull_error:
@@ -38,6 +40,11 @@ class FakeBridgeClient:
         if self.complete_error:
             raise self.complete_error
         self.completed.append((job, reply))
+
+    async def renew(self, job):
+        if self.renew_error:
+            raise self.renew_error
+        self.renew_calls.append(job)
 
     async def close(self):
         self.closed = True
@@ -340,6 +347,9 @@ async def test_completion_transport_failure_uses_exponential_backoff():
         {"max_backoff_seconds": 300.1},
         {"max_backoff_seconds": 10**1000},
         {"min_backoff_seconds": 2, "max_backoff_seconds": 1},
+        {"lease_renew_seconds": 0},
+        {"lease_renew_seconds": True},
+        {"lease_renew_seconds": 45.1},
     ],
 )
 async def test_worker_rejects_invalid_timing_bounds(kwargs):
@@ -378,3 +388,73 @@ def test_bridge_worker_metrics_are_aggregate_only_and_emit_structured_json(caplo
     assert emitted == snapshot
     assert "123" not in caplog.text
     assert "lease_token" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_worker_renews_a_long_running_job_lease_until_handler_completes():
+    stop = asyncio.Event()
+    renewal_seen = asyncio.Event()
+    job = _job()
+
+    class StopAfterCompleteClient(FakeBridgeClient):
+        async def complete(self, received, reply):
+            await super().complete(received, reply)
+            stop.set()
+
+    client = StopAfterCompleteClient([job])
+
+    async def renew(received):
+        assert received is job
+        client.renew_calls.append(received)
+        renewal_seen.set()
+
+    client.renew = renew
+
+    async def handler(received):
+        assert received is job
+        await asyncio.wait_for(renewal_seen.wait(), timeout=1)
+        return "فایل پردازش شد"
+
+    worker = TelegramBridgeWorker(
+        client,
+        handler,
+        idle_seconds=0.01,
+        lease_renew_seconds=0.01,
+    )
+    await worker.run(stop)
+
+    assert client.renew_calls == [job]
+    assert client.completed == [(job, "فایل پردازش شد")]
+    assert client.closed
+
+
+@pytest.mark.asyncio
+async def test_worker_cancels_handler_when_lease_renewal_fails():
+    stop = asyncio.Event()
+    job = _job()
+    client = FakeBridgeClient([job])
+    client.renew_error = TelegramBridgeError("sanitized", status_code=409)
+    cancelled = asyncio.Event()
+
+    async def handler(_received):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async def capture_wait(_stop, _delay):
+        stop.set()
+
+    worker = TelegramBridgeWorker(
+        client,
+        handler,
+        idle_seconds=0.01,
+        lease_renew_seconds=0.01,
+    )
+    worker._wait_or_stop = capture_wait
+    await worker.run(stop)
+
+    assert cancelled.is_set()
+    assert client.completed == []
+    assert client.closed

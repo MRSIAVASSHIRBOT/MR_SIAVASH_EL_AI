@@ -15,6 +15,9 @@ const SAFE_NETWORK_ERROR_CODES = new Set([
 ]);
 const TELEGRAM_TIMEOUT_MS = 8000;
 const MAX_BRIDGE_JOB_ATTEMPTS = 5;
+const MAX_BRIDGE_FILE_BYTES = 20_000_000;
+const MAX_BRIDGE_FRAME_HEADER_BYTES = 16 * 1024;
+const BRIDGE_LEASE_SECONDS = 60;
 const MAX_TELEGRAM_RETRY_AFTER_SECONDS = 3600;
 const HUB_CLIENT_ID_DEFAULT = "3a1c9d72-6f84-4b35-9e21-7d0c8a6f4b52";
 const TELEGRAM_WEBHOOK_PATH = "/telegram/webhook";
@@ -177,6 +180,413 @@ async function readBoundedJson(request) {
   } catch {
     return { ok: false, status: 400 };
   }
+}
+
+async function sha256HexBytes(value) {
+  const digest = await crypto.subtle.digest("SHA-256", value);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function readBoundedBytes(request, maximumBytes) {
+  const rawLength = request.headers.get("content-length");
+  if (rawLength !== null && (!/^\d+$/.test(rawLength) || Number(rawLength) > maximumBytes)) {
+    return { ok: false, status: 413 };
+  }
+  if (!request.body) return { ok: false, status: 400 };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > maximumBytes) {
+        await reader.cancel();
+        return { ok: false, status: 413 };
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (size === 0) return { ok: false, status: 400 };
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
+}
+
+function bridgeFrame(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 6) return null;
+  const headerLength = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false);
+  if (headerLength < 2 || headerLength > MAX_BRIDGE_FRAME_HEADER_BYTES || 4 + headerLength >= bytes.byteLength) {
+    return null;
+  }
+  let metadata;
+  try {
+    metadata = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(4, 4 + headerLength)));
+  } catch {
+    return null;
+  }
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  return { metadata, document: bytes.subarray(4 + headerLength) };
+}
+
+function safeTelegramFilePath(value) {
+  if (
+    typeof value !== "string" ||
+    value.length < 1 ||
+    value.length > 1024 ||
+    !/^[A-Za-z0-9._/-]+$/.test(value) ||
+    value.startsWith("/") ||
+    value.endsWith("/")
+  ) return false;
+  return value.split("/").every(part => part && part !== "." && part !== "..");
+}
+
+async function downloadTelegramFile(env, fileId) {
+  const metadata = await telegramCall(env, "getFile", { file_id: fileId });
+  if (!metadata || !safeTelegramFilePath(metadata.file_path)) {
+    throw new Error("telegram_file_metadata_invalid");
+  }
+  if (
+    metadata.file_size !== undefined &&
+    (!Number.isSafeInteger(metadata.file_size) || metadata.file_size < 0 || metadata.file_size > MAX_BRIDGE_FILE_BYTES)
+  ) {
+    throw new Error("telegram_file_size_rejected");
+  }
+  const path = metadata.file_path.split("/").map(encodeURIComponent).join("/");
+  let response;
+  try {
+    response = await fetch(
+      `https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${path}`,
+      {
+        method: "GET",
+        redirect: "manual",
+        signal: AbortSignal.timeout(25_000),
+        headers: { "accept-encoding": "identity" },
+      },
+    );
+  } catch {
+    throw new Error("telegram_file_download_failed");
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("telegram_file_redirect_rejected");
+  }
+  if (!response.ok || !response.body) {
+    throw new Error("telegram_file_download_failed");
+  }
+  const contentEncoding = response.headers.get("content-encoding") || "identity";
+  if (!["", "identity"].includes(contentEncoding.toLowerCase())) {
+    try { await response.body.cancel(); } catch { /* response is discarded */ }
+    throw new Error("telegram_file_download_failed");
+  }
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null && (
+    !/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_BRIDGE_FILE_BYTES
+  )) {
+    try { await response.body.cancel(); } catch { /* response is discarded */ }
+    throw new Error("telegram_file_size_rejected");
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > MAX_BRIDGE_FILE_BYTES) {
+        await reader.cancel();
+        throw new Error("telegram_file_size_rejected");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!size) throw new Error("telegram_file_download_empty");
+  if (metadata.file_size !== undefined && size !== metadata.file_size) {
+    throw new Error("telegram_file_size_mismatch");
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function signedBridgeFileResponse(env, request, bytes) {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const nonce = request.headers.get("X-Bridge-Nonce") || "";
+  const contentType = "application/octet-stream";
+  const digest = await sha256HexBytes(bytes);
+  const message = [
+    timestamp,
+    nonce,
+    "RESPONSE",
+    request.method,
+    new URL(request.url).pathname,
+    "200",
+    contentType,
+    digest,
+  ].join("\n");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.BRIDGE_SHARED_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+  const signatureHex = Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, "0")).join("");
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      "content-type": contentType,
+      "content-length": String(bytes.byteLength),
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "X-Bridge-Response-Timestamp": timestamp,
+      "X-Bridge-Response-Nonce": nonce,
+      "X-Bridge-Response-SHA256": digest,
+      "X-Bridge-Response-Signature": signatureHex,
+    },
+  });
+}
+
+async function loadBridgeFileJob(env, payload) {
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload) ||
+    Object.keys(payload).sort().join(",") !== "job_id,lease_token"
+  ) return null;
+  const jobId = payload.job_id;
+  const leaseToken = payload.lease_token;
+  if (
+    typeof jobId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(jobId) ||
+    typeof leaseToken !== "string" ||
+    !/^[a-f0-9]{64}$/.test(leaseToken)
+  ) return null;
+  const leaseHash = await sha256Hex(leaseToken);
+  const row = await env.DB.prepare(
+    "SELECT chat_id, telegram_user_id, payload_ciphertext, output_delivered_at, output_sha256 FROM telegram_jobs WHERE job_id=? AND state='leased' AND lease_token_hash=? AND lease_until >= unixepoch() AND quarantined_at IS NULL",
+  ).bind(jobId, leaseHash).first();
+  if (!row || Number(row.chat_id) !== Number(row.telegram_user_id)) return null;
+  let queued;
+  try {
+    queued = await decryptPayload(row.payload_ciphertext, env);
+  } catch {
+    return null;
+  }
+  if (
+    !queued ||
+    typeof queued !== "object" ||
+    queued.command !== "file" ||
+    !["document", "photo"].includes(queued.media_kind) ||
+    typeof queued.file_id !== "string" ||
+    queued.file_id.length < 1 ||
+    queued.file_id.length > 1024 ||
+    queued.file_id !== queued.file_id.trim() ||
+    /[\s\x00-\x1f\x7f]/.test(queued.file_id) ||
+    (queued.file_size !== null && queued.file_size !== undefined &&
+      (!Number.isSafeInteger(queued.file_size) || queued.file_size < 0 || queued.file_size > MAX_BRIDGE_FILE_BYTES)) ||
+    typeof queued.caption !== "string" ||
+    queued.caption.length > 1024
+  ) return null;
+  return {
+    jobId,
+    leaseToken,
+    leaseHash,
+    chatId: Number(row.chat_id),
+    fileId: queued.file_id,
+    outputDeliveredAt: row.output_delivered_at ?? null,
+    outputSha256: row.output_sha256 ?? null,
+  };
+}
+
+async function bridgeDownload(env, request, payload) {
+  const job = await loadBridgeFileJob(env, payload);
+  if (!job) return json({ error: "file_job_not_authorized" }, 409);
+  try {
+    const bytes = await downloadTelegramFile(env, job.fileId);
+    return await signedBridgeFileResponse(env, request, bytes);
+  } catch (error) {
+    const reason = [
+      "telegram_file_metadata_invalid",
+      "telegram_file_size_rejected",
+      "telegram_file_download_failed",
+      "telegram_file_redirect_rejected",
+      "telegram_file_download_empty",
+      "telegram_file_size_mismatch",
+    ].includes(error?.message) ? error.message : "telegram_file_download_failed";
+    return json({ error: reason }, reason === "telegram_file_size_rejected" ? 413 : 502);
+  }
+}
+
+function bridgeOutputMime(filename, bytes) {
+  const match = typeof filename === "string"
+    ? filename.match(/^([A-Za-z0-9][A-Za-z0-9._-]{0,79})\.(zip|pdf|png|jpe?g|webp)$/i)
+    : null;
+  if (!match || !(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BRIDGE_FILE_BYTES) return null;
+  const extension = match[2].toLowerCase();
+  const valid = {
+    zip: bytes[0] === 0x50 && bytes[1] === 0x4b && [0x03, 0x05, 0x07].includes(bytes[2]),
+    pdf: new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-",
+    png: bytes.byteLength >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, i) => bytes[i] === value),
+    jpg: bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
+    jpeg: bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
+    webp: bytes.byteLength >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP",
+  };
+  if (!valid[extension]) return null;
+  return {
+    extension,
+    mime: {
+      zip: "application/zip",
+      pdf: "application/pdf",
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      webp: "image/webp",
+    }[extension],
+  };
+}
+
+async function telegramSendDocument(env, chatId, filename, mime, bytes, caption) {
+  const form = new FormData();
+  form.set("chat_id", String(chatId));
+  form.set("caption", caption);
+  form.set("document", new Blob([bytes], { type: mime }), filename);
+  let response;
+  try {
+    response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(25_000),
+      redirect: "manual",
+    });
+  } catch {
+    const failure = new Error("telegram_transport_failure");
+    failure.kind = "network";
+    throw failure;
+  }
+  if (response.status >= 300 && response.status < 400) {
+    const failure = new Error("telegram_redirect_rejected");
+    failure.kind = "redirect_rejected";
+    failure.http_status = response.status;
+    throw failure;
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.ok) {
+    const failure = new Error("telegram_api_rejected");
+    failure.kind = "api_rejected";
+    failure.http_status = response.status;
+    failure.telegram_error_code = Number.isInteger(data?.error_code) ? data.error_code : null;
+    const retryAfter = data?.parameters?.retry_after;
+    if (Number.isSafeInteger(retryAfter) && retryAfter > 0) {
+      failure.retry_after_seconds = Math.min(retryAfter, MAX_TELEGRAM_RETRY_AFTER_SECONDS);
+    }
+    throw failure;
+  }
+  return data.result;
+}
+
+async function bridgeDeliver(env, bytes) {
+  const frame = bridgeFrame(bytes);
+  if (!frame) return json({ error: "invalid_file_frame" }, 400);
+  const { metadata, document } = frame;
+  if (Object.keys(metadata).sort().join(",") !== "caption,filename,job_id,lease_token,sha256") {
+    return json({ error: "invalid_file_metadata" }, 400);
+  }
+  if (
+    typeof metadata.caption !== "string" ||
+    metadata.caption.length > 1024 ||
+    typeof metadata.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(metadata.sha256)
+  ) return json({ error: "invalid_file_metadata" }, 400);
+  const mime = bridgeOutputMime(metadata.filename, document);
+  if (!mime) return json({ error: "unsupported_or_invalid_output" }, 415);
+  const digest = await sha256HexBytes(document);
+  if (digest !== metadata.sha256) return json({ error: "file_digest_mismatch" }, 400);
+
+  const job = await loadBridgeFileJob(env, {
+    job_id: metadata.job_id,
+    lease_token: metadata.lease_token,
+  });
+  if (!job) return json({ error: "file_job_not_authorized" }, 409);
+  if (job.outputDeliveredAt !== null) {
+    return json({
+      ok: true,
+      already_delivered: true,
+      sha256: job.outputSha256,
+    });
+  }
+
+  const claimed = await env.DB.prepare(
+    "UPDATE telegram_jobs SET state='sending', updated_at=unixepoch() WHERE job_id=? AND state='leased' AND lease_token_hash=? AND lease_until >= unixepoch() AND quarantined_at IS NULL AND output_delivered_at IS NULL RETURNING chat_id",
+  ).bind(job.jobId, job.leaseHash).first();
+  if (!claimed) return json({ error: "file_delivery_lease_lost" }, 409);
+
+  try {
+    await telegramSendDocument(env, Number(claimed.chat_id), metadata.filename, mime.mime, document, metadata.caption);
+  } catch (error) {
+    const retryAfter = error?.retry_after_seconds;
+    if (
+      error?.kind === "api_rejected" &&
+      (error.http_status === 429 || error.telegram_error_code === 429) &&
+      Number.isSafeInteger(retryAfter) &&
+      retryAfter > 0
+    ) {
+      const released = await env.DB.prepare(
+        "UPDATE telegram_jobs SET state='leased', lease_until=unixepoch()+?, updated_at=unixepoch() WHERE job_id=? AND state='sending' AND lease_token_hash=? AND quarantined_at IS NULL",
+      ).bind(retryAfter, job.jobId, job.leaseHash).run();
+      if (Number(released.meta?.changes || 0) === 0) return json({ error: "file_delivery_lease_lost" }, 409);
+      return json({ error: "telegram_rate_limited", retry_after_seconds: retryAfter }, 503);
+    }
+    const reason = error?.kind === "api_rejected" &&
+      Number.isInteger(error.http_status) && error.http_status >= 400 && error.http_status < 500
+      ? "telegram_file_api_rejected"
+      : "telegram_file_delivery_unknown";
+    const quarantined = await quarantineJob(env, job.jobId, job.leaseHash, "sending", reason);
+    if (!quarantined) return json({ error: "file_delivery_lease_lost" }, 409);
+    return json({ error: "telegram_file_delivery_quarantined" }, 502);
+  }
+
+  const saved = await env.DB.prepare(
+    "UPDATE telegram_jobs SET state='leased', output_delivered_at=unixepoch(), output_sha256=?, updated_at=unixepoch() WHERE job_id=? AND state='sending' AND lease_token_hash=? AND lease_until >= unixepoch() AND quarantined_at IS NULL AND output_delivered_at IS NULL",
+  ).bind(digest, job.jobId, job.leaseHash).run();
+  if (Number(saved.meta?.changes || 0) === 0) {
+    await quarantineJob(env, job.jobId, job.leaseHash, "sending", "telegram_file_delivery_checkpoint_unknown");
+    return json({ error: "file_delivery_checkpoint_unknown" }, 502);
+  }
+  return json({ ok: true, already_delivered: false, sha256: digest });
+}
+
+async function bridgeRenew(env, payload) {
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload) ||
+    Object.keys(payload).sort().join(",") !== "job_id,lease_token" ||
+    typeof payload.job_id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.job_id) ||
+    typeof payload.lease_token !== "string" ||
+    !/^[a-f0-9]{64}$/.test(payload.lease_token)
+  ) return json({ error: "invalid_lease_renewal" }, 400);
+  const leaseHash = await sha256Hex(payload.lease_token);
+  const renewed = await env.DB.prepare(
+    "UPDATE telegram_jobs SET lease_until=unixepoch()+?, updated_at=unixepoch() WHERE job_id=? AND state IN ('leased','sending') AND lease_token_hash=? AND lease_until >= unixepoch() AND quarantined_at IS NULL RETURNING job_id",
+  ).bind(BRIDGE_LEASE_SECONDS, payload.job_id, leaseHash).first();
+  if (!renewed) return json({ error: "lease_not_valid" }, 409);
+  return json({ ok: true });
 }
 
 async function telegramCall(env, method, payload) {
@@ -352,7 +762,98 @@ async function readQueueSummary(env) {
 }
 
 
+function selectTelegramAttachment(message) {
+  const hasDocument = message?.document !== undefined && message?.document !== null;
+  const hasPhoto = message?.photo !== undefined && message?.photo !== null;
+  if (hasDocument === hasPhoto) return null;
+
+  let metadata;
+  let mediaKind;
+  if (hasDocument) {
+    metadata = message.document;
+    mediaKind = "document";
+  } else {
+    if (!Array.isArray(message.photo) || message.photo.length < 1 || message.photo.length > 10) return null;
+    const candidates = message.photo.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+      const width = Number.isSafeInteger(item.width) && item.width > 0 ? item.width : 0;
+      const height = Number.isSafeInteger(item.height) && item.height > 0 ? item.height : 0;
+      const fileSize = Number.isSafeInteger(item.file_size) && item.file_size >= 0 ? item.file_size : 0;
+      return { item, score: [fileSize, width * height] };
+    });
+    if (candidates.some(item => item === null)) return null;
+    candidates.sort((left, right) =>
+      right.score[0] - left.score[0] || right.score[1] - left.score[1]
+    );
+    metadata = candidates[0].item;
+    mediaKind = "photo";
+  }
+
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const fileId = metadata.file_id;
+  const fileSize = metadata.file_size === undefined ? null : metadata.file_size;
+  if (
+    typeof fileId !== "string" ||
+    fileId.length < 1 ||
+    fileId.length > 1024 ||
+    fileId !== fileId.trim() ||
+    /[\s\x00-\x1f\x7f]/.test(fileId) ||
+    (fileSize !== null && (!Number.isSafeInteger(fileSize) || fileSize < 0))
+  ) return null;
+  const caption = typeof message.caption === "string" ? message.caption : "";
+  if (caption.length > 1024 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(caption)) return null;
+  return { file_id: fileId, file_size: fileSize, caption, media_kind: mediaKind };
+}
+
+async function queueTelegramAttachment(env, update, userId, chatId) {
+  const attachment = selectTelegramAttachment(update?.message);
+  if (!attachment || chatId !== userId) {
+    await sendMessage(env, chatId, "ساختار فایل معتبر نیست یا فقط پیام خصوصی مالک پذیرفته می‌شود.");
+    return true;
+  }
+  if (attachment.file_size !== null && attachment.file_size > MAX_BRIDGE_FILE_BYTES) {
+    await sendMessage(env, chatId, "حجم فایل از سقف امن ۲۰ مگابایت بیشتر است؛ فایل وارد صف نشد.");
+    return true;
+  }
+  if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
+    await sendMessage(env, chatId, "پردازش فایل از طریق اتصال محلی در حال حاضر پیکربندی نشده است؛ فایل وارد صف نشد.");
+    return true;
+  }
+  const queued = await enqueueJob(env, update.update_id, chatId, userId, {
+    command: "file",
+    file_id: attachment.file_id,
+    file_size: attachment.file_size,
+    caption: attachment.caption,
+    media_kind: attachment.media_kind,
+  });
+  if (!queued) {
+    await sendMessage(env, chatId, "صف اتصال محلی پر است؛ فایل ثبت نشد.");
+    return true;
+  }
+  await sendMessage(
+    env,
+    chatId,
+    "فایل با موفقیت در صف امن ثبت شد. پردازش روی runtime محلی EL_AI انجام می‌شود و نتیجه در همین گفتگو برمی‌گردد.",
+  );
+  return true;
+}
+
 async function handleNativeBridgeCommand(env, update) {
+  const hasAttachment = Boolean(update?.message?.document || update?.message?.photo);
+  if (hasAttachment) {
+    // All media updates are intercepted here. A non-owner attachment must not
+    // fall through to the generic native AI chat handler as an empty message.
+    const mediaMessage = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
+    if (!mediaMessage) return true;
+    // Do not turn arbitrary public media updates into outbound-message work.
+    if (!mediaMessage.isOwner || mediaMessage.chatId !== mediaMessage.userId) return true;
+    return await queueTelegramAttachment(
+      env,
+      update,
+      mediaMessage.userId,
+      mediaMessage.chatId,
+    );
+  }
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message || !message.isOwner || message.chatId !== message.userId) return false;
   const { command, args } = parseNativeCommand(message.text);
@@ -423,6 +924,10 @@ async function handleTelegramMessage(env, update) {
   const userId = Number(message.from?.id);
   const chatId = Number(message.chat?.id);
   if (message.chat?.type !== "private" || userId !== Number(env.ALLOWED_TELEGRAM_USER_ID) || !Number.isSafeInteger(chatId)) {
+    return;
+  }
+  if (message.document || message.photo) {
+    await queueTelegramAttachment(env, update, userId, chatId);
     return;
   }
   const text = typeof message.text === "string" ? message.text.trim() : "";
@@ -521,7 +1026,7 @@ async function bridgeSignatureValid(request, bodyBytes, env) {
     return false;
   }
   if (Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 60) return false;
-  const bodyHash = await sha256Hex(new TextDecoder().decode(bodyBytes));
+  const bodyHash = await sha256HexBytes(bodyBytes);
   const message = [timestamp, nonce, request.method, new URL(request.url).pathname, bodyHash].join("\n");
   const key = await crypto.subtle.importKey(
     "raw",
@@ -559,7 +1064,7 @@ async function bridgePull(env) {
   const leaseToken = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const leaseHash = await sha256Hex(leaseToken);
   const job = await env.DB.prepare(
-    "UPDATE telegram_jobs SET state='leased', lease_until=unixepoch()+60, lease_token_hash=?, attempts=attempts+1, updated_at=unixepoch() WHERE job_id=(SELECT job_id FROM telegram_jobs WHERE quarantined_at IS NULL AND attempts < ? AND ((state='pending' AND lease_until <= unixepoch()) OR (state='leased' AND lease_until < unixepoch())) ORDER BY created_at, job_id LIMIT 1) RETURNING job_id, chat_id, telegram_user_id, payload_ciphertext, attempts",
+    "UPDATE telegram_jobs SET state='leased', lease_until=unixepoch()+60, lease_token_hash=?, attempts=attempts+1, updated_at=unixepoch() WHERE job_id=(SELECT job_id FROM telegram_jobs WHERE quarantined_at IS NULL AND attempts < ? AND ((state='pending' AND lease_until <= unixepoch()) OR (state='leased' AND lease_until < unixepoch())) ORDER BY created_at, job_id LIMIT 1) RETURNING job_id, chat_id, telegram_user_id, payload_ciphertext, attempts, output_delivered_at, output_sha256",
   ).bind(leaseHash, MAX_BRIDGE_JOB_ATTEMPTS).first();
   if (!job) return { job: null };
   try {
@@ -572,6 +1077,8 @@ async function bridgePull(env) {
         payload,
         attempts: Number(job.attempts),
         lease_token: leaseToken,
+        file_output_delivered: job.output_delivered_at !== null && job.output_delivered_at !== undefined,
+        file_output_sha256: job.output_sha256 ?? null,
       },
     };
   } catch {
@@ -709,19 +1216,31 @@ export default {
       }
     }
 
-    if (url.pathname === "/bridge/pull" || url.pathname === "/bridge/complete") {
+    if ([
+      "/bridge/pull",
+      "/bridge/complete",
+      "/bridge/download",
+      "/bridge/deliver",
+      "/bridge/renew",
+    ].includes(url.pathname)) {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
         return json({ error: "service_not_configured" }, 503);
       }
-      const parsed = await readBoundedJson(request);
+      const isBinary = url.pathname === "/bridge/deliver";
+      const parsed = isBinary
+        ? await readBoundedBytes(request, MAX_BRIDGE_FILE_BYTES + MAX_BRIDGE_FRAME_HEADER_BYTES + 4)
+        : await readBoundedJson(request);
       if (!parsed.ok) return json({ error: "invalid_payload" }, parsed.status);
       try {
         if (!(await bridgeSignatureValid(request, parsed.bytes, env))) return json({ error: "unauthorized" }, 401);
         if (url.pathname === "/bridge/pull") return json(await bridgePull(env));
-        return await bridgeComplete(env, parsed.value);
-      } catch (error) {
-        console.error(JSON.stringify({ event: "bridge_request_failed", route: url.pathname, reason: String(error?.message || "unknown").slice(0, 100) }));
+        if (url.pathname === "/bridge/complete") return await bridgeComplete(env, parsed.value);
+        if (url.pathname === "/bridge/download") return await bridgeDownload(env, request, parsed.value);
+        if (url.pathname === "/bridge/deliver") return await bridgeDeliver(env, parsed.bytes);
+        return await bridgeRenew(env, parsed.value);
+      } catch {
+        console.error(JSON.stringify({ event: "bridge_request_failed", route: url.pathname, reason: "safe_failure" }));
         return json({ error: "temporary_failure" }, 503);
       }
     }

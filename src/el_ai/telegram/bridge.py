@@ -8,6 +8,7 @@ import json
 import math
 import re
 import secrets
+import struct
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -18,6 +19,8 @@ import httpx
 
 _MAX_REPLY_LENGTH = 3900
 _MAX_RESPONSE_BYTES = 64 * 1024
+_MAX_BRIDGE_FILE_BYTES = 20_000_000
+_MAX_BRIDGE_FRAME_HEADER_BYTES = 16 * 1024
 _NONCE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{20,80}$")
 _LEASE_PATTERN = re.compile(r"^[a-f0-9]{64}$")
 
@@ -40,6 +43,8 @@ class BridgeJob:
     payload: dict[str, object]
     attempts: int
     lease_token: str
+    file_output_delivered: bool = False
+    file_output_sha256: str | None = None
 
 
 def _positive_int(value: object) -> bool:
@@ -233,6 +238,8 @@ class TelegramBridgeClient:
         payload = value.get("payload")
         attempts = value.get("attempts")
         lease_token = value.get("lease_token")
+        file_output_delivered = value.get("file_output_delivered", False)
+        file_output_sha256 = value.get("file_output_sha256")
         if (
             not normalized_job_id
             or not _positive_int(chat_id)
@@ -241,6 +248,16 @@ class TelegramBridgeClient:
             or not _positive_int(attempts)
             or not isinstance(lease_token, str)
             or not _LEASE_PATTERN.fullmatch(lease_token)
+            or type(file_output_delivered) is not bool
+            or (
+                file_output_sha256 is not None
+                and (
+                    not isinstance(file_output_sha256, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", file_output_sha256)
+                )
+            )
+            or (file_output_delivered and file_output_sha256 is None)
+            or (not file_output_delivered and file_output_sha256 is not None)
         ):
             raise TelegramBridgeError("Telegram bridge returned an invalid job")
         return BridgeJob(
@@ -250,6 +267,8 @@ class TelegramBridgeClient:
             payload=payload,
             attempts=attempts,
             lease_token=lease_token,
+            file_output_delivered=file_output_delivered,
+            file_output_sha256=file_output_sha256,
         )
 
     async def pull(self) -> BridgeJob | None:
@@ -279,6 +298,212 @@ class TelegramBridgeClient:
                 "reply": reply,
             },
         )
+
+    async def renew(self, job: BridgeJob) -> None:
+        """Extend an active job lease while bounded local processing is in progress."""
+        if not isinstance(job, BridgeJob):
+            raise TypeError("A BridgeJob is required")
+        result = await self._post(
+            "/bridge/renew",
+            {"job_id": job.job_id, "lease_token": job.lease_token},
+        )
+        if set(result) != {"ok"} or result.get("ok") is not True:
+            raise TelegramBridgeError("Telegram bridge rejected lease renewal")
+
+    async def download_file(self, job: BridgeJob) -> bytes:
+        """Download the queued owner's file over a signed, bounded binary response."""
+        if not isinstance(job, BridgeJob):
+            raise TypeError("A BridgeJob is required")
+        if job.payload.get("command") != "file":
+            raise ValueError("Bridge job is not a file-processing request")
+
+        body = _serialize_payload({
+            "job_id": job.job_id,
+            "lease_token": job.lease_token,
+        })
+        path = "/bridge/download"
+        headers = self._headers("POST", path, body)
+        headers["content-type"] = "application/json"
+        headers["Accept-Encoding"] = "identity"
+        try:
+            async with self._client.stream(
+                "POST",
+                path,
+                content=body,
+                headers=headers,
+                timeout=httpx.Timeout(30),
+            ) as response:
+                if response.status_code != 200:
+                    raise TelegramBridgeError(
+                        "Telegram bridge rejected the file download",
+                        status_code=response.status_code,
+                    )
+                media_type = (
+                    response.headers.get("content-type", "")
+                    .split(";", 1)[0]
+                    .strip()
+                    .lower()
+                )
+                content_encoding = response.headers.get(
+                    "content-encoding", "identity"
+                ).strip().lower()
+                content_length = response.headers.get("content-length")
+                if media_type != "application/octet-stream" or content_encoding not in {"", "identity"}:
+                    raise TelegramBridgeError("Telegram bridge returned an invalid file response")
+                if content_length is not None and (
+                    not content_length.isascii()
+                    or not content_length.isdecimal()
+                    or len(content_length) > len(str(_MAX_BRIDGE_FILE_BYTES))
+                    or int(content_length) > _MAX_BRIDGE_FILE_BYTES
+                ):
+                    raise TelegramBridgeError("Telegram bridge file exceeded the allowed size")
+
+                chunks: list[bytes] = []
+                total_bytes = 0
+                if response.is_stream_consumed:
+                    buffered = response.content
+                    total_bytes = len(buffered)
+                    if total_bytes > _MAX_BRIDGE_FILE_BYTES:
+                        raise TelegramBridgeError(
+                            "Telegram bridge file exceeded the allowed size"
+                        )
+                    chunks.append(buffered)
+                else:
+                    async for chunk in response.aiter_raw():
+                        total_bytes += len(chunk)
+                        if total_bytes > _MAX_BRIDGE_FILE_BYTES:
+                            raise TelegramBridgeError(
+                                "Telegram bridge file exceeded the allowed size"
+                            )
+                        chunks.append(chunk)
+                document = b"".join(chunks)
+                if not document:
+                    raise TelegramBridgeError("Telegram bridge returned an empty file")
+                if content_length is not None and total_bytes != int(content_length):
+                    raise TelegramBridgeError("Telegram bridge file length was inconsistent")
+
+                timestamp = response.headers.get("X-Bridge-Response-Timestamp", "")
+                response_nonce = response.headers.get("X-Bridge-Response-Nonce", "")
+                response_digest = response.headers.get("X-Bridge-Response-SHA256", "")
+                signature = response.headers.get("X-Bridge-Response-Signature", "")
+                expected_nonce = headers["X-Bridge-Nonce"]
+                if (
+                    not timestamp.isascii()
+                    or not re.fullmatch(r"\d{10}", timestamp)
+                    or abs(int(time.time()) - int(timestamp)) > 60
+                    or response_nonce != expected_nonce
+                    or not _NONCE_PATTERN.fullmatch(response_nonce)
+                    or not re.fullmatch(r"[a-f0-9]{64}", response_digest)
+                    or not re.fullmatch(r"[a-f0-9]{64}", signature)
+                ):
+                    raise TelegramBridgeError("Telegram bridge file signature is invalid")
+
+                actual_digest = hashlib.sha256(document).hexdigest()
+                if not hmac.compare_digest(actual_digest, response_digest):
+                    raise TelegramBridgeError("Telegram bridge file digest is invalid")
+                signed_message = "\n".join((
+                    timestamp,
+                    response_nonce,
+                    "RESPONSE",
+                    "POST",
+                    path,
+                    "200",
+                    "application/octet-stream",
+                    actual_digest,
+                )).encode("utf-8")
+                expected_signature = hmac.new(
+                    self._secret,
+                    signed_message,
+                    hashlib.sha256,
+                ).hexdigest()
+                if not hmac.compare_digest(expected_signature, signature):
+                    raise TelegramBridgeError("Telegram bridge file signature is invalid")
+                return document
+        except TelegramBridgeError:
+            raise
+        except httpx.HTTPError:
+            raise TelegramBridgeError("Telegram bridge file download failed") from None
+
+    async def deliver_document(
+        self,
+        job: BridgeJob,
+        document: bytes,
+        *,
+        filename: str,
+        caption: str,
+    ) -> bool:
+        """Send one bounded processor output through the edge using a job-bound binary frame.
+
+        Returns False when the exact job already has a durable output receipt. The
+        Worker never sends a second document for the same leased job.
+        """
+        if not isinstance(job, BridgeJob):
+            raise TypeError("A BridgeJob is required")
+        if not isinstance(document, bytes) or not 1 <= len(document) <= _MAX_BRIDGE_FILE_BYTES:
+            raise ValueError("Bridge output must be a non-empty file under 20 MB")
+        if (
+            not isinstance(filename, str)
+            or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:zip|pdf|png|jpe?g|webp)",
+                filename,
+                re.IGNORECASE,
+            )
+        ):
+            raise ValueError("Bridge output filename is invalid")
+        if not isinstance(caption, str):
+            raise ValueError("Bridge output caption is invalid")
+        try:
+            caption_units = len(caption.encode("utf-16-le")) // 2
+        except UnicodeEncodeError as exc:
+            raise ValueError("Bridge output caption is invalid") from exc
+        if caption_units > 1024:
+            raise ValueError("Bridge output caption is too long")
+
+        digest = hashlib.sha256(document).hexdigest()
+        metadata = _serialize_payload({
+            "caption": caption,
+            "filename": filename,
+            "job_id": job.job_id,
+            "lease_token": job.lease_token,
+            "sha256": digest,
+        })
+        if len(metadata) > _MAX_BRIDGE_FRAME_HEADER_BYTES:
+            raise ValueError("Bridge output metadata exceeds its size limit")
+        body = struct.pack(">I", len(metadata)) + metadata + document
+        path = "/bridge/deliver"
+        headers = self._headers("POST", path, body)
+        headers["content-type"] = "application/octet-stream"
+        headers["Accept-Encoding"] = "identity"
+        try:
+            async with self._client.stream(
+                "POST",
+                path,
+                content=body,
+                headers=headers,
+                timeout=httpx.Timeout(30),
+            ) as response:
+                response.raise_for_status()
+                result = await self._decode_response(response)
+        except httpx.HTTPStatusError as exc:
+            raise TelegramBridgeError(
+                "Telegram bridge rejected file delivery",
+                status_code=exc.response.status_code,
+            ) from None
+        except httpx.HTTPError:
+            raise TelegramBridgeError("Telegram bridge file delivery failed") from None
+        if set(result) != {"ok", "already_delivered", "sha256"} or result.get("ok") is not True:
+            raise TelegramBridgeError("Telegram bridge returned an invalid file delivery receipt")
+        already_delivered = result.get("already_delivered")
+        receipt_digest = result.get("sha256")
+        if type(already_delivered) is not bool:
+            raise TelegramBridgeError("Telegram bridge returned an invalid file delivery receipt")
+        if (
+            not isinstance(receipt_digest, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", receipt_digest)
+            or not hmac.compare_digest(receipt_digest, digest)
+        ):
+            raise TelegramBridgeError("Telegram bridge returned an invalid file delivery receipt")
+        return not already_delivered
 
     async def close(self) -> None:
         await self._client.aclose()

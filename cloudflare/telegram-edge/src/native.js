@@ -51,13 +51,19 @@ export function authorizeNativeMessage(update, ownerId) {
     userId <= 0 ||
     !Number.isSafeInteger(chatId) ||
     chatId !== userId ||
-    message.from?.is_bot === true ||
-    typeof message.text !== "string"
+    message.from?.is_bot === true
   ) {
     return null;
   }
-  const text = message.text.trim();
-  if (!text || text.length > MAX_MESSAGE_CHARS) return null;
+  const hasAttachment = Boolean(message.document || message.photo);
+  if (Boolean(message.document) && Boolean(message.photo)) return null;
+  const textSource = typeof message.text === "string"
+    ? message.text
+    : typeof message.caption === "string"
+      ? message.caption
+      : "";
+  const text = textSource.trim();
+  if ((!text && !hasAttachment) || text.length > MAX_MESSAGE_CHARS) return null;
   if ([...text].some((character) => {
     const code = character.codePointAt(0);
     return (code < 32 && character !== "\n" && character !== "\t") || code === 127;

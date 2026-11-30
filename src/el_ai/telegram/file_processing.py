@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from el_ai.telegram.api import TelegramAPIError
@@ -147,6 +148,185 @@ async def send_update_document(
     return "delivered"
 
 
+@dataclass(frozen=True, slots=True)
+class AttachmentProcessingResult:
+    """Pure bounded result; transport adapters decide how to deliver it."""
+
+    message: str | None = None
+    document: bytes | None = None
+    filename: str | None = None
+    caption: str | None = None
+
+
+def _document_result(
+    document: bytes,
+    *,
+    filename: str,
+    caption: str,
+) -> AttachmentProcessingResult:
+    if not isinstance(document, bytes) or not document:
+        return AttachmentProcessingResult(
+            message="پردازش فایل خروجی معتبری تولید نکرد."
+        )
+    if len(document) > MAX_TELEGRAM_DOWNLOAD_BYTES:
+        return AttachmentProcessingResult(
+            message="حجم خروجی از سقف امن ۲۰ مگابایت بیشتر شد؛ فایل ارسال نشد."
+        )
+    return AttachmentProcessingResult(
+        document=document,
+        filename=filename,
+        caption=caption,
+    )
+
+
+def process_attachment_bytes(
+    payload: bytes,
+    *,
+    update_id: int,
+    caption: object = None,
+) -> AttachmentProcessingResult:
+    """Process one bounded attachment without accessing Telegram or local storage."""
+    if not isinstance(payload, bytes) or not payload:
+        return AttachmentProcessingResult(message="فایل خالی یا نامعتبر است.")
+    if len(payload) > MAX_TELEGRAM_DOWNLOAD_BYTES:
+        return AttachmentProcessingResult(
+            message="حجم فایل از سقف دانلود امن (۲۰ مگابایت) بیشتر است."
+        )
+    if isinstance(update_id, bool) or not isinstance(update_id, int) or update_id < 0:
+        return AttachmentProcessingResult(message="شناسهٔ درخواست معتبر نیست.")
+
+    command, arguments = _caption_command(caption)
+    if command is not None and command not in _SUPPORTED_COMMANDS:
+        return AttachmentProcessingResult(
+            message="دستور پیوست ناشناخته است. از /help برای دیدن فرمان‌های فایل استفاده کن."
+        )
+
+    kind = identify_attachment(payload)
+    if kind is None:
+        return AttachmentProcessingResult(
+            message=(
+                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF و WebP. "
+                "فایل‌های اجرایی یا ناشناخته اجرا نمی‌شوند."
+            )
+        )
+
+    if command == "/zipinfo" or (command is None and kind == "zip"):
+        try:
+            return AttachmentProcessingResult(message=_zip_summary(payload))
+        except ArchiveToolError:
+            return AttachmentProcessingResult(
+                message="ساختار ZIP معتبر نیست یا از محدودیت‌های امنیتی پردازش خارج است."
+            )
+
+    if command == "/pdfcompress" or (command is None and kind == "pdf"):
+        if kind != "pdf":
+            return AttachmentProcessingResult(
+                message="فرمان /pdfcompress فقط برای فایل PDF معتبر است."
+            )
+        try:
+            output = compress_pdf(payload)
+        except PdfToolError:
+            return AttachmentProcessingResult(
+                message="ساختار PDF معتبر نیست یا از محدودیت‌های اندازه/تعداد صفحه خارج است."
+            )
+        if len(output) >= len(payload):
+            return AttachmentProcessingResult(
+                message="فشرده‌سازی انجام شد، اما حجم فایل کمتر نشد؛ نسخهٔ اصلی حفظ شد."
+            )
+        return _document_result(
+            output,
+            filename=f"compressed-{update_id}.pdf",
+            caption="نسخهٔ فشرده‌شدهٔ PDF",
+        )
+
+    if command in {"/ocr", "/qr", "/gray", "/blur", "/sharpen", "/rotate", "/webp"} or (
+        command is None and kind in {"png", "jpeg", "gif", "webp"}
+    ):
+        if kind not in {"png", "jpeg", "gif", "webp"}:
+            return AttachmentProcessingResult(
+                message="این فرمان فقط برای فایل تصویری پشتیبانی‌شده است."
+            )
+        if command in {"/gray", "/blur", "/sharpen"}:
+            filter_name = "grayscale" if command == "/gray" else command[1:]
+            try:
+                output = apply_image_filter(payload, filter_name)
+            except ImageToolError:
+                return AttachmentProcessingResult(
+                    message="تصویر قابل پردازش نیست یا از محدودیت‌های ایمنی خارج است."
+                )
+            return _document_result(
+                output,
+                filename=f"edited-{update_id}.png",
+                caption="تصویر ویرایش‌شده",
+            )
+        if command == "/rotate":
+            if len(arguments) != 1 or arguments[0] not in {"90", "180", "270"}:
+                return AttachmentProcessingResult(
+                    message="روش استفاده در کپشن فایل: /rotate 90 یا /rotate 180 یا /rotate 270"
+                )
+            try:
+                output = rotate_image(payload, int(arguments[0]))
+            except ImageToolError:
+                return AttachmentProcessingResult(
+                    message="تصویر قابل چرخش نیست یا از محدودیت‌های ایمنی خارج است."
+                )
+            return _document_result(
+                output,
+                filename=f"rotated-{update_id}.png",
+                caption="تصویر چرخانده‌شده",
+            )
+        if command == "/webp":
+            if kind != "gif":
+                return AttachmentProcessingResult(
+                    message="فرمان /webp فقط برای GIF متحرک پشتیبانی می‌شود."
+                )
+            try:
+                output = gif_to_animated_webp(payload)
+            except ImageToolError:
+                return AttachmentProcessingResult(
+                    message="GIF معتبر نیست یا از سقف فریم/مدت/پیکسل خارج است."
+                )
+            return _document_result(
+                output,
+                filename=f"animation-{update_id}.webp",
+                caption="نسخهٔ متحرک WebP",
+            )
+        if command == "/qr":
+            try:
+                results = decode_barcodes(payload)
+            except ImageToolError:
+                results = ()
+            if not results:
+                response = "هیچ QR یا بارکد قابل‌خواندنی پیدا نشد."
+            else:
+                lines = ["نتیجهٔ خواندن QR/بارکد (محتوا خودکار باز یا اجرا نمی‌شود):"]
+                for item in results[:20]:
+                    text = _clean_decoded_text(item.text)
+                    lines.append(f"• {item.format}: {text or '[محتوای غیرقابل‌نمایش]'}")
+                response = "\n".join(lines)
+            return AttachmentProcessingResult(message=response)
+        try:
+            extracted = extract_text_ocr(payload, languages="fas+eng")
+        except OcrNotConfigured:
+            response = "OCR در این اجرا آماده نیست؛ نصب Tesseract و دادهٔ زبان فارسی/انگلیسی لازم است."
+        except ImageToolError:
+            response = "تصویر قابل OCR نیست یا پردازش از سقف زمانی/اندازه عبور کرد."
+        else:
+            response = (
+                f"متن استخراج‌شده از تصویر:\n{extracted[:3500]}"
+                if extracted
+                else "متنی برای OCR پیدا نشد. برای خواندن QR یا بارکد، فایل را با کپشن /qr بفرست."
+            )
+        return AttachmentProcessingResult(message=response)
+
+    return AttachmentProcessingResult(
+        message=(
+            "فایل دریافت شد، اما نوع آن با فرمان انتخابی سازگار نیست. "
+            "قابلیت‌ها: /zipinfo، /pdfcompress، /ocr، /qr، /gray، /blur، /sharpen، /rotate 90 و /webp."
+        )
+    )
+
+
 async def process_telegram_attachment(
     api: Any,
     store: DeliveryStore,
@@ -197,7 +377,7 @@ async def process_telegram_attachment(
             response="حجم فایل از سقف دانلود ربات تلگرام (۲۰ مگابایت) بیشتر است.",
         )
 
-    command, arguments = _caption_command(message.get("caption"))
+    command, _arguments = _caption_command(message.get("caption"))
     if command is not None and command not in _SUPPORTED_COMMANDS:
         return await send_update_response(
             api, store, update_id=update_id, chat_id=chat_id,
@@ -213,143 +393,25 @@ async def process_telegram_attachment(
     if len(payload) > MAX_TELEGRAM_DOWNLOAD_BYTES:
         raise TelegramAPIError("Telegram file download exceeded the configured limit")
 
-    kind = identify_attachment(payload)
-    if kind is None:
-        return await send_update_response(
-            api, store, update_id=update_id, chat_id=chat_id,
-            response=(
-                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF و WebP. "
-                "فایل‌های اجرایی یا ناشناخته اجرا نمی‌شوند."
-            ),
-        )
-
-    if command == "/zipinfo" or (command is None and kind == "zip"):
-        try:
-            response = _zip_summary(payload)
-        except ArchiveToolError:
-            response = "ساختار ZIP معتبر نیست یا از محدودیت‌های امنیتی پردازش خارج است."
-        return await send_update_response(
-            api, store, update_id=update_id, chat_id=chat_id, response=response,
-        )
-
-    if command == "/pdfcompress" or (command is None and kind == "pdf"):
-        if kind != "pdf":
-            response = "فرمان /pdfcompress فقط برای فایل PDF معتبر است."
-            return await send_update_response(
-                api, store, update_id=update_id, chat_id=chat_id, response=response,
-            )
-        try:
-            output = compress_pdf(payload)
-        except PdfToolError:
-            return await send_update_response(
-                api, store, update_id=update_id, chat_id=chat_id,
-                response="ساختار PDF معتبر نیست یا از محدودیت‌های اندازه/تعداد صفحه خارج است.",
-            )
-        if len(output) >= len(payload):
-            return await send_update_response(
-                api, store, update_id=update_id, chat_id=chat_id,
-                response="فشرده‌سازی انجام شد، اما حجم فایل کمتر نشد؛ نسخهٔ اصلی حفظ شد.",
-            )
+    result = process_attachment_bytes(
+        payload,
+        update_id=update_id,
+        caption=message.get("caption"),
+    )
+    if result.document is not None:
         return await send_update_document(
-            api, store, update_id=update_id, chat_id=chat_id,
-            document=output, filename=f"compressed-{update_id}.pdf",
-            caption="نسخهٔ فشرده‌شدهٔ PDF",
+            api,
+            store,
+            update_id=update_id,
+            chat_id=chat_id,
+            document=result.document,
+            filename=result.filename or f"output-{update_id}.bin",
+            caption=result.caption or "فایل پردازش‌شده",
         )
-
-    if command in {"/ocr", "/qr", "/gray", "/blur", "/sharpen", "/rotate", "/webp"} or (
-        command is None and kind in {"png", "jpeg", "gif", "webp"}
-    ):
-        if kind not in {"png", "jpeg", "gif", "webp"}:
-            return await send_update_response(
-                api, store, update_id=update_id, chat_id=chat_id,
-                response="این فرمان فقط برای فایل تصویری پشتیبانی‌شده است.",
-            )
-        if command in {"/gray", "/blur", "/sharpen"}:
-            filter_name = "grayscale" if command == "/gray" else command[1:]
-            try:
-                output = apply_image_filter(payload, filter_name)
-            except ImageToolError:
-                return await send_update_response(
-                    api, store, update_id=update_id, chat_id=chat_id,
-                    response="تصویر قابل پردازش نیست یا از محدودیت‌های ایمنی خارج است.",
-                )
-            return await send_update_document(
-                api, store, update_id=update_id, chat_id=chat_id,
-                document=output, filename=f"edited-{update_id}.png",
-                caption="تصویر ویرایش‌شده",
-            )
-        if command == "/rotate":
-            if len(arguments) != 1 or arguments[0] not in {"90", "180", "270"}:
-                return await send_update_response(
-                    api, store, update_id=update_id, chat_id=chat_id,
-                    response="روش استفاده در کپشن فایل: /rotate 90 یا /rotate 180 یا /rotate 270",
-                )
-            try:
-                output = rotate_image(payload, int(arguments[0]))
-            except ImageToolError:
-                return await send_update_response(
-                    api, store, update_id=update_id, chat_id=chat_id,
-                    response="تصویر قابل چرخش نیست یا از محدودیت‌های ایمنی خارج است.",
-                )
-            return await send_update_document(
-                api, store, update_id=update_id, chat_id=chat_id,
-                document=output, filename=f"rotated-{update_id}.png",
-                caption="تصویر چرخانده‌شده",
-            )
-        if command == "/webp":
-            if kind != "gif":
-                return await send_update_response(
-                    api, store, update_id=update_id, chat_id=chat_id,
-                    response="فرمان /webp فقط برای GIF متحرک پشتیبانی می‌شود.",
-                )
-            try:
-                output = gif_to_animated_webp(payload)
-            except ImageToolError:
-                return await send_update_response(
-                    api, store, update_id=update_id, chat_id=chat_id,
-                    response="GIF معتبر نیست یا از سقف فریم/مدت/پیکسل خارج است.",
-                )
-            return await send_update_document(
-                api, store, update_id=update_id, chat_id=chat_id,
-                document=output, filename=f"animation-{update_id}.webp",
-                caption="نسخهٔ متحرک WebP",
-            )
-        if command == "/qr":
-            try:
-                results = decode_barcodes(payload)
-            except ImageToolError:
-                results = ()
-            if not results:
-                response = "هیچ QR یا بارکد قابل‌خواندنی پیدا نشد."
-            else:
-                lines = ["نتیجهٔ خواندن QR/بارکد (محتوا خودکار باز یا اجرا نمی‌شود):"]
-                for item in results[:20]:
-                    text = _clean_decoded_text(item.text)
-                    lines.append(f"• {item.format}: {text or '[محتوای غیرقابل‌نمایش]'}")
-                response = "\n".join(lines)
-            return await send_update_response(
-                api, store, update_id=update_id, chat_id=chat_id, response=response,
-            )
-        try:
-            extracted = extract_text_ocr(payload, languages="fas+eng")
-        except OcrNotConfigured:
-            response = "OCR در این اجرا آماده نیست؛ نصب Tesseract و دادهٔ زبان فارسی/انگلیسی لازم است."
-        except ImageToolError:
-            response = "تصویر قابل OCR نیست یا پردازش از سقف زمانی/اندازه عبور کرد."
-        else:
-            response = (
-                f"متن استخراج‌شده از تصویر:\n{extracted[:3500]}"
-                if extracted
-                else "متنی برای OCR پیدا نشد. برای خواندن QR یا بارکد، فایل را با کپشن /qr بفرست."
-            )
-        return await send_update_response(
-            api, store, update_id=update_id, chat_id=chat_id, response=response,
-        )
-
     return await send_update_response(
-        api, store, update_id=update_id, chat_id=chat_id,
-        response=(
-            "فایل دریافت شد، اما نوع آن با فرمان انتخابی سازگار نیست. "
-            "قابلیت‌ها: /zipinfo، /pdfcompress، /ocr، /qr، /gray، /blur، /sharpen، /rotate 90 و /webp."
-        ),
+        api,
+        store,
+        update_id=update_id,
+        chat_id=chat_id,
+        response=result.message or "پردازش فایل به نتیجه‌ای نرسید.",
     )
