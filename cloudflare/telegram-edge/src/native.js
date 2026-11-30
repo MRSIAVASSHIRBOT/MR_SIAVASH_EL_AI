@@ -164,9 +164,13 @@ async function sendTelegramMessage(env, chatId, text) {
         disable_web_page_preview: true,
       }),
       signal: AbortSignal.timeout(8000),
-      redirect: "error",
+      // Never forward the bot token to a redirect target.
+      redirect: "manual",
     },
   );
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("telegram_redirect_rejected");
+  }
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.ok) throw new Error("telegram_delivery_failed");
 }

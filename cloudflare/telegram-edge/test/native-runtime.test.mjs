@@ -228,3 +228,57 @@ test("does not persist a fabricated assistant response when AI fails", async () 
   assert.equal(db.messages.length, 0);
   assert.match(sent[0], /فعلاً در دسترس نیست/);
 });
+
+
+test("native Telegram sender uses manual redirects and sends a successful reply", async () => {
+  const env = environment();
+  env.TELEGRAM_BOT_TOKEN = "123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN_123456";
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: String(input), method: init?.method, redirect: init?.redirect });
+    return Response.json({ ok: true, result: { message_id: 1 } }, { status: 200 });
+  };
+
+  let result;
+  try {
+    result = await handleNativeTelegramUpdate(env, update("/start"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(result.status, "replied");
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].url.endsWith("/sendMessage"));
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].redirect, "manual");
+});
+
+test("native Telegram sender rejects redirects without following or forwarding credentials", async () => {
+  const env = environment();
+  env.TELEGRAM_BOT_TOKEN = "123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN_123456";
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: String(input), redirect: init?.redirect });
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://example.invalid/redirect-target" },
+    });
+  };
+
+  try {
+    await assert.rejects(
+      () => handleNativeTelegramUpdate(env, update("/start")),
+      /telegram_redirect_rejected/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].redirect, "manual");
+  assert.ok(calls[0].url.includes("/bot123456:"));
+});
