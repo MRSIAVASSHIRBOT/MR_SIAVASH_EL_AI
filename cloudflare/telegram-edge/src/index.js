@@ -188,14 +188,22 @@ async function telegramCall(env, method, payload) {
     failure.stage = method;
     failure.kind = error?.name === "TimeoutError" ? "timeout" : "network";
     const cause = error && typeof error === "object" ? error.cause : null;
-    failure.network_error_name =
-      cause && ["Error", "TypeError", "DOMException", "TimeoutError"].includes(cause.name)
-        ? cause.name
+    const safeNetworkErrorNames = ["Error", "TypeError", "DOMException", "TimeoutError"];
+    const candidateName = safeNetworkErrorNames.includes(cause?.name)
+      ? cause.name
+      : error && safeNetworkErrorNames.includes(error.name)
+        ? error.name
         : null;
+    const candidateCode = cause?.code || error?.code;
+    failure.network_error_name = candidateName;
     failure.network_error_code =
-      cause && typeof cause.code === "string" && SAFE_NETWORK_ERROR_CODES.has(cause.code)
-        ? cause.code
+      typeof candidateCode === "string" && SAFE_NETWORK_ERROR_CODES.has(candidateCode)
+        ? candidateCode
         : null;
+    // This boolean helps distinguish a malformed secret from outbound network failure.
+    // Never log the token, its length, a prefix, or the thrown exception message.
+    failure.telegram_bot_token_format_valid =
+      /^[0-9]{1,15}:[A-Za-z0-9_-]{20,}$/.test(String(env.TELEGRAM_BOT_TOKEN || ""));
     throw failure;
   }
   const data = await response.json().catch(() => null);
@@ -578,6 +586,8 @@ export default {
           telegram_error_code: error?.telegram_error_code || null,
           network_error_name: error?.network_error_name || null,
           network_error_code: error?.network_error_code || null,
+        telegram_bot_token_format_valid: error?.telegram_bot_token_format_valid ?? null,
+          telegram_bot_token_format_valid: error?.telegram_bot_token_format_valid ?? null,
         }));
         return json({ error: "webhook_registration_failed", stage: error?.stage || "verification", reason: error?.kind || "unexpected" }, 502);
       }
