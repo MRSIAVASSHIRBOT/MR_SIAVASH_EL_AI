@@ -698,7 +698,7 @@ export default {
         const response = await fetch("https://api.telegram.org/", {
           method: "GET",
           signal: AbortSignal.timeout(3000),
-          redirect: "error",
+          redirect: "follow",
         });
         telegramHostProbeStatus = response.status;
       } catch (probeError) {
@@ -717,7 +717,7 @@ export default {
         const response = await fetch("https://example.com/", {
           method: "GET",
           signal: AbortSignal.timeout(3000),
-          redirect: "error",
+          redirect: "follow",
         });
         neutralHostProbeStatus = response.status;
       } catch (probeError) {
