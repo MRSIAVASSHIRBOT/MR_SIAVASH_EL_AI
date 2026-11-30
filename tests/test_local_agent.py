@@ -328,9 +328,9 @@ def test_telegram_winprocesses_has_a_small_limit_and_discloses_only_safe_fields(
     assert "2.0 MiB" in result
 
     invalid = asyncio.run(
-        local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses 16")
+        local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses 51")
     )
-    assert "۱ تا ۱۵" in invalid
+    assert "۱ تا ۵۰" in invalid
 
 
 def test_nested_system_diagnostics_contract_is_normalized():
