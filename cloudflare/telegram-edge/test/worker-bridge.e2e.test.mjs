@@ -627,7 +627,7 @@ test("owner PDF attachment crosses encrypted queue and signed binary bridge with
     assert.equal(download.status, 200);
     assert.equal(download.headers.get("content-type"), "application/octet-stream");
     const downloaded = new Uint8Array(await download.arrayBuffer());
-    assert.deepEqual(downloaded, inputDocument);
+    assert.deepEqual(Buffer.from(downloaded), inputDocument);
     assert.equal(
       download.headers.get("X-Bridge-Response-SHA256"),
       Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", downloaded)), b => b.toString(16).padStart(2, "0")).join(""),
@@ -780,7 +780,8 @@ test("native runtime queues only owner-private attachment updates", async () => 
     const stranger = await worker.fetch(makeRequest(9013, OWNER_ID + 1, OWNER_ID + 1), env);
     assert.equal(stranger.status, 200);
     assert.equal(db.jobs.length, 1);
-    assert.equal(sentMessages.length, 1);
+    assert.equal(sentMessages.length, 2);
+    assert.match(sentMessages[1].text, /فقط برای مالک/);
   });
 });
 
