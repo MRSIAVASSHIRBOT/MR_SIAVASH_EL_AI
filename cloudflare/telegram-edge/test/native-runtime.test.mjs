@@ -96,7 +96,7 @@ function environment(db = new MemoryD1()) {
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
     QUEUE_ENCRYPTION_KEY: KEY,
     AI_MODEL: "@cf/meta/llama-3.1-8b-instruct",
-    DB: db,
+    NATIVE_DB: db,
   };
 }
 
