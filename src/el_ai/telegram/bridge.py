@@ -360,11 +360,22 @@ class TelegramBridgeClient:
 
                 chunks: list[bytes] = []
                 total_bytes = 0
-                async for chunk in response.aiter_raw():
-                    total_bytes += len(chunk)
+                if response.is_stream_consumed:
+                    buffered = response.content
+                    total_bytes = len(buffered)
                     if total_bytes > _MAX_BRIDGE_FILE_BYTES:
-                        raise TelegramBridgeError("Telegram bridge file exceeded the allowed size")
-                    chunks.append(chunk)
+                        raise TelegramBridgeError(
+                            "Telegram bridge file exceeded the allowed size"
+                        )
+                    chunks.append(buffered)
+                else:
+                    async for chunk in response.aiter_raw():
+                        total_bytes += len(chunk)
+                        if total_bytes > _MAX_BRIDGE_FILE_BYTES:
+                            raise TelegramBridgeError(
+                                "Telegram bridge file exceeded the allowed size"
+                            )
+                        chunks.append(chunk)
                 document = b"".join(chunks)
                 if not document:
                     raise TelegramBridgeError("Telegram bridge returned an empty file")
