@@ -7,7 +7,7 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 - `TELEGRAM_BOT_TOKEN`: existing secret binding.
 - `TELEGRAM_WEBHOOK_SECRET`: existing secret binding.
 - `QUEUE_ENCRYPTION_KEY`: existing 32-byte base64url secret; reused to encrypt conversation turns.
-- `DB`: D1 binding.
+- `NATIVE_DB`: dedicated D1 binding for native conversation data. The legacy `DB` binding remains reserved for the bridge.
 - `AI`: Workers AI binding.
 - `ALLOWED_TELEGRAM_USER_ID`: numeric owner ID.
 - `TELEGRAM_WEBHOOK_URL`: HTTPS URL ending in `/telegram/webhook`.
@@ -31,10 +31,10 @@ Commands outside this slice are explicitly reported as unsupported rather than b
 
 Copy `wrangler.native.dev.jsonc.example` to an ignored local config file, create a separate development D1 database and test Telegram bot, and configure independent development secrets. Do not reuse the production D1 database or production bot token in development.
 
-Apply migrations in order to the isolated development database:
+Apply the native runtime's standalone migration to the isolated development database:
 
 ```bash
-npx wrangler d1 migrations apply mr-siavash-el-ai-edge-dev --local --config wrangler.native.dev.jsonc
+npx wrangler d1 migrations apply mr-siavash-el-ai-native-state-dev --local --config wrangler.native.dev.jsonc
 npm test
 npx wrangler dev --config wrangler.native.dev.jsonc
 ```
