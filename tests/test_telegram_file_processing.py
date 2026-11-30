@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from io import BytesIO
-from pathlib import Path
 import zipfile
 
 from PIL import Image
+import pytest
 
 from el_ai.telegram.file_processing import (
     identify_attachment,
@@ -120,6 +120,7 @@ def test_identify_attachment_uses_file_signatures_not_extensions():
     assert identify_attachment(b"") is None
 
 
+@pytest.mark.asyncio
 async def test_zip_document_returns_bounded_listing_without_extracting():
     payload = _zip_payload()
     api = FakeTelegramAPI(payload)
@@ -142,6 +143,7 @@ async def test_zip_document_returns_bounded_listing_without_extracting():
     assert not api.documents
 
 
+@pytest.mark.asyncio
 async def test_image_gray_caption_returns_signature_checked_png_document():
     payload = _png_payload()
     api = FakeTelegramAPI(payload)
@@ -160,11 +162,12 @@ async def test_image_gray_caption_returns_signature_checked_png_document():
     assert len(api.documents) == 1
     chat_id, output, filename, caption = api.documents[0]
     assert chat_id == 900
-    assert output.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert output.startswith(b"\x89PNG\\r\\n\x1a\n")
     assert filename == "edited-102.png"
     assert caption == "تصویر ویرایش‌شده"
 
 
+@pytest.mark.asyncio
 async def test_oversized_metadata_is_rejected_before_download():
     api = FakeTelegramAPI(b"%PDF-1.7")
     store = MemoryDeliveryStore()
@@ -180,6 +183,7 @@ async def test_oversized_metadata_is_rejected_before_download():
     assert "۲۰ مگابایت" in api.messages[0][1]
 
 
+@pytest.mark.asyncio
 async def test_unknown_binary_file_is_not_executed_or_forwarded():
     api = FakeTelegramAPI(b"MZ" + b"\x00" * 40)
     store = MemoryDeliveryStore()
@@ -196,6 +200,7 @@ async def test_unknown_binary_file_is_not_executed_or_forwarded():
     assert not api.documents
 
 
+@pytest.mark.asyncio
 async def test_pdf_command_does_not_process_non_pdf_input():
     api = FakeTelegramAPI(_png_payload())
     store = MemoryDeliveryStore()
@@ -214,6 +219,7 @@ async def test_pdf_command_does_not_process_non_pdf_input():
     assert "PDF" in api.messages[0][1]
 
 
+@pytest.mark.asyncio
 async def test_unknown_caption_command_is_rejected_without_processing():
     payload = _zip_payload()
     api = FakeTelegramAPI(payload)
@@ -233,6 +239,7 @@ async def test_unknown_caption_command_is_rejected_without_processing():
     assert not api.documents
 
 
+@pytest.mark.asyncio
 async def test_zip_inspection_rejects_path_traversal_archive():
     output = BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
