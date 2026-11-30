@@ -161,8 +161,20 @@ def test_windows_agent_commands_are_documented_for_owner_only():
     assert "/wintasks" in owner_help
     assert "/winopen APP CONFIRM" in owner_help
     assert "/wincancel TASK_ID CONFIRM" in owner_help
+    assert "/winfiles [LIMIT]" in owner_help
+    assert "/winread PATH" in owner_help
+    assert "/winwrite PATH | CONTENT" in owner_help
+    assert "/windelete PATH" in owner_help
+    assert "/winstop PID NAME" in owner_help
+    assert "/winconfirm CODE" in owner_help
     assert "/winstatus" not in public_help
     assert "/winprocesses" not in public_help
     assert "/wintasks" not in public_help
     assert "/winopen" not in public_help
     assert "/wincancel" not in public_help
+    assert "/winfiles" not in public_help
+    assert "/winread" not in public_help
+    assert "/winwrite" not in public_help
+    assert "/windelete" not in public_help
+    assert "/winstop" not in public_help
+    assert "/winconfirm" not in public_help
