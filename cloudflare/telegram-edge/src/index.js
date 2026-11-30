@@ -1045,7 +1045,7 @@ async function bridgePull(env) {
   const leaseToken = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const leaseHash = await sha256Hex(leaseToken);
   const job = await env.DB.prepare(
-    "UPDATE telegram_jobs SET state='leased', lease_until=unixepoch()+60, lease_token_hash=?, attempts=attempts+1, updated_at=unixepoch() WHERE job_id=(SELECT job_id FROM telegram_jobs WHERE quarantined_at IS NULL AND attempts < ? AND ((state='pending' AND lease_until <= unixepoch()) OR (state='leased' AND lease_until < unixepoch())) ORDER BY created_at, job_id LIMIT 1) RETURNING job_id, chat_id, telegram_user_id, payload_ciphertext, attempts",
+    "UPDATE telegram_jobs SET state='leased', lease_until=unixepoch()+60, lease_token_hash=?, attempts=attempts+1, updated_at=unixepoch() WHERE job_id=(SELECT job_id FROM telegram_jobs WHERE quarantined_at IS NULL AND attempts < ? AND ((state='pending' AND lease_until <= unixepoch()) OR (state='leased' AND lease_until < unixepoch())) ORDER BY created_at, job_id LIMIT 1) RETURNING job_id, chat_id, telegram_user_id, payload_ciphertext, attempts, output_delivered_at, output_sha256",
   ).bind(leaseHash, MAX_BRIDGE_JOB_ATTEMPTS).first();
   if (!job) return { job: null };
   try {
@@ -1058,6 +1058,8 @@ async function bridgePull(env) {
         payload,
         attempts: Number(job.attempts),
         lease_token: leaseToken,
+        file_output_delivered: job.output_delivered_at !== null && job.output_delivered_at !== undefined,
+        file_output_sha256: job.output_sha256 ?? null,
       },
     };
   } catch {
