@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from el_ai.telegram.api import TelegramBotAPI
 from el_ai.telegram.business_connections import (
+    BUSINESS_CONTRACT_VERSION,
     BusinessActorContext,
     BusinessConnection,
     BusinessConnectionAuthorizationError,
@@ -31,6 +33,66 @@ class BusinessEventResult:
     reason: str | None = None
     connection: BusinessConnection | None = None
     actor: BusinessActorContext | None = None
+
+
+class BusinessReplyAuthorizationError(PermissionError):
+    """Raised when a Business reply is no longer authorized by current connection state."""
+
+
+async def send_business_reply(
+    api: TelegramBotAPI,
+    store: BusinessConnectionStore,
+    actor: BusinessActorContext,
+    text: str,
+) -> object:
+    """Send one reply only after revalidating its exact Business actor and live rights.
+
+    This adapter is intentionally not wired into the message loop or AI runtime.
+    Callers must obtain a fresh actor from BusinessEventProcessor for each new request.
+    """
+    if not isinstance(api, TelegramBotAPI):
+        raise TypeError("A TelegramBotAPI client is required")
+    if not isinstance(store, BusinessConnectionStore):
+        raise TypeError("A BusinessConnectionStore is required")
+    if not isinstance(actor, BusinessActorContext):
+        raise BusinessReplyAuthorizationError("A validated Business customer actor is required")
+    if (
+        actor.contract_version != BUSINESS_CONTRACT_VERSION
+        or actor.actor_type != "business_customer"
+        or actor.can_reply is not True
+        or actor.capabilities != ()
+        or not isinstance(actor.connection_id, str)
+        or not actor.connection_id
+        or type(actor.business_user_id) is not int
+        or actor.business_user_id <= 0
+        or type(actor.customer_user_id) is not int
+        or actor.customer_user_id <= 0
+        or actor.customer_user_id == actor.business_user_id
+        or type(actor.chat_id) is not int
+        or not 0 < actor.chat_id <= (1 << 53) - 1
+        or type(actor.message_id) is not int
+        or actor.message_id <= 0
+    ):
+        raise BusinessReplyAuthorizationError("Business customer actor is not reply-authorized")
+
+    # Re-read immediately before delivery; a previously valid actor may have gone stale.
+    connection = store.get(actor.connection_id)
+    if (
+        connection is None
+        or connection.business_user_id != actor.business_user_id
+        or connection.is_enabled is not True
+        or connection.can_read_messages is not True
+        or connection.can_reply is not True
+    ):
+        raise BusinessReplyAuthorizationError(
+            "The current Business connection does not permit customer replies"
+        )
+
+    return await api.send_business_message(
+        connection.connection_id,
+        actor.chat_id,
+        text,
+    )
 
 
 class BusinessEventProcessor:
