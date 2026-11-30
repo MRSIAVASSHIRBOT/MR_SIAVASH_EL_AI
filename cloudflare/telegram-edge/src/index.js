@@ -756,9 +756,87 @@ async function readQueueSummary(env) {
 }
 
 
+function selectTelegramAttachment(message) {
+  const hasDocument = message?.document !== undefined && message?.document !== null;
+  const hasPhoto = message?.photo !== undefined && message?.photo !== null;
+  if (hasDocument === hasPhoto) return null;
+
+  let metadata;
+  let mediaKind;
+  if (hasDocument) {
+    metadata = message.document;
+    mediaKind = "document";
+  } else {
+    if (!Array.isArray(message.photo) || message.photo.length < 1 || message.photo.length > 10) return null;
+    const candidates = message.photo.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+      const width = Number.isSafeInteger(item.width) && item.width > 0 ? item.width : 0;
+      const height = Number.isSafeInteger(item.height) && item.height > 0 ? item.height : 0;
+      const fileSize = Number.isSafeInteger(item.file_size) && item.file_size >= 0 ? item.file_size : 0;
+      return { item, score: [fileSize, width * height] };
+    });
+    if (candidates.some(item => item === null)) return null;
+    candidates.sort((left, right) =>
+      right.score[0] - left.score[0] || right.score[1] - left.score[1]
+    );
+    metadata = candidates[0].item;
+    mediaKind = "photo";
+  }
+
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const fileId = metadata.file_id;
+  const fileSize = metadata.file_size === undefined ? null : metadata.file_size;
+  if (
+    typeof fileId !== "string" ||
+    fileId.length < 1 ||
+    fileId.length > 1024 ||
+    fileId !== fileId.trim() ||
+    /[\\s\\x00-\\x1f\\x7f]/.test(fileId) ||
+    (fileSize !== null && (!Number.isSafeInteger(fileSize) || fileSize < 0))
+  ) return null;
+  const caption = typeof message.caption === "string" ? message.caption : "";
+  if (caption.length > 1024 || /[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/.test(caption)) return null;
+  return { file_id: fileId, file_size: fileSize, caption, media_kind: mediaKind };
+}
+
+async function queueTelegramAttachment(env, update, userId, chatId) {
+  const attachment = selectTelegramAttachment(update?.message);
+  if (!attachment || chatId !== userId) {
+    await sendMessage(env, chatId, "ساختار فایل معتبر نیست یا فقط پیام خصوصی مالک پذیرفته می‌شود.");
+    return true;
+  }
+  if (attachment.file_size !== null && attachment.file_size > MAX_BRIDGE_FILE_BYTES) {
+    await sendMessage(env, chatId, "حجم فایل از سقف امن ۲۰ مگابایت بیشتر است؛ فایل وارد صف نشد.");
+    return true;
+  }
+  if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
+    await sendMessage(env, chatId, "پردازش فایل از طریق اتصال محلی در حال حاضر پیکربندی نشده است؛ فایل وارد صف نشد.");
+    return true;
+  }
+  const queued = await enqueueJob(env, update.update_id, chatId, userId, {
+    command: "file",
+    file_id: attachment.file_id,
+    file_size: attachment.file_size,
+    caption: attachment.caption,
+    media_kind: attachment.media_kind,
+  });
+  if (!queued) {
+    await sendMessage(env, chatId, "صف اتصال محلی پر است؛ فایل ثبت نشد.");
+    return true;
+  }
+  await sendMessage(
+    env,
+    chatId,
+    "فایل با موفقیت در صف امن ثبت شد. پردازش روی runtime محلی EL_AI انجام می‌شود و نتیجه در همین گفتگو برمی‌گردد.",
+  );
+  return true;
+}
+
 async function handleNativeBridgeCommand(env, update) {
+  const hasAttachment = Boolean(update?.message?.document || update?.message?.photo);
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message || !message.isOwner || message.chatId !== message.userId) return false;
+  if (hasAttachment) return await queueTelegramAttachment(env, update, message.userId, message.chatId);
   const { command, args } = parseNativeCommand(message.text);
   if (command === "/queue") {
     try {
@@ -827,6 +905,10 @@ async function handleTelegramMessage(env, update) {
   const userId = Number(message.from?.id);
   const chatId = Number(message.chat?.id);
   if (message.chat?.type !== "private" || userId !== Number(env.ALLOWED_TELEGRAM_USER_ID) || !Number.isSafeInteger(chatId)) {
+    return;
+  }
+  if (message.document || message.photo) {
+    await queueTelegramAttachment(env, update, userId, chatId);
     return;
   }
   const text = typeof message.text === "string" ? message.text.trim() : "";
@@ -1113,19 +1195,31 @@ export default {
       }
     }
 
-    if (url.pathname === "/bridge/pull" || url.pathname === "/bridge/complete") {
+    if ([
+      "/bridge/pull",
+      "/bridge/complete",
+      "/bridge/download",
+      "/bridge/deliver",
+      "/bridge/renew",
+    ].includes(url.pathname)) {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
         return json({ error: "service_not_configured" }, 503);
       }
-      const parsed = await readBoundedJson(request);
+      const isBinary = url.pathname === "/bridge/deliver";
+      const parsed = isBinary
+        ? await readBoundedBytes(request, MAX_BRIDGE_FILE_BYTES + MAX_BRIDGE_FRAME_HEADER_BYTES + 4)
+        : await readBoundedJson(request);
       if (!parsed.ok) return json({ error: "invalid_payload" }, parsed.status);
       try {
         if (!(await bridgeSignatureValid(request, parsed.bytes, env))) return json({ error: "unauthorized" }, 401);
         if (url.pathname === "/bridge/pull") return json(await bridgePull(env));
-        return await bridgeComplete(env, parsed.value);
-      } catch (error) {
-        console.error(JSON.stringify({ event: "bridge_request_failed", route: url.pathname, reason: String(error?.message || "unknown").slice(0, 100) }));
+        if (url.pathname === "/bridge/complete") return await bridgeComplete(env, parsed.value);
+        if (url.pathname === "/bridge/download") return await bridgeDownload(env, request, parsed.value);
+        if (url.pathname === "/bridge/deliver") return await bridgeDeliver(env, parsed.bytes);
+        return await bridgeRenew(env, parsed.value);
+      } catch {
+        console.error(JSON.stringify({ event: "bridge_request_failed", route: url.pathname, reason: "safe_failure" }));
         return json({ error: "temporary_failure" }, 503);
       }
     }
