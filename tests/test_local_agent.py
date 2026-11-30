@@ -183,7 +183,7 @@ def test_telegram_cancel_command_requires_confirmation_and_uuid():
 
 def test_agent_command_is_inert_when_disabled():
     result = asyncio.run(local_agent.handle_owner_local_agent_command(None, "/winstatus"))
-    assert "غیرفعال" in result
+    assert "فعال نیست" in result
 
 
 def test_unexpected_content_type_and_redirect_are_rejected():
