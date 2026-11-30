@@ -73,8 +73,8 @@ class ProductivityD1 {
           return { meta: { changes: before - db.reminders.length } };
         }
         if (sql.includes("INSERT INTO native_tasks")) {
-          const [task_id, owner_scope, title_ciphertext, status, created_at, updated_at] = this.values;
-          db.tasks.push({ task_id, owner_scope, title_ciphertext, status, created_at, updated_at });
+          const [task_id, owner_scope, title_ciphertext, created_at, updated_at] = this.values;
+          db.tasks.push({ task_id, owner_scope, title_ciphertext, status: "open", created_at, updated_at });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("UPDATE native_tasks SET status = 'done'")) {
@@ -95,8 +95,8 @@ class ProductivityD1 {
           return { meta: { changes: before - db.memories.length } };
         }
         if (sql.includes("INSERT INTO native_reminders")) {
-          const [reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at] = this.values;
-          db.reminders.push({ reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at, sent_at: null, failure_reason: null });
+          const [reminder_id, owner_scope, payload_ciphertext, due_at, created_at, updated_at] = this.values;
+          db.reminders.push({ reminder_id, owner_scope, payload_ciphertext, due_at, status: "pending", lease_until: 0, created_at, updated_at, sent_at: null, failure_reason: null });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("UPDATE native_reminders SET status = 'cancelled'")) {
