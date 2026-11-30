@@ -162,7 +162,7 @@ async def test_image_gray_caption_returns_signature_checked_png_document():
     assert len(api.documents) == 1
     chat_id, output, filename, caption = api.documents[0]
     assert chat_id == 900
-    assert output.startswith(b"\x89PNG\\r\\n\x1a\n")
+    assert output.startswith(bytes.fromhex("89504e470d0a1a0a"))
     assert filename == "edited-102.png"
     assert caption == "تصویر ویرایش‌شده"
 
