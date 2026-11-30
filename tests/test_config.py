@@ -259,3 +259,43 @@ def test_telegram_business_updates_reject_invalid_boolean(monkeypatch):
 
     with pytest.raises(ConfigurationError, match="TELEGRAM_BUSINESS_UPDATES_ENABLED"):
         Settings.from_env()
+
+
+def test_cloudflare_bridge_can_run_with_local_agent_without_hub(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_SHARED_SECRET", "x" * 40)
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("LOCAL_AGENT_CONTROL_ENABLED", "true")
+    monkeypatch.delenv("HUB_INTEGRATION_ENABLED", raising=False)
+    monkeypatch.delenv("HUB_API_BASE_URL", raising=False)
+
+    settings = Settings.from_env()
+
+    assert settings.telegram_transport == "cloudflare_bridge"
+    assert settings.hub_integration_enabled is False
+    assert settings.local_agent_control_enabled is True
+    assert settings.local_agent_api_base_url == "http://127.0.0.1:8765"
+
+
+def test_local_agent_api_url_must_remain_loopback_and_http(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_SHARED_SECRET", "x" * 40)
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("LOCAL_AGENT_CONTROL_ENABLED", "true")
+    monkeypatch.setenv("EL_AGENT_API_BASE_URL", "https://127.0.0.1:8765")
+
+    with pytest.raises(ConfigurationError, match="loopback"):
+        Settings.from_env()
+
+
+def test_local_agent_control_requires_cloudflare_bridge_transport(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abcdefghijklmnop")
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("LOCAL_AGENT_CONTROL_ENABLED", "true")
+
+    with pytest.raises(ConfigurationError, match="cloudflare_bridge"):
+        Settings.from_env()
