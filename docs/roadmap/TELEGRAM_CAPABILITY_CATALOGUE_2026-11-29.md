@@ -217,3 +217,14 @@ Capability #21 now has a local, owner-only reminder engine. Its natural-language
 - Tests cover English/Persian relative expressions, local dates, timezone boundaries, ambiguous/past dates, persistence, owner isolation, cancellation and one-shot delivery.
 - This parser supports a bounded set of common expressions, not unrestricted natural language; broader language understanding remains planned.
 - The scheduler runs only in EL_AI's canonical local polling runtime, not in a second bot or the Cloudflare Bridge.
+
+
+## Secure ZIP core — partial file-processing foundation
+
+Capability #18 has a secure ZIP creation/extraction core, but is **not yet a Telegram user-facing file feature**:
+- `create_zip(mapping)` creates an archive from bounded in-memory files.
+- `inspect_zip(bytes)` validates entry names, duplicate/colliding paths, compression methods, encrypted entries, symlinks, entry counts, uncompressed sizes and compression ratios.
+- `extract_zip(bytes, destination)` uses bounded streaming reads, exclusive file creation, no-follow file opens, restrictive output permissions and refuses to overwrite existing paths.
+- Cross-platform path checks reject traversal segments, absolute paths, Windows separators/device names and unsafe components.
+- The core has no network access and reads no arbitrary source filesystem paths.
+- Telegram document intake/download, user-facing ZIP commands, archive retention and production acceptance remain unimplemented; therefore capability #18 remains **partial**.
