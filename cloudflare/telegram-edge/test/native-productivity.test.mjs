@@ -48,7 +48,8 @@ class ProductivityD1 {
         }
         if (sql.includes("FROM native_reminders")) {
           const [scope] = this.values;
-          return { results: db.reminders.filter(row => row.owner_scope === scope && row.status === "pending").slice(0, 10) };
+          const [, dueAt] = this.values;
+          return { results: db.reminders.filter(row => row.owner_scope === scope && row.status === "pending" && (dueAt === undefined || row.due_at <= dueAt)).slice(0, 10) };
         }
         throw new Error("unexpected all query: " + sql);
       },
@@ -56,6 +57,21 @@ class ProductivityD1 {
         throw new Error("unexpected first query: " + sql);
       },
       async run() {
+        if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_rate_limits")) {
+          return { meta: { changes: 0 } };
+        }
+        if (sql.includes("DELETE FROM native_tasks WHERE status = 'done'")) {
+          const [cutoff] = this.values;
+          const before = db.tasks.length;
+          db.tasks = db.tasks.filter(item => !(item.status === "done" && item.updated_at < cutoff));
+          return { meta: { changes: before - db.tasks.length } };
+        }
+        if (sql.includes("DELETE FROM native_reminders WHERE status IN")) {
+          const [cutoff] = this.values;
+          const before = db.reminders.length;
+          db.reminders = db.reminders.filter(item => !(["sent", "cancelled", "failed"].includes(item.status) && item.updated_at < cutoff));
+          return { meta: { changes: before - db.reminders.length } };
+        }
         if (sql.includes("INSERT INTO native_tasks")) {
           const [task_id, owner_scope, title_ciphertext, status, created_at, updated_at] = this.values;
           db.tasks.push({ task_id, owner_scope, title_ciphertext, status, created_at, updated_at });
@@ -89,7 +105,7 @@ class ProductivityD1 {
           if (row) { row.status = "cancelled"; row.updated_at = updated_at; }
           return { meta: { changes: row ? 1 : 0 } };
         }
-        if (sql.includes("UPDATE native_reminders SET status = 'failed'")) {
+        if (sql.includes("UPDATE native_reminders SET status = 'failed'") && sql.includes("WHERE owner_scope = ?")) {
           const [updated_at, scope, now] = this.values;
           let changes = 0;
           for (const row of db.reminders) {
@@ -103,9 +119,15 @@ class ProductivityD1 {
           }
           return { meta: { changes } };
         }
+        if (sql.includes("UPDATE native_reminders SET status = 'failed'") && sql.includes("WHERE reminder_id = ?")) {
+          const [updated_at, reminder_id] = this.values;
+          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.status === "sending");
+          if (row) { row.status = "failed"; row.failure_reason = "delivery_unknown"; row.updated_at = updated_at; row.lease_until = 0; }
+          return { meta: { changes: row ? 1 : 0 } };
+        }
         if (sql.includes("UPDATE native_reminders SET status = 'sending'")) {
-          const [lease_until, updated_at, reminder_id, now] = this.values;
-          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.status === "pending" && item.lease_until <= now);
+          const [lease_until, updated_at, reminder_id, scope, now] = this.values;
+          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.owner_scope === scope && item.status === "pending" && item.lease_until <= now);
           if (row) { row.status = "sending"; row.lease_until = lease_until; row.updated_at = updated_at; }
           return { meta: { changes: row ? 1 : 0 } };
         }
@@ -113,12 +135,6 @@ class ProductivityD1 {
           const [updated_at, sent_at, reminder_id] = this.values;
           const row = db.reminders.find(item => item.reminder_id === reminder_id && item.status === "sending");
           if (row) { row.status = "sent"; row.updated_at = updated_at; row.sent_at = sent_at; row.lease_until = 0; }
-          return { meta: { changes: row ? 1 : 0 } };
-        }
-        if (sql.includes("UPDATE native_reminders SET status = 'failed', failure_reason = 'delivery_unknown'")) {
-          const [updated_at, reminder_id] = this.values;
-          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.status === "sending");
-          if (row) { row.status = "failed"; row.failure_reason = "delivery_unknown"; row.updated_at = updated_at; row.lease_until = 0; }
           return { meta: { changes: row ? 1 : 0 } };
         }
         throw new Error("unexpected run query: " + sql);
