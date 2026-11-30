@@ -9,7 +9,7 @@ const WEBHOOK_URL =
 
 function createEnv() {
   return {
-    TELEGRAM_BOT_TOKEN: "123456789:TEST_TOKEN_VALUE",
+    TELEGRAM_BOT_TOKEN: `123456789:${"A".repeat(35)}`,
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: WEBHOOK_URL,
     WEBHOOK_SETUP_SECRET: "setup-secret-for-unit-tests-only-123456",
@@ -1267,4 +1267,51 @@ test("minute reminder tick also verifies and repairs the Telegram webhook", asyn
     "the known-good webhook must be checked on the active minute trigger",
   );
   assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
+});
+
+
+test("webhook transport diagnostics safely report outer error names and token format only", async () => {
+  const env = createEnv();
+  const logs = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async () => {
+      throw new TypeError("do not persist this potentially sensitive detail");
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    const response = await worker.fetch(registrationRequest(env), env);
+    assert.equal(response.status, 502);
+  });
+
+  const line = logs.find(value => value.includes("webhook_registration_failed"));
+  assert.ok(line);
+  const diagnostic = JSON.parse(line);
+  assert.equal(diagnostic.network_error_name, "TypeError");
+  assert.equal(diagnostic.network_error_code, null);
+  assert.equal(diagnostic.telegram_bot_token_format_valid, true);
+  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
+  assert.equal(line.includes("do not persist this potentially sensitive detail"), false);
+});
+
+test("webhook transport diagnostics mark malformed token shape without exposing it", async () => {
+  const env = createEnv();
+  env.TELEGRAM_BOT_TOKEN = "not-a-valid-bot-token";
+  const logs = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async () => {
+      throw new TypeError("fetch failed");
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    const response = await worker.fetch(registrationRequest(env), env);
+    assert.equal(response.status, 502);
+  });
+
+  const line = logs.find(value => value.includes("webhook_registration_failed"));
+  assert.ok(line);
+  const diagnostic = JSON.parse(line);
+  assert.equal(diagnostic.telegram_bot_token_format_valid, false);
+  assert.equal(line.includes(env.TELEGRAM_BOT_TOKEN), false);
 });
