@@ -236,6 +236,7 @@ async def test_unknown_caption_command_is_rejected_without_processing():
     )
     assert result == "delivered"
     assert "ناشناخته" in api.messages[0][1]
+    assert not api.download_calls
     assert not api.documents
 
 
