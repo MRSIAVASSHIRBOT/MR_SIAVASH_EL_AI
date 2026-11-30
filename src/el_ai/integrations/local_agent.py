@@ -322,6 +322,45 @@ class LocalAgentClient:
             result.append({"pid": pid, "name": name, "memory_rss_bytes": memory_bytes})
         return result
 
+    async def diagnostic_scripts(self) -> list[dict[str, object]]:
+        data = await self._request("GET", "/v1/scripts")
+        raw = data.get("scripts")
+        allowed = {"python.runtime", "powershell.version", "powershell.os_summary"}
+        if not isinstance(raw, list) or len(raw) > len(allowed):
+            raise LocalAgentError("EL_AGENT returned an invalid diagnostic catalogue")
+        result = []
+        seen = set()
+        for item in raw:
+            if not isinstance(item, dict):
+                raise LocalAgentError("EL_AGENT returned an invalid diagnostic entry")
+            script_id, runtime, description = item.get("id"), item.get("runtime"), item.get("description")
+            if (
+                script_id not in allowed or script_id in seen
+                or runtime not in {"python", "powershell"}
+                or not isinstance(description, str) or len(description) > 160
+                or item.get("mutating") is not False
+            ):
+                raise LocalAgentError("EL_AGENT returned an invalid diagnostic entry")
+            seen.add(script_id)
+            result.append({"id": script_id, "runtime": runtime, "description": description})
+        return result
+
+    async def run_diagnostic_script(self, script_id: str) -> dict[str, object]:
+        allowed = {"python.runtime", "powershell.version", "powershell.os_summary"}
+        if not isinstance(script_id, str) or script_id not in allowed:
+            raise LocalAgentError("Diagnostic script is not allowlisted")
+        data = await self._request(
+            "POST", f"/v1/scripts/{script_id}/run", payload={"owner_confirmed": True}
+        )
+        if data.get("id") != script_id or data.get("runtime") not in {"python", "powershell"}:
+            raise LocalAgentError("EL_AGENT returned an invalid diagnostic result")
+        result = data.get("result")
+        if not isinstance(result, (str, dict)):
+            raise LocalAgentError("EL_AGENT returned an invalid diagnostic result")
+        if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > 4096:
+            raise LocalAgentError("EL_AGENT diagnostic result exceeded its size limit")
+        return {"id": script_id, "runtime": data["runtime"], "result": result}
+
     async def workspace_list(self, limit: int = 100) -> list[dict[str, object]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise LocalAgentError("Workspace limit must be between 1 and 100")
@@ -539,6 +578,19 @@ async def handle_owner_local_agent_command(
                 )
             lines.append("این فهرست فقط‌خواندنی است؛ command line و مسیر فایل‌ها نمایش داده نمی‌شوند.")
             return "\n".join(lines)
+        if command == "/windiag":
+            if not argument:
+                scripts = await client.diagnostic_scripts()
+                if not scripts:
+                    return "هیچ ابزار تشخیصی ثابتی در EL_AGENT فعال نیست."
+                lines = ["اسکریپت‌های تشخیصی ثابت و فقط‌خواندنی:"]
+                for item in scripts:
+                    lines.append(f"• {item['id']} ({item['runtime']}): {item['description']}")
+                lines.append("برای اجرا: /windiag SCRIPT_ID")
+                return "\\n".join(lines)
+            result = await client.run_diagnostic_script(argument)
+            rendered = json.dumps(result["result"], ensure_ascii=False, indent=2)
+            return f"نتیجه تشخیص {result['id']}:\\n{rendered[:2500]}"
         if command == "/winfiles":
             limit = 30
             if argument:
