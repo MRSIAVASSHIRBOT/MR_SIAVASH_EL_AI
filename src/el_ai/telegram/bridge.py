@@ -378,7 +378,7 @@ class TelegramBridgeClient:
                 expected_nonce = headers["X-Bridge-Nonce"]
                 if (
                     not timestamp.isascii()
-                    or not re.fullmatch(r"\\d{10}", timestamp)
+                    or not re.fullmatch(r"\d{10}", timestamp)
                     or abs(int(time.time()) - int(timestamp)) > 60
                     or response_nonce != expected_nonce
                     or not _NONCE_PATTERN.fullmatch(response_nonce)
@@ -390,7 +390,7 @@ class TelegramBridgeClient:
                 actual_digest = hashlib.sha256(document).hexdigest()
                 if not hmac.compare_digest(actual_digest, response_digest):
                     raise TelegramBridgeError("Telegram bridge file digest is invalid")
-                signed_message = "\\n".join((
+                signed_message = "\n".join((
                     timestamp,
                     response_nonce,
                     "RESPONSE",
@@ -433,7 +433,7 @@ class TelegramBridgeClient:
         if (
             not isinstance(filename, str)
             or not re.fullmatch(
-                r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:zip|pdf|png|jpe?g|webp)",
+                r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:zip|pdf|png|jpe?g|webp)",
                 filename,
                 re.IGNORECASE,
             )
