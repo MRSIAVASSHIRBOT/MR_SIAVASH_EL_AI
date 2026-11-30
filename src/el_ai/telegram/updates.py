@@ -392,12 +392,28 @@ def _normalize_regular_message(
         normalized_photos = [_normalize_file_metadata(item) for item in photos]
         if any(item is None for item in normalized_photos):
             return None, "invalid_photo"
-        # Telegram sends photo sizes ordered by resolution; choose the largest
-        # metadata-safe variant without retaining unrelated fields.
-        normalized["photo"] = max(
-            normalized_photos,
-            key=lambda item: int(item.get("file_size", 0)) if isinstance(item, dict) else 0,
-        )
+        # Prefer the largest advertised byte size. If Telegram omits file_size,
+        # use validated pixel dimensions as a deterministic fallback.
+        def photo_score(index: int) -> tuple[int, int]:
+            metadata = normalized_photos[index]
+            raw = photos[index]
+            byte_size = int(metadata.get("file_size", 0)) if isinstance(metadata, dict) else 0
+            width = raw.get("width", 0) if isinstance(raw, dict) else 0
+            height = raw.get("height", 0) if isinstance(raw, dict) else 0
+            if (
+                not _is_integer(width)
+                or not _is_integer(height)
+                or width <= 0
+                or height <= 0
+                or width > _MAX_TELEGRAM_SAFE_INTEGER
+                or height > _MAX_TELEGRAM_SAFE_INTEGER
+            ):
+                pixels = 0
+            else:
+                pixels = width * height
+            return byte_size, pixels
+
+        normalized["photo"] = normalized_photos[max(range(len(normalized_photos)), key=photo_score)]
 
     return normalized, None
 
