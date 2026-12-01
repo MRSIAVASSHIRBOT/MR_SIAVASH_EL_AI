@@ -1,6 +1,6 @@
 # Telegram 3D/8D Audio Choice — Design
 
-**Status:** implementation in progress; cloud-independent processing is blocked by current Cloudflare account capability.
+**Status:** the Telegram 3D/8D selection and profile transport are implemented in draft PR #212 and CI-verified. Cloud-independent processing remains blocked by current Cloudflare account capability; no production deployment has occurred.
 
 ## Intent
 
