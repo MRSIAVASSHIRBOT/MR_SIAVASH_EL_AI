@@ -49,6 +49,7 @@ from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_upda
 from el_ai.telegram.file_processing import process_attachment_bytes, process_telegram_attachment
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
+from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfileStore, handle_preferences_command
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
 from el_ai.telegram.router import MessageRouter
@@ -2120,6 +2121,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "pomodoro", "description": "تایمر تمرکز پومودورو"},
     {"command": "bookmark", "description": "مدیریت نشانک‌های شخصی"},
     {"command": "habit", "description": "پیگیری عادت‌های روزانه"},
+    {"command": "preferences", "description": "تنظیمات پروفایل شخصی با رضایت صریح"},
     {"command": "remind", "description": "ساخت یادآور شخصی"},
     {"command": "reminders", "description": "فهرست یادآورهای فعال"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
@@ -2491,6 +2493,12 @@ async def run(settings: Settings) -> None:
     except HabitError as exc:
         raise SystemExit("Stored habit state is invalid or inaccessible") from exc
 
+    personal_profile_store = PersonalProfileStore(settings.state_dir / "personal-profiles.json")
+    try:
+        personal_profile_store.load()
+    except PersonalProfileError as exc:
+        raise SystemExit("Stored personal profile state is invalid or inaccessible") from exc
+
     reminder_store = ReminderStore(settings.state_dir / "reminders.json")
     try:
         reminder_store.load()
@@ -2828,6 +2836,16 @@ async def run(settings: Settings) -> None:
                                 user_id,
                                 text,
                             )
+                        elif command_name == "/preferences":
+                            if user_id is None or not access.is_owner(user_id):
+                                response = "تنظیمات شخصی فقط برای مالک ربات فعال است."
+                            else:
+                                response = handle_preferences_command(
+                                    personal_profile_store,
+                                    habit_store,
+                                    user_id,
+                                    normalized_text,
+                                )
                         elif command_name in {"/remind", "/reminders"}:
                             response = handle_reminder_command(
                                 reminder_store,

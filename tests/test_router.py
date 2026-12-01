@@ -41,6 +41,20 @@ def test_pairing_identity_is_owner_only():
     assert public_info is None
 
 
+def test_preferences_command_is_owner_only_and_not_exposed_in_public_help():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
+
+    owner_command = router.route(_message("/preferences"))
+    public_command = router.route(_message("/preferences", user_id=456))
+    owner_help = router.route(_message("/help"))
+    public_help = router.route(_message("/help", user_id=456))
+
+    assert "/preferences" in owner_command
+    assert "فقط برای مالک" in public_command
+    assert "/preferences" in owner_help
+    assert "/preferences" not in public_help
+
+
 def test_help_documents_public_site_query_for_owner_and_public_user():
     router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
     owner_help = router.route(_message("/help"))

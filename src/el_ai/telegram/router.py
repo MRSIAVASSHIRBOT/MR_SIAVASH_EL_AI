@@ -66,6 +66,7 @@ class MessageRouter:
             common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\nحالت Inline — @نام_ربات متن موردنظر را برای ارسال در هر گفتگو آماده می‌کند\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial [چرخش] [بازتاب] — افکت فضایی صوت؛ /spatial hrtf [چرخش] [ارتفاع] — HRTF مخصوص مالک\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/trivia — مسابقهٔ دانستنی روزانه\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
+                "\n/preferences — پروفایل شخصی، زبان، سبک پاسخ، اهداف و خروجی گرفتن"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"
                 "\n/pairinfo — شناسه اتصال Hub"
                 "\n/pair CODE — اتصال امن به Hub"
@@ -156,6 +157,12 @@ class MessageRouter:
                 "دسترسی مالک تأیید شد. قابلیت‌های خصوصی فقط از طریق مجوزهای فعال Hub قابل استفاده‌اند."
                 if owner
                 else None
+            )
+        if command == "/preferences":
+            return (
+                "برای مدیریت پروفایل شخصی از /preferences استفاده کن."
+                if owner
+                else "تنظیمات شخصی فقط برای مالک ربات فعال است."
             )
         if command.startswith("/"):
             return "این دستور در نسخهٔ فعلی فعال نیست. /help را ببین."
