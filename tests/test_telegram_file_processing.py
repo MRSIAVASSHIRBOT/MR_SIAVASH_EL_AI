@@ -346,3 +346,21 @@ def test_spatial_command_rejects_non_numeric_parameters():
     )
     assert result.document is None
     assert "پارامترها معتبر نیستند" in (result.message or "")
+
+
+
+@pytest.mark.asyncio
+async def test_voice_field_is_spatialized_and_returned_as_wav_document():
+    payload = _wav_payload()
+    api = FakeTelegramAPI(payload)
+    store = MemoryDeliveryStore()
+    result = await process_telegram_attachment(
+        api,
+        store,
+        update_id=113,
+        chat_id=900,
+        message={"voice": {"file_id": "voice-1", "file_size": len(payload)}},
+    )
+    assert result == "delivered"
+    assert len(api.documents) == 1
+    assert api.documents[0][2] == "spatial-113.wav"
