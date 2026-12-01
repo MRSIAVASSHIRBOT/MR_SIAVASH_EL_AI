@@ -49,13 +49,13 @@ Python 3.11+.
 python -m venv .venv
 # activate the virtual environment, then:
 python -m pip install -e ".[dev]"
-# Only needed for Telegram audio/voice spatial processing:
+# Only needed for local Python/offline audio processing:
 python -m pip install -e ".[audio]"
 cp .env.example .env
 python -m el_ai
 ```
 
-The default Python transport is local Telegram long polling. The Cloudflare bridge runtime consumes the signed queue from the deployed `mr-siavash-el-ir-bot` Worker and deliberately does not start `getUpdates`. For owner-private audio/voice uploads, the Worker offers 3D and 8D buttons and carries the selected profile through the encrypted queue. The Python consumer applies the profile and returns a signed WAV; it must still be running in the owner’s signed-in Windows session. For audio-only use, neither EL_AGENT nor Hub must be running; install the `[audio]` extra. The connected Cloudflare account currently has no Containers access, so this audio processor is not laptop-independent yet. A separately approved remote compute deployment is required before it can process audio while the PC is offline. Windows Agent tokens and Hub credentials remain in the OS credential vault when those optional adapters are enabled. The Cloudflare Worker does not need a local Bot API token or inbound access to the PC. A deployed Worker and green repository CI do **not** prove Telegram webhook registration, token validity, private Hub pairing, or end-to-end message delivery.
+The default Python transport is local Telegram long polling. The Cloudflare Worker is the owner-private Telegram webhook and serves the optional local Bridge for non-audio files and commands. Audio/voice uploads instead offer 3D and 8D buttons; after selection, an inline Telegram Mini App opens on the user's phone. The Worker verifies Telegram `initData`, fetches the original file from Telegram, and streams it to that authenticated Mini App. The phone's Web Audio API decodes and spatially renders the file, then uploads a bounded PCM-16 stereo WAV to the Worker, which validates the WAV and sends it back to the same chat with `sendDocument`. Audio processing therefore does not require the Windows PC, local Python consumer, Cloudflare Containers, or a Workers Paid upgrade. Browser codec support and available phone memory still determine which source formats can be decoded. Audio input/output is capped at 20 MB and decoded duration at 90 seconds. The Python `[audio]` extra remains available for standalone or local Python processing, not for the Mini App path. Other file processing and optional Agent/Hub commands may still require the local Bridge. Windows Agent tokens and Hub credentials remain in the OS credential vault when those optional adapters are enabled. The Cloudflare Worker does not need inbound access to the PC. A deployed Worker and green repository CI do **not** by themselves prove live Telegram acceptance; the deployed Worker, applied D1 migration, webhook, and actual Telegram round-trip must all be checked.
 
 Run the read-only local preflight before configuring or starting the bot:
 
@@ -85,7 +85,7 @@ The preflight does not contact Telegram, Hub, or the public Gateway, does not wr
 - HUB_INTEGRATION_ENABLED: opt-in for paired Hub commands; defaults to false.
 - HUB_ALLOW_REMOTE: defaults to false; enabling remote Hub URLs requires a separate hosting/security decision and HTTPS.
 - HUB_ALLOW_RENDER_PRIVATE_NETWORK: defaults to false; when enabled, accepts only Render's bare private `host:port` binding. Public DNS names, IP literals, localhost, and arbitrary HTTP URLs remain rejected.
-- Bridge mode requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, a matching Worker owner ID, a valid HTTPS Worker origin, and the shared bridge secret. Owner-private document/photo processing and audio/voice spatial processing work without enabling the Agent or Hub adapters. Install the `[audio]` extra for audio/voice jobs. `LOCAL_AGENT_CONTROL_ENABLED=true` independently enables only the loopback Windows Agent read-only commands; `HUB_INTEGRATION_ENABLED=true` independently enables the optional Hub adapter.
+- Bridge mode requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, a matching Worker owner ID, a valid HTTPS Worker origin, and the shared bridge secret. Owner-private audio/voice spatial processing uses the phone-side Telegram Mini App and does not require the local consumer or `[audio]` extra. Other document/photo processing continues through the local Bridge. `LOCAL_AGENT_CONTROL_ENABLED=true` independently enables only the loopback Windows Agent read-only commands; `HUB_INTEGRATION_ENABLED=true` independently enables the optional Hub adapter.
 - SITE_PUBLIC_API_BASE_URL: public-only MR_SIAVASH_AI Gateway URL.
 - SITE_PUBLIC_WEB_BASE_URL: base URL used to validate and render public source links.
 
