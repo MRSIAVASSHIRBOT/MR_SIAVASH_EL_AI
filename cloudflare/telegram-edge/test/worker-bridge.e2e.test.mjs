@@ -1190,7 +1190,7 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
     const pageText = await page.text();
     assert.match(pageText, /Telegram\.WebApp/);
     assert.match(pageText, /decodeAudioData/);
-    assert.match(pageText, /spatial/);
+    assert.match(pageText, /renderSpatial/);
 
     const invalidSource = await worker.fetch(new Request("https://edge.test/audio-workbench/source", {
       method: "POST",
