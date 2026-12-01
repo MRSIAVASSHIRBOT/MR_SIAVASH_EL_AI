@@ -1474,7 +1474,10 @@ test("minute reminder tick also verifies and repairs the Telegram webhook", asyn
       telegramRequests.push({ url, method, init });
       return Response.json({
         ok: true,
-        result: { url: WEBHOOK_URL },
+        result: {
+          url: WEBHOOK_URL,
+          allowed_updates: ["message", "inline_query", "callback_query"],
+        },
       });
     },
     logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
@@ -1490,6 +1493,46 @@ test("minute reminder tick also verifies and repairs the Telegram webhook", asyn
   assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
 });
 
+
+test("minute reminder tick repairs a webhook missing callback_query updates", async () => {
+  const env = createEnv();
+  const telegramRequests = [];
+  const logs = [];
+  let webhookRead = 0;
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const method = url.split("/").pop();
+      const payload = init?.body ? JSON.parse(init.body) : null;
+      telegramRequests.push({ url, method, payload });
+      if (method === "setWebhook") {
+        return Response.json({ ok: true, result: true });
+      }
+      webhookRead += 1;
+      return Response.json({
+        ok: true,
+        result: {
+          url: WEBHOOK_URL,
+          allowed_updates: webhookRead === 1
+            ? ["message", "inline_query"]
+            : ["message", "inline_query", "callback_query"],
+        },
+      });
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  assert.deepEqual(
+    telegramRequests.map(request => request.method),
+    ["getWebhookInfo", "setWebhook", "getWebhookInfo"],
+  );
+  const registration = telegramRequests.find(request => request.method === "setWebhook");
+  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query"]);
+  assert.ok(logs.some(line => line.includes("telegram_webhook_auto_registered")));
+});
 
 test("webhook transport diagnostics safely report outer error names and token format only", async () => {
   const env = createEnv();
