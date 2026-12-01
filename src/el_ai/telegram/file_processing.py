@@ -35,6 +35,10 @@ from el_ai.media.spatial_audio import (
 MAX_TELEGRAM_DOWNLOAD_BYTES = 20_000_000
 MAX_ZIP_ENTRIES_SHOWN = 18
 MAX_BARCODE_TEXT_CHARS = 1000
+_SPATIAL_AUDIO_PRESETS = {
+    "3d": (12.0, 0.08, "سه‌بعدی"),
+    "8d": (6.0, 0.22, "هشت‌بعدی"),
+}
 _SUPPORTED_COMMANDS = frozenset({
     "/zipinfo", "/pdfcompress", "/ocr", "/qr", "/gray", "/blur",
     "/sharpen", "/rotate", "/webp", "/spatial",
@@ -208,6 +212,7 @@ def process_attachment_bytes(
     caption: object = None,
     hrtf_sofa_path: str | Path | None = None,
     is_owner: bool = False,
+    effect_profile: str | None = None,
 ) -> AttachmentProcessingResult:
     """Process one bounded attachment using only allow-listed transforms and configured local assets."""
     if not isinstance(payload, bytes) or not payload:
@@ -218,6 +223,8 @@ def process_attachment_bytes(
         )
     if isinstance(update_id, bool) or not isinstance(update_id, int) or update_id < 0:
         return AttachmentProcessingResult(message="شناسهٔ درخواست معتبر نیست.")
+    if effect_profile is not None and effect_profile not in _SPATIAL_AUDIO_PRESETS:
+        return AttachmentProcessingResult(message="انتخاب افکت صوتی معتبر نیست؛ فقط 3D یا 8D پذیرفته می‌شود.")
 
     command, arguments = _caption_command(caption)
     if command is not None and command not in _SUPPORTED_COMMANDS:
@@ -240,6 +247,10 @@ def process_attachment_bytes(
                 message="فرمان /spatial فقط برای فایل صوتی WAV، FLAC، OGG یا MP3 است."
             )
         if arguments and arguments[0].casefold() == "hrtf":
+            if effect_profile is not None:
+                return AttachmentProcessingResult(
+                    message="انتخاب 3D/8D با حالت HRTF هم‌زمان قابل استفاده نیست."
+                )
             if is_owner is not True:
                 return AttachmentProcessingResult(
                     message="پردازش HRTF فقط برای مالک ربات فعال است."
@@ -284,13 +295,20 @@ def process_attachment_bytes(
                 filename=f"hrtf-{update_id}.wav",
                 caption="نسخهٔ HRTF فضایی · WAV",
             )
+        if effect_profile is not None and arguments:
+            return AttachmentProcessingResult(
+                message="برای استفاده از preset انتخاب‌شده، پارامترهای دستی /spatial را هم‌زمان نفرست."
+            )
         if len(arguments) > 2:
             return AttachmentProcessingResult(
                 message="روش استفاده: /spatial [مدت چرخش برحسب ثانیه] [شدت بازتاب از ۰ تا ۰٫۳۵]"
             )
         try:
-            rotation_seconds = float(arguments[0]) if arguments else 8.0
-            wet = float(arguments[1]) if len(arguments) == 2 else 0.12
+            if effect_profile is not None:
+                rotation_seconds, wet, _profile_label = _SPATIAL_AUDIO_PRESETS[effect_profile]
+            else:
+                rotation_seconds = float(arguments[0]) if arguments else 8.0
+                wet = float(arguments[1]) if len(arguments) == 2 else 0.12
             spatial_config = SpatialAudioConfig(
                 rotation_seconds=rotation_seconds,
                 wet=wet,
@@ -309,6 +327,13 @@ def process_attachment_bytes(
                     "پردازش صوت انجام نشد. قالب/کُدک باید توسط SoundFile یا PyAV پشتیبانی شود؛ "
                     "مدت حداکثر ۹۰ ثانیه و حجم ورودی حداکثر ۲۰ مگابایت است."
                 )
+            )
+        if effect_profile is not None:
+            _rotation, _wet, profile_label = _SPATIAL_AUDIO_PRESETS[effect_profile]
+            return _document_result(
+                output,
+                filename=f"spatial-{effect_profile}-{update_id}.wav",
+                caption=f"نسخهٔ {profile_label} فضایی · WAV",
             )
         return _document_result(
             output,
