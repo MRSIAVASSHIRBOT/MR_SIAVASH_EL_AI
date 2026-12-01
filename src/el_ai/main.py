@@ -2547,7 +2547,7 @@ async def run(settings: Settings) -> None:
                         metrics.record_ignored_update()
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
-                    if "document" in message or "photo" in message:
+                    if any(field in message for field in ("document", "photo", "audio", "voice")):
                         if not router.allow_media(message):
                             metrics.record_ignored_update()
                             offset = _advance_update_cursor(cursor, offset, update_id)
