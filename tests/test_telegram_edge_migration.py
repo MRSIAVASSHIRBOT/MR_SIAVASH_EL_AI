@@ -18,6 +18,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
         "0001_initial.sql",
         "0002_queue_delivery_safety.sql",
         "0003_bridge_file_output.sql",
+        "0004_telegram_audio_choices.sql",
     ]
 
     with sqlite3.connect(":memory:") as database:
@@ -36,6 +37,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "telegram_jobs",
             "telegram_processed_updates",
             "telegram_sessions",
+            "telegram_audio_choices",
         }
 
         indexes = {
@@ -51,6 +53,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "idx_telegram_jobs_updated_at",
             "idx_telegram_jobs_quarantine",
             "idx_telegram_processed_updates_processed_at",
+            "idx_telegram_audio_choices_expiry",
         }
         assert "_cf_KV" not in tables
 
@@ -63,6 +66,15 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "output_delivered_at",
             "output_sha256",
         } <= job_columns
+
+        choice_columns = {
+            row[1] for row in database.execute("PRAGMA table_info(telegram_audio_choices)")
+        }
+        assert {
+            "request_id", "original_update_id", "chat_id", "telegram_user_id",
+            "payload_ciphertext", "state", "selected_profile", "queued_update_id",
+            "expires_at", "created_at", "updated_at",
+        } <= choice_columns
         valid_job = (
             "job-1",
             5001,
