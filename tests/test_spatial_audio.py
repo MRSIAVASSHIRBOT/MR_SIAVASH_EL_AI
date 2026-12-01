@@ -98,3 +98,35 @@ def test_process_spatial_audio_bytes_rejects_long_audio_before_rendering():
 
     with pytest.raises(SpatialAudioError, match="duration"):
         process_spatial_audio_bytes(source.getvalue())
+
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        SpatialAudioConfig(rotation_seconds=True),
+        SpatialAudioConfig(wet=float("nan")),
+        SpatialAudioConfig(max_duration_seconds=float("inf")),
+        SpatialAudioConfig(max_input_bytes=1.5),
+    ],
+)
+def test_invalid_config_types_and_non_finite_values_are_rejected(config):
+    with pytest.raises(SpatialAudioError):
+        render_spatial_audio(np.zeros(1000, dtype=np.float32), 16_000, config)
+
+
+def test_process_spatial_audio_bytes_preflights_output_limit():
+    sample_rate = 16_000
+    source = BytesIO()
+    sf.write(source, np.zeros(sample_rate, dtype=np.float32), sample_rate, format="WAV")
+
+    with pytest.raises(SpatialAudioError, match="output limit"):
+        process_spatial_audio_bytes(source.getvalue(), max_output_bytes=1000)
+
+
+def test_process_spatial_audio_bytes_rejects_invalid_duration_limit_type():
+    source = BytesIO()
+    sf.write(source, np.zeros(100, dtype=np.float32), 16_000, format="WAV")
+
+    with pytest.raises(SpatialAudioError, match="duration limit"):
+        process_spatial_audio_bytes(source.getvalue(), max_duration_seconds=True)
