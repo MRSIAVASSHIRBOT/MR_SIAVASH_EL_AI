@@ -173,7 +173,7 @@ def test_task_plan_store_defaults_to_sequential_dependencies_and_persists_dag(tm
     assert loaded.steps[2].blocked_reason == "dependency_failed"
     assert loaded.steps[2].task_id is None
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 5
+    assert payload["version"] == 6
     assert payload["plans"][1]["steps"][2]["depends_on"] == [0, 1]
 
 
@@ -291,7 +291,7 @@ def test_task_plan_store_migrates_v2_to_v5_with_pause_disabled(tmp_path):
     assert loaded is not None
     assert loaded.paused is False
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["paused"] is False
 
 
@@ -533,7 +533,7 @@ def test_task_plan_store_migrates_v3_to_v5_without_losing_pause_or_checkpoint(tm
     assert plan.steps[0].task_id == TASK_B
     assert plan.steps[0].depends_on == ()
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["contract_version"] is None
     assert migrated["plans"][0]["goal_satisfaction"] == "not_evaluated"
     assert migrated["plans"][0]["authorization_checked"] is False
@@ -642,7 +642,7 @@ def test_task_plan_store_migrates_v4_steps_to_dispatch_budget_defaults(tmp_path)
     assert all(step.dispatch_attempts == 0 for step in loaded.steps)
     assert all(step.next_dispatch_at is None for step in loaded.steps)
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert all(
         step["dispatch_attempts"] == 0 and step["next_dispatch_at"] is None
         for step in migrated["plans"][0]["steps"]
