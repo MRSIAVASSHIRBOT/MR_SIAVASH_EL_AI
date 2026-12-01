@@ -77,6 +77,91 @@ export function authorizeNativeMessage(update, ownerId) {
   };
 }
 
+export function authorizeNativeInlineQuery(update) {
+  const value = update?.inline_query;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const queryId = value.id;
+  const senderId = value.from?.id;
+  const query = value.query;
+  const offset = value.offset ?? "";
+  if (
+    typeof queryId !== "string" ||
+    queryId.length < 1 ||
+    queryId.length > 256 ||
+    queryId.trim() !== queryId ||
+    /\\s/.test(queryId) ||
+    !Number.isSafeInteger(senderId) ||
+    senderId <= 0 ||
+    typeof query !== "string" ||
+    Array.from(query).length > 256 ||
+    /[\\u0000-\\u001f\\u007f]/.test(query) ||
+    typeof offset !== "string" ||
+    new TextEncoder().encode(offset).byteLength > 64
+  ) {
+    return null;
+  }
+  return { queryId, userId: senderId, query, offset };
+}
+
+function buildNativeInlineResults(query) {
+  const normalized = query.trim();
+  if (!normalized) {
+    return [{
+      type: "article",
+      id: "inline-help",
+      title: "راهنمای استفاده",
+      description: "متن موردنظر را بعد از نام ربات بنویس.",
+      input_message_content: {
+        message_text: "برای استفاده، بعد از نام کاربری ربات متن موردنظر را وارد کن.",
+      },
+    }];
+  }
+  return [
+    {
+      type: "article",
+      id: "inline-text",
+      title: "ارسال متن",
+      description: normalized.slice(0, 120),
+      input_message_content: { message_text: normalized },
+    },
+    {
+      type: "article",
+      id: "inline-quote",
+      title: "ارسال به‌شکل نقل‌قول",
+      description: "متن انتخاب‌شده را داخل گیومه بفرست.",
+      input_message_content: { message_text: `«${normalized}»` },
+    },
+  ];
+}
+
+async function answerNativeInlineQuery(env, inlineQueryId, results, deps) {
+  const payload = {
+    inline_query_id: inlineQueryId,
+    results,
+    cache_time: 0,
+    is_personal: true,
+  };
+  if (typeof deps?.answerInlineQuery === "function") {
+    await deps.answerInlineQuery(env, payload);
+    return;
+  }
+  const response = await fetch(
+    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/answerInlineQuery`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(8000),
+      redirect: "manual",
+    },
+  );
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("telegram_inline_redirect_rejected");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.ok) throw new Error("telegram_inline_answer_failed");
+}
+
 export async function encryptConversationPayload(plaintext, encodedKey) {
   if (typeof plaintext !== "string" || plaintext.length > MAX_REPLY_CHARS) {
     throw new Error("conversation_payload_invalid");
@@ -445,6 +530,13 @@ async function cancelReminder(env, message, deps, nowMs) {
 }
 
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
+  const inlineQuery = authorizeNativeInlineQuery(update);
+  if (inlineQuery) {
+    const results = buildNativeInlineResults(inlineQuery.query);
+    await answerNativeInlineQuery(env, inlineQuery.queryId, results, deps);
+    return { status: "inline_answered", result_count: results.length };
+  }
+
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message) return { status: "ignored" };
 
