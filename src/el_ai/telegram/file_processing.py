@@ -23,7 +23,11 @@ from el_ai.telegram.image_tools import (
     rotate_image,
 )
 from el_ai.telegram.pdf_tools import PdfToolError, compress_pdf
-from el_ai.media.spatial_audio import SpatialAudioError, process_spatial_audio_bytes
+from el_ai.media.spatial_audio import (
+    SpatialAudioConfig,
+    SpatialAudioError,
+    process_spatial_audio_bytes,
+)
 
 MAX_TELEGRAM_DOWNLOAD_BYTES = 20_000_000
 MAX_ZIP_ENTRIES_SHOWN = 18
@@ -224,8 +228,25 @@ def process_attachment_bytes(
             return AttachmentProcessingResult(
                 message="فرمان /spatial فقط برای فایل صوتی WAV، FLAC، OGG یا MP3 است."
             )
+        if len(arguments) > 2:
+            return AttachmentProcessingResult(
+                message="روش استفاده: /spatial [مدت چرخش برحسب ثانیه] [شدت بازتاب از ۰ تا ۰٫۳۵]"
+            )
         try:
-            output = process_spatial_audio_bytes(payload)
+            rotation_seconds = float(arguments[0]) if arguments else 8.0
+            wet = float(arguments[1]) if len(arguments) == 2 else 0.12
+            spatial_config = SpatialAudioConfig(
+                rotation_seconds=rotation_seconds,
+                wet=wet,
+                max_duration_seconds=90.0,
+            )
+            spatial_config.validate()
+        except (ValueError, SpatialAudioError):
+            return AttachmentProcessingResult(
+                message="پارامترها معتبر نیستند. مدت چرخش: ۰٫۵ تا ۱۲۰ ثانیه؛ شدت بازتاب: ۰ تا ۰٫۳۵."
+            )
+        try:
+            output = process_spatial_audio_bytes(payload, spatial_config)
         except SpatialAudioError:
             return AttachmentProcessingResult(
                 message=(
