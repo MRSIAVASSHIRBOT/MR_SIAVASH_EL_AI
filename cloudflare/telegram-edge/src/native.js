@@ -6,7 +6,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -404,7 +404,7 @@ export function buildAiMessages(history, currentText) {
   ];
 }
 
-async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined) {
+async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined, ephemeralMessageParameters = undefined) {
   const response = await fetch(
     `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
     {
@@ -416,6 +416,7 @@ async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, p
         disable_web_page_preview: true,
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
         ...(parseMode ? { parse_mode: parseMode } : {}),
+        ...(ephemeralMessageParameters ? { ephemeral_message_parameters: ephemeralMessageParameters } : {}),
       }),
       signal: AbortSignal.timeout(8000),
       // Never forward the bot token to a redirect target.
@@ -430,8 +431,20 @@ async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, p
 }
 
 async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode = undefined) {
+  const ephemeralMessageParameters = deps?.ephemeralMessageParameters;
+  if (ephemeralMessageParameters && typeof deps?.telegramMethod === "function") {
+    await callTelegramLookupApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: String(text).slice(0, MAX_REPLY_CHARS),
+      disable_web_page_preview: true,
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      ...(parseMode ? { parse_mode: parseMode } : {}),
+      ephemeral_message_parameters: ephemeralMessageParameters,
+    }, deps);
+    return;
+  }
   const sender = deps?.sendMessage || sendTelegramMessage;
-  await sender(env, chatId, text, replyMarkup, parseMode);
+  await sender(env, chatId, text, replyMarkup, parseMode, ephemeralMessageParameters);
 }
 
 async function sendRichHtml(env, chatId, html, deps, replyMarkup = undefined) {
@@ -439,6 +452,9 @@ async function sendRichHtml(env, chatId, html, deps, replyMarkup = undefined) {
     chat_id: chatId,
     rich_message: { html: String(html).slice(0, 28000), is_rtl: true },
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    ...(deps?.ephemeralMessageParameters
+      ? { ephemeral_message_parameters: deps.ephemeralMessageParameters }
+      : {}),
   };
   try {
     if (typeof deps?.sendRichMessage === "function") {
@@ -1706,7 +1722,11 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
       from: callback.from,
       chat,
     },
-  }, deps);
+  }, {
+    ...deps,
+    // Telegram delivers this response only to the person who pressed the button.
+    ephemeralMessageParameters: { callback_query_id: callback.id },
+  });
 }
 
 export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, options = {}) {
