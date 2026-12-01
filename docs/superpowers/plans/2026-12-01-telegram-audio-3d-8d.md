@@ -44,9 +44,9 @@
 - Produce spatial-3d-<id>.wav or spatial-8d-<id>.wav with matching Persian captions.
 
 - [x] Step 1: Add failing parametrized tests asserting the selected config, filename, and caption.
-- [ ] Step 2: Observe those tests fail because the processor does not accept effect_profile.
-- [ ] Step 3: Implement the fixed profile mapping with existing SpatialAudioConfig and keep validation bounded.
-- [ ] Step 4: Run pytest tests/test_telegram_file_bridge_processing.py -q.
+- [x] Step 2: Observe RED. CI showed the three new tests failing with TypeError because process_attachment_bytes did not accept effect_profile on Python 3.11 and 3.12.
+- [x] Step 3: Implement fixed profile mapping with existing SpatialAudioConfig, exact profile validation, 90-second bound, and profile-specific output names/captions.
+- [x] Step 4: Verify Python CI. Full suites passed on Python 3.11 and 3.12 (1,000 passed, 1 skipped on each).
 
 ### Task 2: D1 pending-choice state and Worker callbacks
 
@@ -63,10 +63,10 @@
 - Audio/voice intake creates a pending selection instead of immediately enqueuing a file job.
 - Valid callback transitions the selection once and queues the file job with effect_profile.
 
-- [ ] Step 1: Add Worker E2E tests for the two-button intake, 3D/8D selection, wrong owner, expiry, and replay.
-- [ ] Step 2: Run the Worker test suite and confirm the new cases fail.
-- [ ] Step 3: Add the D1 migration and implement the single-use callback state machine.
-- [ ] Step 4: Update migration tests and run npm test in cloudflare/telegram-edge.
+- [x] Step 1: Add Worker E2E tests for the two-button intake, 3D/8D selection, wrong owner, expiry, replay, and audio documents.
+- [x] Step 2: Observe RED. The earlier Worker test correctly failed because audio/voice was still queued immediately rather than awaiting a selection.
+- [x] Step 3: Add migration 0004 and implement encrypted, owner-bound, expiring, atomic single-use callback handling.
+- [x] Step 4: Update migration tests and verify the Worker suite: 61 passed, 0 failed.
 
 ### Task 3: Bridge profile transport
 
@@ -80,10 +80,10 @@
 - Pass the selected profile into process_attachment_bytes.
 - Reject unknown profile values before decoding the file.
 
-- [ ] Step 1: Add a failing bridge-handler test for valid and invalid profile values.
-- [ ] Step 2: Observe the expected red result.
-- [ ] Step 3: Implement exact schema validation and pass-through.
-- [ ] Step 4: Run the focused bridge tests.
+- [x] Step 1: Add bridge-handler tests for valid profile pass-through and malformed profile rejection. Note: these integration tests were added after the initial bridge implementation; a separate RED run was not captured for these two tests.
+- [x] Step 2: Verify the new tests through the full Python CI run (the prior RED evidence applies to the processor preset contract in Task 1).
+- [x] Step 3: Implement exact file-job schema validation and pass the selected effect_profile to the processor.
+- [x] Step 4: Verify full CI on Python 3.11 and 3.12: 1,000 passed, 1 skipped on both versions.
 
 ### Task 4: Documentation and full verification
 
@@ -92,9 +92,9 @@
 - Modify: cloudflare/telegram-edge/README.md
 - Modify: README.md
 
-- [ ] Document the inline interaction, preset values, expiry, and current local consumer requirement.
-- [ ] Run the complete Python test suite, Worker test suite, Ruff, and compile checks.
-- [ ] Inspect the final PR diff and CI results.
+- [x] Document the inline interaction, preset values, 10-minute expiry, and current local consumer requirement.
+- [x] Run full Python CI on 3.11 and 3.12 (1,000 passed, 1 skipped each; Ruff passed) and Worker suite (61 passed, 0 failed).
+- [x] Inspect the 14-file PR diff and confirm CI and Workflow Security Audit are green. PR #212 remains draft and unmerged.
 
 ## Release boundary
 
