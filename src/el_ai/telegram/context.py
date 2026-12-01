@@ -92,8 +92,12 @@ def render_context_preview(result: object) -> str:
             memory_type = item.get("memory_type", "unspecified")
             if not isinstance(memory_type, str) or memory_type not in _ALLOWED_MEMORY_TYPES:
                 raise ContextPreviewError("Memory type metadata is invalid")
-            provenance = _bounded_label(item.get("provenance", "unknown"))
-            verification = _bounded_label(item.get("verification_status", "unknown"))
+            provenance = _bounded_label(
+                item.get("provenance", "unknown"), limit=300
+            )
+            verification = _bounded_label(
+                item.get("verification_status", "unknown"), limit=80
+            )
             lines.extend([
                 f"نوع حافظه: {memory_type}",
                 f"منشأ: {provenance}",
