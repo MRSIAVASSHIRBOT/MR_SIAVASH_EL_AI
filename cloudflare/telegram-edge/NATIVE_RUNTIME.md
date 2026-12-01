@@ -20,6 +20,7 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 
 - Private owner-only Telegram chat.
 - `/start`, `/help`, `/status`, and `/clear`.
+- `/persona` displays the current owner response style; `/persona balanced`, `/persona concise`, `/persona technical`, and `/persona reset` select one of three fixed styles or restore the default. This command is owner-only and affects only the owner's model context.
 - Natural-language conversation through Workers AI.
 - `/task`, `/tasks`, and `/done` for owner tasks.
 - `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes.
@@ -49,7 +50,7 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_public_user_rate_limits.sql`, and `0003_native_poll_deliveries.sql` must be applied in order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
+The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, and `0004_native_owner_preferences.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
 
 1. Verify the exact production Worker name and current deployment version.
 2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
@@ -57,7 +58,7 @@ The production Worker now has the Workers AI binding, the verified webhook URL v
 4. Deploy the exact CI-verified commit with `TELEGRAM_RUNTIME_MODE=legacy_bridge` first.
 5. Verify `/health`, `/ready`, the current webhook URL, and legacy bridge routes before switching modes.
 6. Enable native mode only after the new bindings and D1 schema have been read back successfully.
-7. Verify an owner-only private-message round-trip while the PC is offline, and confirm non-owner/group messages are ignored and `/clear` works.
+7. Verify an owner-only private-message round-trip while the PC is offline, confirm non-owner/group messages are ignored, verify `/persona` is owner-only, and confirm `/clear` works.
 8. Retain the previous Worker version and legacy bridge mode as rollback.
 
 A successful repository test or Worker readiness response alone is not end-to-end acceptance.
