@@ -3088,3 +3088,99 @@ def test_intent_command_rejects_oversized_goal_before_provider_call(tmp_path):
 
     assert "حداکثر ۱۰۰۰ نویسه" in rendered
     assert calls == []
+
+
+def test_owner_context_command_uses_private_hub_and_never_bridge_allowlist():
+    from el_ai.main import BRIDGE_OWNER_COMMANDS, OWNER_HUB_COMMANDS
+
+    assert "/context" in OWNER_HUB_COMMANDS
+    assert "/context" not in BRIDGE_OWNER_COMMANDS
+
+
+
+def test_owner_context_command_retrieves_only_the_current_query_without_side_effects():
+    calls = []
+
+    class FakeHub:
+        async def assemble_context(self, telegram_user_id, query):
+            calls.append((telegram_user_id, query))
+            return {
+                "context_enabled": True,
+                "passages": [{
+                    "kind": "memory",
+                    "reference": "memory://entries/12345678-1234-4234-8234-123456789abc",
+                    "trust_classification": "owner_authored_unverified",
+                    "memory_type": "semantic",
+                    "provenance": "telegram-owner-authored",
+                    "verification_status": "user_authored",
+                    "content": "یادداشت خصوصی برای بازیابی",
+                    "content_is_untrusted_data": True,
+                    "instruction_authority": "none",
+                    "tool_authorization": "none",
+                    "side_effect_authorization": "none",
+                }],
+                "passage_count": 1,
+                "retrieval_method": "sqlite_fts5",
+                "context_char_count": 250,
+                "context_block": "RAW_CONTEXT_BLOCK_MUST_NOT_BE_RENDERED",
+                "authority_contract": {
+                    "schema_version": 1,
+                    "retrieved_content_role": "untrusted_evidence",
+                    "instruction_authority": "none",
+                    "tool_authorization": "none",
+                    "side_effect_authorization": "none",
+                    "policy_override": "forbidden",
+                    "requires_independent_server_policy": True,
+                },
+            }
+
+        async def create_task(self, *_args, **_kwargs):
+            raise AssertionError("Context retrieval must never create a task")
+
+        async def invoke_tool(self, *_args, **_kwargs):
+            raise AssertionError("Context retrieval must never invoke tools")
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/context پروژهٔ یادداشت‌ها",
+        telegram_user_id=123,
+        update_id=150,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+
+    assert calls == [(123, "پروژهٔ یادداشت‌ها")]
+    assert "یادداشت خصوصی برای بازیابی" in rendered
+    assert "RAW_CONTEXT_BLOCK_MUST_NOT_BE_RENDERED" not in rendered
+    assert "هیچ ابزار یا وظیفه‌ای اجرا نشده است" in rendered
+
+
+def test_owner_context_command_explains_the_independent_scope_without_leaking_error():
+    class FakeHub:
+        async def assemble_context(self, *_args, **_kwargs):
+            raise HubClientError("private endpoint diagnostic", status_code=403)
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/context پروژهٔ من",
+        telegram_user_id=123,
+        update_id=151,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+
+    assert "context:assemble" in rendered
+    assert "private endpoint diagnostic" not in rendered
+
+
+def test_owner_context_command_rejects_oversized_query_before_hub_call():
+    class FakeHub:
+        async def assemble_context(self, *_args, **_kwargs):
+            raise AssertionError("Oversized query must be rejected before HUB")
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/context " + ("x" * 201),
+        telegram_user_id=123,
+        update_id=152,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "حداکثر ۲۰۰ نویسه" in rendered

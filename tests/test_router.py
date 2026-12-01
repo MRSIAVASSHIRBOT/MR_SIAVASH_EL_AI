@@ -52,7 +52,9 @@ def test_preferences_command_is_owner_only_and_not_exposed_in_public_help():
     assert "/preferences" in owner_command
     assert "فقط برای مالک" in public_command
     assert "/preferences" in owner_help
+    assert "/context" in owner_help
     assert "/preferences" not in public_help
+    assert "/context" not in public_help
 
 
 def test_help_documents_public_site_query_for_owner_and_public_user():
@@ -138,9 +140,9 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
 
 
 def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
-    assert len(CATALOGUE) == 60
-    assert len({item.id for item in CATALOGUE}) == 60
-    assert len(list_capabilities(include_aliases=False)) == 58
+    assert len(CATALOGUE) == 61
+    assert len({item.id for item in CATALOGUE}) == 61
+    assert len(list_capabilities(include_aliases=False)) == 59
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
     assert sum(item.status == "implemented" for item in CATALOGUE) == 12
     assert next(item for item in CATALOGUE if item.id == 1).status == "configured"
@@ -166,15 +168,16 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 18).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 20).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 60).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48, 59, 60})
+    assert next(item for item in CATALOGUE if item.id == 61).status == "partial"
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48, 59, 60, 61})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
     router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
     owner_view = router.route(_message("/capabilities"))
     public_view = router.route(_message("/capabilities", user_id=456))
-    assert "تعداد موارد: 60" in owner_view
-    assert "تعداد موارد: 58" in public_view
+    assert "تعداد موارد: 61" in owner_view
+    assert "تعداد موارد: 59" in public_view
     assert "وضعیت هر مورد جداگانه مشخص شده" in owner_view
     assert "1. Telegram Inline Mode — نیازمند پیکربندی" in owner_view
     assert "7. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
