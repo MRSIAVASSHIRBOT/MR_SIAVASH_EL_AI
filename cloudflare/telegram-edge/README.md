@@ -62,9 +62,15 @@ No third-party Node dependencies are required.
 
 ## Owner command dispatch
 
-The Worker forwards a fixed allowlist of owner Hub commands as encrypted `{ command: "dispatch", text: ... }` jobs after checking the private-chat owner identity, bridge configuration and bounded single-line text. The Python consumer applies a second independent owner check, exact payload-key validation, text bounds and its own command allowlist before invoking the existing Hub handler. `/pair` remains a distinct one-time-code payload.
+The Worker forwards private owner document, photo, audio and voice attachments as encrypted jobs, and a fixed allowlist of owner Hub commands as encrypted `{ command: "dispatch", text: ... }` jobs after checking the private-chat owner identity, bridge configuration and bounded single-line text. The Python consumer applies a second independent owner check, exact payload-key validation, text bounds and its own command allowlist before invoking the existing Hub handler. `/pair` remains a distinct one-time-code payload.
 
 Bridge mode loads the private local `task-plans.json` store and runs a bounded five-second dependency scheduler. It advances only plans explicitly started by the owner with `/taskplanrun`, submits dependent steps only after every prerequisite succeeds, and reuses stable Hub idempotency keys. `/taskplanstatus` is available for manual inspection. No `TaskWatchStore` is started in bridge mode, so this scheduler does not send Telegram progress notifications. Background-notification commands (`/taskwatch`, `/taskunwatch`, `/taskwatches`, `/taskplanwatch`) and binary `/videorenderdownload` remain excluded until a separate notification loop and Telegram file-upload path are implemented.
+
+## Audio and voice bridge
+
+Private audio and voice attachments from the configured owner are encrypted into the same bounded D1 job queue as other supported attachments. The Worker downloads the Telegram source file only after the local consumer claims a valid lease. EL_AI applies the spatial stereo effect locally and returns a signature-checked WAV over the signed bridge delivery endpoint. The Worker validates the WAV RIFF/WAVE structure and SHA-256 digest before sending it back with Telegram `sendDocument`.
+
+The default effect is applied automatically to Telegram `audio` and `voice` uploads. An explicit `/spatial [rotation_seconds] [wet]` caption overrides the defaults. The local consumer requires the `[audio]` extra, including PyAV for OGG/Opus and M4A decoding. Audio remains capped at 20 MB and 90 seconds; supported sample rates are 8–48 kHz and mono/stereo only. The local consumer must be running in `cloudflare_bridge` mode for production webhook jobs to complete.
 
 ## Deployment boundary
 

@@ -778,3 +778,30 @@ def test_job_parser_rejects_inconsistent_file_output_receipt_fields(delivered, d
     payload["file_output_sha256"] = digest
     with pytest.raises(TelegramBridgeError, match="invalid job"):
         TelegramBridgeClient._parse_job(payload)
+
+
+@pytest.mark.asyncio
+async def test_deliver_document_accepts_signature_checked_wav_output():
+    job = _file_job()
+    document = bytes.fromhex(
+        "524946462400000057415645666d74201000000001000200803e0000007d0000"
+        "040010006461746100000000"
+    )
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={
+                "ok": True,
+                "already_delivered": False,
+                "sha256": hashlib.sha256(document).hexdigest(),
+            })
+        ),
+    )
+    assert await client.deliver_document(
+        job,
+        document,
+        filename="spatial-1.wav",
+        caption="نسخهٔ Stereo فضایی · WAV",
+    ) is True
+    await client.close()

@@ -444,7 +444,7 @@ class TelegramBridgeClient:
         if (
             not isinstance(filename, str)
             or not re.fullmatch(
-                r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:zip|pdf|png|jpe?g|webp)",
+                r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:zip|pdf|png|jpe?g|webp|wav)",
                 filename,
                 re.IGNORECASE,
             )

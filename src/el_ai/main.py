@@ -2152,6 +2152,15 @@ def _bridge_update_id(job: BridgeJob) -> int:
     return UUID(job.job_id).int
 
 
+def _bridge_audio_processing_caption(caption: str, media_kind: str) -> str:
+    """Apply the spatial effect by default to Telegram audio and voice bridge jobs."""
+    if media_kind not in {"audio", "voice"}:
+        return caption
+    parts = caption.strip().split(maxsplit=1)
+    command = parts[0].split("@", 1)[0].lower() if parts else ""
+    return caption if command == "/spatial" else "/spatial"
+
+
 def _bridge_job_command(job: BridgeJob, owner_ids: frozenset[int]) -> str | None:
     """Translate only the edge Worker's documented, owner-scoped bridge payloads."""
     if job.telegram_user_id not in owner_ids or job.chat_id != job.telegram_user_id:
@@ -2266,11 +2275,14 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                 raise
             # Image OCR and PDF transforms are CPU/blocking operations. Keep
             # them off the event loop so the lease heartbeat can continue.
+            processing_caption = _bridge_audio_processing_caption(caption, media_kind)
             result = await asyncio.to_thread(
                 process_attachment_bytes,
                 payload,
                 update_id=_bridge_update_id(job),
-                caption=caption,
+                caption=processing_caption,
+                hrtf_sofa_path=settings.hrtf_sofa_path,
+                is_owner=job.telegram_user_id in settings.owner_ids,
             )
             if result.document is not None:
                 delivered = await bridge.deliver_document(

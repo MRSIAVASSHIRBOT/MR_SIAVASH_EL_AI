@@ -137,6 +137,71 @@ def render_spatial_audio(samples: Any, sample_rate: int, config: SpatialAudioCon
     return np.clip(stereo, -1.0, 1.0)
 
 
+def _decode_audio_with_pyav(
+    payload: bytes,
+    *,
+    max_duration_seconds: float,
+    max_output_bytes: int,
+) -> tuple[Any, int]:
+    """Decode common Telegram codecs with PyAV while checking every frame bound."""
+    import io
+
+    try:
+        import av
+        import numpy as np
+    except ImportError as exc:  # pragma: no cover
+        raise SpatialAudioError(
+            "Install the audio extra with PyAV support: pip install 'mr-siavash-el-ai[audio]'"
+        ) from exc
+
+    container = None
+    chunks: list[Any] = []
+    total_frames = 0
+    sample_rate: int | None = None
+    try:
+        container = av.open(io.BytesIO(payload), mode="r")
+        audio_stream = next(
+            (stream for stream in container.streams if stream.type == "audio"),
+            None,
+        )
+        if audio_stream is None:
+            raise SpatialAudioError("audio container has no audio stream")
+
+        for frame in container.decode(audio_stream):
+            frame_rate = frame.sample_rate or audio_stream.rate
+            if isinstance(frame_rate, bool) or not isinstance(frame_rate, int):
+                raise SpatialAudioError("decoded audio sample rate is invalid")
+            if not 8000 <= frame_rate <= 48000:
+                raise SpatialAudioError("audio sample rate must be between 8000 and 48000 Hz")
+            if sample_rate is None:
+                sample_rate = frame_rate
+            elif sample_rate != frame_rate:
+                raise SpatialAudioError("audio sample rate changed during decoding")
+
+            planar = np.asarray(frame.to_ndarray(format="fltp"), dtype=np.float32)
+            if planar.ndim == 1:
+                planar = planar.reshape(1, -1)
+            if planar.ndim != 2 or planar.shape[0] not in (1, 2) or planar.shape[1] < 1:
+                raise SpatialAudioError("only mono and stereo audio are supported")
+            total_frames += int(planar.shape[1])
+            if total_frames / sample_rate > max_duration_seconds:
+                raise SpatialAudioError("audio duration exceeds the 90-second processing limit")
+            if total_frames * 4 + 44 > max_output_bytes:
+                raise SpatialAudioError("rendered WAV would exceed the configured output limit")
+            chunks.append(planar.T.copy())
+
+        if not chunks or sample_rate is None:
+            raise SpatialAudioError("audio stream decoded no samples")
+        return np.concatenate(chunks, axis=0), sample_rate
+    except SpatialAudioError:
+        raise
+    except Exception as exc:
+        raise SpatialAudioError("audio format is not supported by the installed decoder") from exc
+    finally:
+        if container is not None:
+            container.close()
+
+
 def process_spatial_audio_bytes(
     payload: bytes,
     config: SpatialAudioConfig | None = None,
@@ -145,7 +210,7 @@ def process_spatial_audio_bytes(
     max_output_bytes: int = 20_000_000,
     max_duration_seconds: float = 90.0,
 ) -> bytes:
-    """Process one bounded audio payload into stereo PCM-16 WAV bytes."""
+    """Process a bounded WAV/FLAC/OGG/MP3/M4A payload into stereo PCM-16 WAV."""
     import io
 
     try:
@@ -179,8 +244,13 @@ def process_spatial_audio_bytes(
     is_mp3 = payload.startswith(b"ID3") or (
         len(payload) >= 2 and payload[0] == 0xFF and (payload[1] & 0xE0) == 0xE0
     )
-    if not (is_wav or is_flac or is_ogg or is_mp3):
-        raise SpatialAudioError("supported audio signatures are WAV, FLAC, OGG and MP3")
+    is_m4a = (
+        len(payload) >= 12
+        and payload[4:8] == b"ftyp"
+        and payload[8:12] in {b"M4A ", b"M4B ", b"M4P ", b"F4A ", b"F4B "}
+    )
+    if not (is_wav or is_flac or is_ogg or is_mp3 or is_m4a):
+        raise SpatialAudioError("supported audio signatures are WAV, FLAC, OGG, MP3 and M4A")
 
     settings = config or SpatialAudioConfig(max_duration_seconds=max_duration_seconds)
     settings.validate()
@@ -195,16 +265,20 @@ def process_spatial_audio_bytes(
             raise SpatialAudioError("audio duration exceeds the 90-second processing limit")
         if isinstance(info.frames, bool) or not isinstance(info.frames, int) or info.frames < 1:
             raise SpatialAudioError("audio frame count is invalid")
-        # PCM-16 stereo WAV requires four bytes per frame plus its fixed header.
-        # Reject oversized output from metadata before allocating decoded samples.
         if info.frames * 4 + 44 > max_output_bytes:
             raise SpatialAudioError("rendered WAV would exceed the configured output limit")
         source.seek(0)
         samples, sample_rate = sf.read(source, dtype="float32", always_2d=True)
     except SpatialAudioError:
         raise
-    except Exception as exc:
-        raise SpatialAudioError("audio format is not supported by the installed decoder") from exc
+    except Exception:
+        # SoundFile builds differ in OGG/Opus and MPEG-4 support. PyAV supplies
+        # a consistent FFmpeg decoder for Telegram voice and M4A audio uploads.
+        samples, sample_rate = _decode_audio_with_pyav(
+            payload,
+            max_duration_seconds=float(max_duration_seconds),
+            max_output_bytes=max_output_bytes,
+        )
 
     rendered = render_spatial_audio(samples, int(sample_rate), settings)
     output = io.BytesIO()

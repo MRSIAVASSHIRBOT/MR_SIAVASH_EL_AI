@@ -82,6 +82,10 @@ el-ai-spatial-audio input.wav output_hrtf.wav --sofa my-listener.sofa --rotation
 - `--elevation`: fixed elevation in degrees, -90 to 90.
 - HRTF processing resamples HRIRs to the source sample rate and retains the measured convolution tail in the WAV output.
 
+## Cloudflare bridge audio/voice
+
+When the bot runs through the Cloudflare Native webhook runtime, owner-private Telegram audio and voice attachments enter the encrypted bridge queue. The Worker does not decode audio itself. A connected EL_AI consumer in `cloudflare_bridge` mode downloads the leased file, applies the spatial effect locally, and returns a signed WAV document for Telegram delivery. The consumer must install the `[audio]` extra; PyAV is used as a fallback decoder for OGG/Opus and M4A when the installed SoundFile build lacks the required codec.
+
 ## Resource limits
 
 - Cue-based desktop input: 100 MiB, mono/stereo, 8–48 kHz, at most 180 seconds.

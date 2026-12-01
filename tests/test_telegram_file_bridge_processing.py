@@ -64,3 +64,26 @@ def test_pure_attachment_processor_rejects_files_over_the_bridge_limit():
     result = process_attachment_bytes(b"x" * 20_000_001, update_id=204)
     assert result.document is None
     assert "۲۰ مگابایت" in result.message
+
+
+def test_pure_attachment_processor_accepts_m4a_audio_for_spatial_effect(monkeypatch):
+    from el_ai.telegram import file_processing
+
+    m4a = b"\x00\x00\x00\x18ftypM4A " + b"\x00" * 16
+    wav = (
+        b"RIFF" + (36).to_bytes(4, "little") + b"WAVEfmt "
+        + b"\x10\x00\x00\x00\x01\x00\x02\x00"
+        + (16_000).to_bytes(4, "little") + (64_000).to_bytes(4, "little")
+        + b"\x04\x00\x10\x00data\x00\x00\x00\x00"
+    )
+    monkeypatch.setattr(
+        file_processing,
+        "process_spatial_audio_bytes",
+        lambda _payload, _config: wav,
+    )
+
+    result = process_attachment_bytes(m4a, update_id=205, caption="/spatial")
+
+    assert result.document == wav
+    assert result.filename == "spatial-205.wav"
+    assert result.caption == "نسخهٔ Stereo فضایی · WAV"

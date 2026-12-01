@@ -55,8 +55,9 @@ export function authorizeNativeMessage(update, ownerId) {
   ) {
     return null;
   }
-  const hasAttachment = Boolean(message.document || message.photo);
-  if (Boolean(message.document) && Boolean(message.photo)) return null;
+  const attachmentFields = ["document", "photo", "audio", "voice"].filter(field => Boolean(message[field]));
+  const hasAttachment = attachmentFields.length > 0;
+  if (attachmentFields.length > 1) return null;
   const textSource = typeof message.text === "string"
     ? message.text
     : typeof message.caption === "string"

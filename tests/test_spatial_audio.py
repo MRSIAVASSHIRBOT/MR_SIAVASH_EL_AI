@@ -152,3 +152,79 @@ def test_process_telegram_voice_ogg_opus_when_decoder_supports_it():
     assert rendered.startswith(b"RIFF") and rendered[8:12] == b"WAVE"
     assert info.channels == 2
     assert info.samplerate == sample_rate
+
+
+def test_pyav_fallback_decodes_ogg_when_soundfile_codec_is_unavailable(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    class FakeFrame:
+        sample_rate = 16_000
+
+        def to_ndarray(self, *, format):
+            assert format == "fltp"
+            return np.full((1, 1600), 0.05, dtype=np.float32)
+
+    class FakeStream:
+        type = "audio"
+        rate = 16_000
+
+    class FakeContainer:
+        streams = [FakeStream()]
+
+        def decode(self, _stream):
+            return [FakeFrame()]
+
+        def close(self):
+            return None
+
+    monkeypatch.setitem(sys.modules, "av", SimpleNamespace(
+        open=lambda _source, mode: FakeContainer() if mode == "r" else None,
+    ))
+    monkeypatch.setattr(
+        sf,
+        "info",
+        lambda _source: (_ for _ in ()).throw(RuntimeError("Opus decoder unavailable")),
+    )
+
+    rendered = process_spatial_audio_bytes(b"OggS" + b"bounded-test-payload")
+
+    assert rendered.startswith(b"RIFF") and rendered[8:12] == b"WAVE"
+    assert len(rendered) <= 20_000_000
+
+
+def test_pyav_fallback_stops_before_decoding_past_duration_limit(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    class FakeFrame:
+        sample_rate = 8_000
+
+        def to_ndarray(self, *, format):
+            assert format == "fltp"
+            return np.zeros((1, 8_000), dtype=np.float32)
+
+    class FakeStream:
+        type = "audio"
+        rate = 8_000
+
+    class FakeContainer:
+        streams = [FakeStream()]
+
+        def decode(self, _stream):
+            return [FakeFrame(), FakeFrame()]
+
+        def close(self):
+            return None
+
+    monkeypatch.setitem(sys.modules, "av", SimpleNamespace(
+        open=lambda _source, mode: FakeContainer() if mode == "r" else None,
+    ))
+    monkeypatch.setattr(
+        sf,
+        "info",
+        lambda _source: (_ for _ in ()).throw(RuntimeError("Opus decoder unavailable")),
+    )
+
+    with pytest.raises(SpatialAudioError, match="duration"):
+        process_spatial_audio_bytes(b"OggS" + b"bounded-test-payload", max_duration_seconds=1)

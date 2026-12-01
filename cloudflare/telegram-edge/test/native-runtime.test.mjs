@@ -397,3 +397,29 @@ test("answers inline text queries without reading or persisting private conversa
   assert.equal(db.conversationReads, 0);
   assert.equal(db.messages.length, 0);
 });
+
+
+test("authorizes audio and voice attachments only in the owner's private chat", () => {
+  for (const field of ["audio", "voice"]) {
+    const accepted = authorizeNativeMessage(
+      update(undefined, { [field]: { file_id: "private-audio-file", file_size: 100 } }),
+      String(OWNER_ID),
+    );
+    assert.equal(accepted?.isOwner, true);
+    assert.equal(accepted?.chatId, CHAT_ID);
+
+    const rejected = authorizeNativeMessage({
+      update_id: 504,
+      message: {
+        from: { id: OWNER_ID + 1 },
+        chat: { id: OWNER_ID + 1, type: "private" },
+        [field]: { file_id: "private-audio-file", file_size: 100 },
+      },
+    }, String(OWNER_ID));
+    assert.equal(rejected?.isOwner, false);
+  }
+  assert.equal(authorizeNativeMessage(update(undefined, {
+    audio: { file_id: "one" },
+    voice: { file_id: "two" },
+  }), String(OWNER_ID)), null);
+});

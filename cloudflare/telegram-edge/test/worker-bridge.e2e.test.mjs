@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import worker from "../src/index.js";
 
@@ -934,4 +934,166 @@ test("Worker refuses an oversized attachment before queueing or downloading it",
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+
+test("native runtime queues owner audio and voice attachments for spatial processing", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+    NATIVE_DB: db,
+    AI: { run: async () => ({ response: "unused" }) },
+    TELEGRAM_RUNTIME_MODE: "native",
+  };
+  await withTelegramFetchMock(async (sentMessages) => {
+    const makeRequest = (updateId, media) => new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: updateId,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          ...media,
+        },
+      }),
+    });
+    const audio = await worker.fetch(makeRequest(9021, {
+      audio: { file_id: "owner-audio-id", file_size: 1024 },
+    }), env);
+    const voice = await worker.fetch(makeRequest(9022, {
+      voice: { file_id: "owner-voice-id", file_size: 2048 },
+    }), env);
+    const stranger = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9023,
+        message: {
+          from: { id: OWNER_ID + 1 },
+          chat: { id: OWNER_ID + 1, type: "private" },
+          voice: { file_id: "stranger-voice-id", file_size: 100 },
+        },
+      }),
+    }), env);
+    assert.equal(audio.status, 200);
+    assert.equal(voice.status, 200);
+    assert.equal(stranger.status, 200);
+    assert.equal(db.jobs.length, 2);
+    assert.equal(sentMessages.length, 2);
+
+    const first = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "audio-pull-nonce-9021"),
+      env,
+    );
+    const second = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "audio-pull-nonce-9022"),
+      env,
+    );
+    const firstJob = (await first.json()).job;
+    const secondJob = (await second.json()).job;
+    assert.deepEqual(
+      [firstJob.payload.media_kind, secondJob.payload.media_kind].sort(),
+      ["audio", "voice"],
+    );
+    assert.deepEqual(
+      [firstJob.payload.file_id, secondJob.payload.file_id].sort(),
+      ["owner-audio-id", "owner-voice-id"],
+    );
+    assert.equal(firstJob.payload.command, "file");
+    assert.equal(secondJob.payload.command, "file");
+  });
+});
+
+
+test("bridge output accepts signature-checked WAV and sends it as audio/wav", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+  const inputDocument = Buffer.from("%PDF-1.7\\ninbound-pdf");
+  const wav = new Uint8Array([
+    0x52,0x49,0x46,0x46, 0x24,0x00,0x00,0x00, 0x57,0x41,0x56,0x45,
+    0x66,0x6d,0x74,0x20, 0x10,0x00,0x00,0x00, 0x01,0x00,0x02,0x00,
+    0x80,0x3e,0x00,0x00, 0x00,0x7d,0x00,0x00, 0x04,0x00,0x10,0x00,
+    0x64,0x61,0x74,0x61, 0x00,0x00,0x00,0x00,
+  ]);
+  await withTelegramFileFetchMock(inputDocument, async (telegramCalls) => {
+    const update = {
+      update_id: 9024,
+      message: {
+        message_id: 48,
+        from: { id: OWNER_ID },
+        chat: { id: OWNER_ID, type: "private" },
+        caption: "/pdfcompress",
+        document: {
+          file_id: "telegram-file-id-private",
+          file_unique_id: "must-not-be-persisted",
+          file_size: inputDocument.byteLength,
+          file_name: "input.pdf",
+          mime_type: "application/pdf",
+        },
+      },
+    };
+    const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(update),
+    }), env);
+    assert.equal(ingress.status, 200);
+    assert.equal(db.jobs.length, 1);
+    assert.equal(telegramCalls[0].method, "sendMessage");
+    assert.match(telegramCalls[0].payload.text, /صف امن ثبت شد/);
+
+    const pulled = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "wav-pull-nonce-0000000000009024"),
+      env,
+    );
+    assert.equal(pulled.status, 200);
+    const job = (await pulled.json()).job;
+    assert.ok(job);
+    assert.equal(job.telegram_user_id, OWNER_ID);
+    assert.equal(job.payload.command, "file");
+    const digest = createHash("sha256").update(wav).digest("hex");
+    const frame = makeFileFrame({
+      caption: "نسخهٔ Stereo فضایی · WAV",
+      filename: "spatial-9024.wav",
+      job_id: job.job_id,
+      lease_token: job.lease_token,
+      sha256: digest,
+    }, wav);
+    const delivered = await worker.fetch(
+      await signedBridgeBinaryRequest("/bridge/deliver", frame, "wav-deliver-nonce-00000000009024"),
+      env,
+    );
+    assert.equal(delivered.status, 200);
+    assert.deepEqual(await delivered.json(), {
+      ok: true, already_delivered: false, sha256: digest,
+    });
+    const uploaded = telegramCalls.find(call => call.method === "sendDocument");
+    assert.ok(uploaded);
+    assert.equal(uploaded.upload.filename, "spatial-9024.wav");
+    assert.equal(uploaded.upload.bytes.length, wav.length);
+  });
 });
