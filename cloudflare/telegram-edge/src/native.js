@@ -1558,6 +1558,41 @@ async function runModelWithStreaming(env, model, input, onPartial, deps) {
     : extractAiText(stream);
 }
 
+async function handleNativeBotSettings(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "این گزارش فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+  const info = await callTelegramLookupApi(env, "getMe", {}, deps);
+  const flag = value => value === true ? "فعال" : value === false ? "غیرفعال" : "اعلام نشده";
+  const usernames = Array.isArray(info?.active_usernames)
+    ? info.active_usernames.filter(value => typeof value === "string" && /^[A-Za-z0-9_]{5,32}$/.test(value)).slice(0, 10)
+    : [];
+  const lines = [
+    "گزارش تنظیمات رسمی تلگرام (BotFullInfo)",
+    "شناسه: " + String(info?.id ?? "نامشخص"),
+    "نام: " + String(info?.first_name ?? "ثبت نشده").slice(0, 64),
+    "نام‌های فعال: " + (usernames.length ? usernames.map(value => "@" + value).join(", ") : "اعلام نشده"),
+    "Inline Mode: " + flag(info?.supports_inline_queries),
+    "Inline placeholder: " + (typeof info?.inline_query_placeholder === "string" ? info.inline_query_placeholder.slice(0, 64) : "تنظیم نشده"),
+    "درخواست مکان در Inline: " + flag(info?.needs_inline_query_location),
+    "Guest Mode: " + flag(info?.supports_guest_queries),
+    "امکان عضویت در گروه: " + flag(info?.can_join_groups),
+    "خواندن همه پیام‌های گروه: " + flag(info?.can_read_all_group_messages),
+    "اتصال به Business: " + flag(info?.can_connect_to_business),
+    "مدیریت ربات‌های دیگر: " + flag(info?.can_manage_bots),
+    "Topic Mode: " + flag(info?.has_topics_enabled),
+    "ساخت Topic توسط کاربر: " + flag(info?.allows_users_to_create_topics),
+    "Topic Sidebar: " + flag(info?.has_topic_sidebar),
+    "حالت Callback: " + (typeof info?.callback_query_mode === "string" ? info.callback_query_mode : "اعلام نشده"),
+    "",
+    "این گزارش فقط خواندنی است. هیچ‌یک از تنظیمات حریم خصوصی یا گروهی تغییر نکرده‌اند.",
+    "Topic Sidebar تا زمان تکمیل جداسازی داده‌های thread فعال نخواهد شد.",
+  ];
+  await reply(env, message.chatId, lines.join("\\n"), deps);
+  return { status: "bot_settings_reported" };
+}
+
 async function handleNativeGuestMessage(env, update, deps = {}) {
   const guest = authorizeNativeGuestMessage(update);
   if (!guest) return { status: "guest_rejected" };
@@ -1677,11 +1712,12 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
 
+  if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
   if (command === "/guest") return handleNativeGuestSettings(env, message, deps);
   if (command === "/status") {
     const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function" && env.QUEUE_ENCRYPTION_KEY);
