@@ -102,6 +102,7 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/pairinfo`: show the numeric Telegram ID and stable EL_AI client UUID needed to create a Hub pairing challenge.
 - `/pair CODE`: exchange a five-minute, one-time Hub pairing code and store credentials in the OS credential vault.
 - `/owner`: confirm that the sender is the configured owner.
+- `/persona [balanced|concise|technical|reset]`: in the Cloudflare-native runtime, choose the owner's fixed response style; this does not change public-user prompts or the separate Python polling runtime.
 - `/hub`: check the paired Hub connection.
 - `/tasks [STATUS] [CURSOR]`: list this paired bot's tasks with bounded cursor-based pagination.
 - `/task TYPE | DESCRIPTION`: submit a task through Hub policy and idempotency controls.
