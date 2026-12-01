@@ -74,6 +74,8 @@ class TaskPlan:
     goal_satisfaction: str = "not_evaluated"
     capability_availability: str = "not_assessed"
     authorization_checked: bool = False
+    hub_plan_id: str | None = None
+    hub_plan_digest: str | None = None
 
     @property
     def submitted_count(self) -> int:
@@ -139,6 +141,8 @@ class TaskPlanStore:
                     "acceptance_criteria", "verification_steps", "goal_satisfaction",
                     "capability_availability", "authorization_checked",
                 })
+            if payload["version"] >= 6:
+                expected_plan_keys.update({"hub_plan_id", "hub_plan_digest"})
             if not isinstance(item, dict) or set(item) != expected_plan_keys:
                 raise TaskPlanError("Stored Telegram task-plan entry is invalid")
             try:
@@ -179,8 +183,10 @@ class TaskPlanStore:
                     )
                     if payload["version"] >= 4:
                         expected_keys.update({"step_id", "verifies_criteria", "verification"})
-                    if payload["version"] == 5:
+                    if payload["version"] >= 5:
                         expected_keys.update({"dispatch_attempts", "next_dispatch_at"})
+                    if payload["version"] >= 6:
+                        expected_keys.add("binding_synced")
                     if not isinstance(raw_step, dict) or set(raw_step) != expected_keys:
                         raise TaskPlanError("Stored Telegram task-plan step is invalid")
                     description = self._validate_description(raw_step.get("description"))
@@ -237,7 +243,7 @@ class TaskPlanStore:
                     steps.append(TaskPlanStep(
                         description, task_id, dependencies, blocked_by, blocked_reason,
                         normalized_step_id, normalized_coverage, normalized_verification,
-                        dispatch_attempts, next_dispatch_at,
+                        dispatch_attempts, next_dispatch_at, binding_synced,
                     ))
             except ValueError as exc:
                 raise TaskPlanError("Stored Telegram task-plan entry is invalid") from exc
@@ -295,6 +301,8 @@ class TaskPlanStore:
         dependencies: list[list[int]] | tuple[tuple[int, ...], ...] | None = None,
         now: int | None = None,
         plan_contract: dict[str, object] | None = None,
+        hub_plan_id: str | None = None,
+        hub_plan_digest: str | None = None,
     ) -> TaskPlan:
         self._validate_user_id(telegram_user_id)
         self._validate_task_type(task_type)
@@ -349,6 +357,8 @@ class TaskPlanStore:
             task_type=task_type,
             created_at=current_time,
             steps=steps,
+            hub_plan_id=hub_plan_id,
+            hub_plan_digest=hub_plan_digest,
             **contract_metadata,
         )
         self._replace(plans + [plan])
@@ -379,6 +389,8 @@ class TaskPlanStore:
             descriptions,
             now=now,
             plan_contract=plan_contract,
+            hub_plan_id=hub_plan_id,
+            hub_plan_digest=hub_plan_digest,
         )
 
     def get_for_user(
@@ -631,6 +643,48 @@ class TaskPlanStore:
             self._replace(updated)
         return changed
 
+    def mark_binding_synced(
+        self,
+        plan_id: str,
+        telegram_user_id: int,
+        step_index: int,
+        task_id: str,
+    ) -> bool:
+        """Checkpoint a confirmed HUB step binding without inferring task success."""
+        canonical_plan_id = self._canonical_uuid(plan_id, "plan ID")
+        canonical_task_id = self._canonical_uuid(task_id, "task ID")
+        self._validate_user_id(telegram_user_id)
+        if isinstance(step_index, bool) or not isinstance(step_index, int):
+            raise ValueError("Task-plan step index is invalid")
+        plans = self._ensure_loaded()
+        updated: list[TaskPlan] = []
+        changed = False
+        found = False
+        for plan in plans:
+            if plan.plan_id != canonical_plan_id or plan.telegram_user_id != telegram_user_id:
+                updated.append(plan)
+                continue
+            found = True
+            if plan.hub_plan_id is None:
+                raise TaskPlanError("Task plan is not linked to a durable HUB plan")
+            if not 0 <= step_index < len(plan.steps):
+                raise ValueError("Task-plan step index is out of range")
+            steps = list(plan.steps)
+            step = steps[step_index]
+            if step.task_id != canonical_task_id:
+                raise TaskPlanError("Binding task ID does not match the submitted plan step")
+            if step.binding_synced:
+                updated.append(plan)
+                continue
+            steps[step_index] = replace(step, binding_synced=True)
+            updated.append(replace(plan, steps=tuple(steps)))
+            changed = True
+        if not found:
+            raise TaskPlanError("Task plan is unavailable")
+        if changed:
+            self._replace(updated)
+        return changed
+
     def mark_blocked(
         self,
         plan_id: str,
@@ -753,17 +807,22 @@ class TaskPlanStore:
             self._plans = previous
             raise
 
-    def downgrade_to_v4(self) -> None:
-        """Write a v4-compatible store for a controlled application rollback.
+    def downgrade_to_v5(self) -> None:
+        """Write a v5-compatible store only when no durable HUB links would be lost."""
+        plans = self._ensure_loaded()
+        if any(plan.hub_plan_id is not None for plan in plans):
+            raise TaskPlanError("Cannot downgrade while durable HUB plan links exist")
+        self._save(schema_version=5)
 
-        Pause plan advancement and create a private backup before calling this
-        method. Dispatch-budget counters are intentionally discarded.
-        """
-        self._ensure_loaded()
+    def downgrade_to_v4(self) -> None:
+        """Write a v4-compatible store only when no durable HUB links would be lost."""
+        plans = self._ensure_loaded()
+        if any(plan.hub_plan_id is not None for plan in plans):
+            raise TaskPlanError("Cannot downgrade while durable HUB plan links exist")
         self._save(schema_version=4)
 
-    def _save(self, *, schema_version: int = 5) -> None:
-        if schema_version not in {4, 5}:
+    def _save(self, *, schema_version: int = 6) -> None:
+        if schema_version not in {4, 5, 6}:
             raise ValueError("Task-plan schema version is unsupported")
         temporary_path: str | None = None
         try:
@@ -811,6 +870,10 @@ class TaskPlanStore:
                                         "next_dispatch_at": step.next_dispatch_at,
                                     }
                                     if schema_version >= 5 else {}
+                                ),
+                                **(
+                                    {"binding_synced": step.binding_synced}
+                                    if schema_version >= 6 else {}
                                 ),
                             }
                             for step in plan.steps
