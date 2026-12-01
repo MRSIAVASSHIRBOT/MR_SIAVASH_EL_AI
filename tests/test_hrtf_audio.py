@@ -218,3 +218,37 @@ def test_load_sofa_hrtf_rejects_delay_that_exceeds_hrir_limit(
 
     with pytest.raises(SpatialAudioError, match="Data_Delay"):
         load_sofa_hrtf(sofa_path, max_hrir_samples=40)
+
+
+
+def test_process_hrtf_audio_bytes_generates_bounded_stereo_wav(tmp_path, monkeypatch):
+    import io
+    import soundfile as sf
+
+    from el_ai.media.spatial_audio import process_hrtf_audio_bytes
+
+    sofa_path = tmp_path / "test.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    _install_fake_sofa(monkeypatch, _fake_sofa_module())
+
+    audio = io.BytesIO()
+    source = np.zeros(2048, dtype=np.float32)
+    source[0] = 0.25
+    sf.write(audio, source, 16_000, format="WAV", subtype="PCM_16")
+
+    rendered = process_hrtf_audio_bytes(
+        audio.getvalue(),
+        sofa_path,
+        HRTFConfig(
+            rotation_seconds=4,
+            block_size=256,
+            max_duration_seconds=90,
+            max_input_bytes=20_000_000,
+            max_output_bytes=20_000_000,
+        ),
+    )
+    info = sf.info(io.BytesIO(rendered))
+    assert rendered.startswith(b"RIFF") and rendered[8:12] == b"WAVE"
+    assert info.channels == 2
+    assert info.samplerate == 16_000
+    assert info.subtype == "PCM_16"
