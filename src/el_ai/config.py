@@ -55,6 +55,23 @@ def _positive_int(name: str, default: int, *, minimum: int, maximum: int) -> int
     return value
 
 
+
+def _local_sofa_path(raw: str | None) -> Path | None:
+    """Validate an optional local SOFA asset path without downloading or resolving URLs."""
+    if raw is None or not raw.strip():
+        return None
+    candidate = Path(raw.strip()).expanduser()
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise ConfigurationError("EL_AI_HRTF_SOFA_PATH must point to an existing local SOFA file") from exc
+    if not resolved.is_file() or resolved.suffix.casefold() != ".sofa":
+        raise ConfigurationError("EL_AI_HRTF_SOFA_PATH must point to a local .sofa file")
+    if resolved.stat().st_size > 256 * 1024 * 1024:
+        raise ConfigurationError("EL_AI_HRTF_SOFA_PATH file must not exceed 256 MiB")
+    return resolved
+
+
 def _owner_ids(raw: str | None) -> frozenset[int]:
     if not raw or not raw.strip():
         return frozenset()
@@ -210,6 +227,7 @@ class Settings:
     site_public_api_base_url: str = "https://mr-siavash-ai-gateway.mrsiavashirbot.workers.dev"
     site_public_web_base_url: str = "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI"
     telegram_business_updates_enabled: bool = False
+    hrtf_sofa_path: Path | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -264,6 +282,12 @@ class Settings:
                 "LOCAL_AGENT_CONTROL_ENABLED requires cloudflare_bridge transport"
             )
         owner_ids = _owner_ids(os.getenv("TELEGRAM_OWNER_IDS"))
+        hrtf_sofa_path = _local_sofa_path(os.getenv("EL_AI_HRTF_SOFA_PATH"))
+        if hrtf_sofa_path is not None:
+            if transport != "local_polling":
+                raise ConfigurationError("EL_AI_HRTF_SOFA_PATH requires local_polling transport")
+            if not owner_ids:
+                raise ConfigurationError("TELEGRAM_OWNER_IDS is required when HRTF mode is configured")
         business_updates_enabled = _boolean("TELEGRAM_BUSINESS_UPDATES_ENABLED", False)
         if business_updates_enabled and transport != "local_polling":
             raise ConfigurationError(
@@ -319,4 +343,5 @@ class Settings:
                 "SITE_PUBLIC_WEB_BASE_URL",
             ),
             telegram_business_updates_enabled=business_updates_enabled,
+            hrtf_sofa_path=hrtf_sofa_path,
         )
