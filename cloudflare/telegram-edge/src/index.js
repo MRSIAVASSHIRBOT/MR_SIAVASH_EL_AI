@@ -970,7 +970,16 @@ function selectTelegramAttachment(message) {
   ) return null;
   const caption = typeof message.caption === "string" ? message.caption : "";
   if (caption.length > 1024 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(caption)) return null;
-  return { file_id: fileId, file_size: fileSize, caption, media_kind: mediaKind };
+  const audioDocument = mediaKind === "document" && (
+    (typeof metadata.mime_type === "string" && metadata.mime_type.toLowerCase().startsWith("audio/")) ||
+    (typeof metadata.file_name === "string" && /\.(aac|flac|m4a|mp3|ogg|opus|wav|wma)$/i.test(metadata.file_name))
+  );
+  return {
+    file_id: fileId,
+    file_size: fileSize,
+    caption,
+    media_kind: audioDocument ? "audio" : mediaKind,
+  };
 }
 
 async function queueTelegramAttachment(env, update, userId, chatId) {
