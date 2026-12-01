@@ -30,6 +30,8 @@ function update(text, overrides = {}) {
 class MemoryD1 {
   constructor() {
     this.messages = [];
+    this.publicMessages = [];
+    this.historyPrefs = new Map();
     this.rates = new Map();
     this.conversationReads = 0;
   }
@@ -43,6 +45,16 @@ class MemoryD1 {
         return this;
       },
       async all() {
+        if (sql.includes("FROM native_public_conversation_messages")) {
+          const [scope, limit] = this.values;
+          return {
+            results: db.publicMessages
+              .filter((item) => item.user_scope === scope)
+              .sort((a, b) => b.created_at - a.created_at)
+              .slice(0, limit)
+              .map(({ role, payload_ciphertext, created_at }) => ({ role, payload_ciphertext, created_at })),
+          };
+        }
         if (sql.includes("FROM native_conversation_messages")) {
           db.conversationReads += 1;
           const [scope, limit] = this.values;
@@ -57,6 +69,21 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("SELECT enabled FROM native_public_history_preferences")) {
+          const [scope] = this.values;
+          return db.historyPrefs.has(scope) ? { enabled: db.historyPrefs.get(scope).enabled } : null;
+        }
+        if (sql.includes("COUNT(*) AS total_messages") && sql.includes("native_public_conversation_messages")) {
+          const [scope] = this.values;
+          const rows = db.publicMessages.filter((item) => item.user_scope === scope);
+          return {
+            total_messages: rows.length,
+            user_messages: rows.filter((item) => item.role === "user").length,
+            assistant_messages: rows.filter((item) => item.role === "assistant").length,
+            first_message_at: rows.length ? Math.min(...rows.map((item) => item.created_at)) : null,
+            last_message_at: rows.length ? Math.max(...rows.map((item) => item.created_at)) : null,
+          };
+        }
         if (sql.includes("COUNT(*) AS total_messages")) {
           const [scope] = this.values;
           const rows = db.messages.filter((item) => item.owner_scope === scope);
@@ -89,6 +116,30 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_public_history_preferences")) {
+          const [scope, enabled, updatedAt] = this.values;
+          db.historyPrefs.set(scope, { enabled, updated_at: updatedAt });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_public_history_preferences")) {
+          const [scope] = this.values;
+          const removed = db.historyPrefs.delete(scope);
+          return { meta: { changes: removed ? 1 : 0 } };
+        }
+        if (sql.includes("INSERT INTO native_public_conversation_messages")) {
+          const [message_id, user_scope, update_id, payload_ciphertext, created_at] = this.values;
+          const role = sql.includes("'user'") ? "user" : "assistant";
+          if (!db.publicMessages.some((item) => item.user_scope === user_scope && item.update_id === update_id && item.role === role)) {
+            db.publicMessages.push({ message_id, user_scope, update_id, role, payload_ciphertext, created_at });
+          }
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_public_conversation_messages")) {
+          const [scope] = this.values;
+          const before = db.publicMessages.length;
+          db.publicMessages = db.publicMessages.filter((item) => item.user_scope !== scope);
+          return { meta: { changes: before - db.publicMessages.length } };
+        }
         if (sql.includes("INSERT INTO native_conversation_messages")) {
           const [message_id, owner_scope, update_id, payload_ciphertext, created_at] = this.values;
           const role = sql.includes("'user'") ? "user" : "assistant";
@@ -160,19 +211,154 @@ test("owner /search searches only the encrypted private EL_AI archive and return
   assert.match(sent[0], /آرشیو خصوصی همین ربات/);
 });
 
-test("public users cannot access owner profile or archive search", async () => {
+
+test("public users can view their own profile without seeing owner archive statistics", async () => {
+  const db = new MemoryD1();
+  db.messages.push({ owner_scope: "owner", update_id: 400, role: "user", payload_ciphertext: "owner-only-ciphertext", created_at: 10 });
   const sent = [];
-  const deps = { sendMessage: async (_env, _chatId, text) => sent.push(text) };
-  const profile = await handleNativeTelegramUpdate(environment(), {
-    update_id: 520, message: { text: "/me", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  const publicUpdate = {
+    update_id: 520,
+    message: {
+      text: "/me",
+      from: { id: 987654321, first_name: "Public", last_name: "Member", username: "public_member", language_code: "fa" },
+      chat: { id: 987654321, type: "private" },
+    },
+  };
+  const result = await handleNativeTelegramUpdate(environment(db), publicUpdate, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "profile_shown");
+  assert.match(sent[0], /Public Member/);
+  assert.match(sent[0], /@public_member/);
+  assert.match(sent[0], /987654321/);
+  assert.match(sent[0], /history on/);
+  assert.doesNotMatch(sent[0], /owner-only-ciphertext|24/);
+  assert.equal(db.conversationReads, 0);
+});
+
+test("public history is opt-in, encrypted, per-user, searchable and removable", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  const publicUpdate = (id, text) => ({
+    update_id: id,
+    message: { text, from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  });
+  const deps = {
+    now: () => 1800000000000,
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async () => ({ response: "پاسخ خصوصی پایتون" }),
+  };
+
+  const disabledSearch = await handleNativeTelegramUpdate(environment(db), publicUpdate(530, "/search پایتون"), deps);
+  assert.equal(disabledSearch.status, "history_opt_in_required");
+  assert.equal(db.publicMessages.length, 0);
+
+  const enabled = await handleNativeTelegramUpdate(environment(db), publicUpdate(531, "/history on"), deps);
+  assert.equal(enabled.status, "public_history_enabled");
+  const conversation = await handleNativeTelegramUpdate(environment(db), publicUpdate(532, "درباره پایتون توضیح بده"), deps);
+  assert.equal(conversation.status, "replied");
+  assert.equal(db.publicMessages.length, 2);
+  assert.ok(db.publicMessages.every(item => !item.payload_ciphertext.includes("پایتون")));
+
+  const search = await handleNativeTelegramUpdate(environment(db), publicUpdate(533, "/search پایتون"), deps);
+  assert.equal(search.status, "archive_search_completed");
+  assert.equal(search.matches, 2);
+  assert.ok(sent.at(-1).includes("پایتون"));
+
+  const stranger = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 534,
+    message: { text: "/search پایتون", from: { id: 987654322 }, chat: { id: 987654322, type: "private" } },
   }, deps);
-  const search = await handleNativeTelegramUpdate(environment(), {
-    update_id: 521, message: { text: "/search private", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
-  }, deps);
-  assert.equal(profile.status, "owner_only");
-  assert.equal(search.status, "owner_only");
-  assert.equal(sent.length, 2);
-  assert.ok(sent.every((text) => /فقط برای مالک/.test(text)));
+  assert.equal(stranger.status, "history_opt_in_required");
+
+  const disabled = await handleNativeTelegramUpdate(environment(db), publicUpdate(535, "/history off"), deps);
+  assert.equal(disabled.status, "public_history_disabled");
+  assert.equal(db.publicMessages.length, 0);
+  assert.equal(db.historyPrefs.has("user:987654321"), false);
+});
+
+test("public menu and sticker tools are available to non-owner private-chat users", async () => {
+  const sent = [];
+  const publicMessage = {
+    update_id: 540,
+    message: { text: "/menu", from: { id: 987654321, first_name: "Guest" }, chat: { id: 987654321, type: "private" } },
+  };
+  const menu = await handleNativeTelegramUpdate(environment(), publicMessage, {
+    sendMessage: async (_env, _chatId, text, markup, parseMode) => sent.push({ text, markup, parseMode }),
+  });
+  assert.equal(menu.status, "menu_shown");
+  assert.equal(sent[0].parseMode, "HTML");
+  assert.match(sent[0].text, /مرکز ابزارها/);
+  assert.equal(sent[0].markup.keyboard.flat().some(button => button.text === "/namechk"), true);
+  assert.equal(sent[0].markup.keyboard.flat().some(button => button.text === "/history"), true);
+
+  const stickerSent = [];
+  const sticker = await handleNativeTelegramUpdate(environment(), {
+    update_id: 541,
+    message: {
+      sticker: { set_name: "PublicPack", emoji: "⭐", width: 512, height: 512 },
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    sendMessage: async (_env, _chatId, text) => stickerSent.push(text),
+    telegramMethod: async (_env, method) => {
+      assert.equal(method, "getStickerSet");
+      return { title: "Public Pack", stickers: [{}, {}] };
+    },
+  });
+  assert.equal(sticker.status, "sticker_info_shown");
+  assert.match(stickerSent[0], /Public Pack/);
+});
+
+test("public group stats require the requester and bot to be admins, not the bot owner", async () => {
+  const sent = [];
+  const calls = [];
+  const requester = 987654321;
+  const deps = {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getChat") return { id: -1001234567890, type: "supergroup", title: "Public Study", username: "public_study" };
+      if (method === "getMe") return { id: 777 };
+      if (method === "getChatMember") return { status: "administrator" };
+      if (method === "getChatMemberCount") return 64;
+      if (method === "getChatAdministrators") return [{ status: "creator" }, { status: "administrator" }];
+      throw new Error("unexpected method");
+    },
+  };
+  const update = {
+    update_id: 550,
+    message: { text: "/gpinfo @public_study", from: { id: requester }, chat: { id: requester, type: "private" } },
+  };
+  const result = await handleNativeTelegramUpdate(environment(), update, deps);
+  assert.equal(result.status, "group_info_shown");
+  assert.equal(result.member_count, 64);
+  assert.ok(calls.some(call => call.method === "getChatMember" && call.params.user_id === requester));
+  assert.ok(calls.some(call => call.method === "getChatMember" && call.params.user_id === 777));
+  assert.match(sent[0], /تعداد اعضا: 64/);
+});
+
+test("public group stats do not return counts when the requester is not an administrator", async () => {
+  const calls = [];
+  const sent = [];
+  const requester = 987654321;
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 551,
+    message: { text: "/gpinfo @public_study", from: { id: requester }, chat: { id: requester, type: "private" } },
+  }, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async (_env, method) => {
+      calls.push(method);
+      if (method === "getChat") return { id: -1001234567890, type: "supergroup", title: "Public Study" };
+      if (method === "getMe") return { id: 777 };
+      if (method === "getChatMember") return { status: "member" };
+      throw new Error("aggregate access must be denied");
+    },
+  });
+  assert.equal(result.status, "chat_admin_required");
+  assert.ok(!calls.includes("getChatMemberCount"));
+  assert.match(sent[0], /حساب شما باید/);
 });
 
 test("phone command validates E.164 structure without attempting identity lookup", async () => {
@@ -301,21 +487,22 @@ test("public users cannot trigger owner sticker inspection", async () => {
   assert.equal(sent.length, 0);
 });
 
-test("owner menu uses a persistent command keyboard without exposing it to public users", async () => {
+test("owner and public users both receive the persistent dashboard keyboard", async () => {
   const ownerSent = [];
   const owner = await handleNativeTelegramUpdate(environment(), update("/menu"), {
-    sendMessage: async (_env, _chatId, text, replyMarkup) => ownerSent.push({ text, replyMarkup }),
+    sendMessage: async (_env, _chatId, text, replyMarkup, parseMode) => ownerSent.push({ text, replyMarkup, parseMode }),
   });
   assert.equal(owner.status, "menu_shown");
   assert.equal(ownerSent[0].replyMarkup.resize_keyboard, true);
   assert.equal(ownerSent[0].replyMarkup.keyboard.flat().some((button) => button.text === "/me"), true);
+  assert.equal(ownerSent[0].parseMode, "HTML");
 
   const publicSent = [];
   const publicResult = await handleNativeTelegramUpdate(environment(), {
     update_id: 522, message: { text: "/menu", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
   }, { sendMessage: async (_env, _chatId, text, replyMarkup) => publicSent.push({ text, replyMarkup }) });
-  assert.equal(publicResult.status, "owner_only");
-  assert.equal(publicSent[0].replyMarkup, undefined);
+  assert.equal(publicResult.status, "menu_shown");
+  assert.equal(publicSent[0].replyMarkup.resize_keyboard, true);
 });
 
 test("parses Telegram commands with optional bot suffix", () => {

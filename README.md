@@ -105,6 +105,13 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/preferences`: manage the owner's local consent-based profile (language, response style, explanation level, learning mode, goals, timezone, export and deletion). Available in local polling mode; profile data is not sent to Hub or the public Gateway by this feature.
 - `/session`: manage owner-private multi-session history in local Python polling mode. Explicitly enable with `/session enable`; list, create, title, switch, inspect, pause, resume, or delete local sessions. This command does not control the separate Cloudflare-native encrypted owner context.
 - `/me` and `/user`: show the invoking owner's own Telegram fields plus counts from the private EL_AI conversation archive; account creation date and whole-Telegram statistics are not exposed by the Bot API.
+- `/menu` and `/start`: show the public Persian Telegram dashboard and persistent command keyboard for every private-chat user.
+- `/me` and `/stats` are public commands but return only the invoking user's own Telegram fields and, when explicitly enabled, that user's own EL_AI conversation counts.
+- `/history on|off|clear`: public users can opt in to an AES-GCM encrypted per-user archive. It is off by default; `/history off` deletes that user's archive and preference. Public archives are retained for at most 30 days.
+- `/search QUERY`: available to every user, but searches only their own archive after they opt in with `/history on`; it never searches group history or another user's messages.
+- `/gpinfo @GROUP`: available to any private-chat user who is an administrator in the target chat, provided the bot is also an administrator. Only aggregate counts are returned.
+- `/uchk` and `/namechk`: resolve current public group/channel details; personal-account reverse lookups and historical usernames are not queried.
+- `/number +E164` and `/sticker`: available to all users; phone validation is format-only, while sticker output contains bounded pack metadata.
 - `/stats`: show counts and first/last timestamps for the same EL_AI archive.
 - `/search QUERY`: search up to 500 recent encrypted owner-private messages stored by this bot; this is not a search across Telegram groups or other users' histories.
 - `/gpinfo @GROUP`: read group/channel title, member count and administrator count only after both the bot and the owner are verified as administrators.
