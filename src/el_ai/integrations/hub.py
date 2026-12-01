@@ -139,6 +139,16 @@ class HubClient:
                 return f"{memory_prefix}{{memory_id}}"
             if len(suffix) == 2 and suffix[0] and suffix[1] == "approve":
                 return f"{memory_prefix}{{memory_id}}/approve"
+        agent_plan_prefix = "/integrations/telegram/agent/plans/"
+        if path_only.startswith(agent_plan_prefix):
+            suffix = path_only[len(agent_plan_prefix):].split("/")
+            if (
+                len(suffix) == 2
+                and suffix[0]
+                and suffix[1] in {"bindings", "evidence"}
+                and _canonical_request_id(suffix[0]) is not None
+            ):
+                return f"{agent_plan_prefix}{{plan_id}}/{suffix[1]}"
         todo_prefix = "/integrations/telegram/todos/"
         if path_only.startswith(todo_prefix):
             suffix = path_only[len(todo_prefix):].split("/")
