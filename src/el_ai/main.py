@@ -39,6 +39,9 @@ from el_ai.telegram.api import TelegramAPIError, TelegramBotAPI, split_telegram_
 from el_ai.telegram.bookmarks import BookmarkError, BookmarkStore, handle_bookmark_command
 from el_ai.telegram.habits import HabitError, HabitStore, handle_habit_command
 from el_ai.telegram.inline import build_inline_results
+from el_ai.telegram.wordle import WordleError, WordleStore, handle_wordle_command
+from el_ai.telegram.trivia import TriviaError, TriviaStore, handle_trivia_command
+from el_ai.telegram.gamification import GamificationError, GamificationStore, handle_gamification_command
 from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient, TelegramBridgeError
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
@@ -2055,6 +2058,11 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "sharpen", "description": "افزایش وضوح محدود تصویر"},
     {"command": "rotate", "description": "چرخاندن تصویر ۹۰، ۱۸۰ یا ۲۷۰ درجه"},
     {"command": "webp", "description": "تبدیل GIF متحرک به WebP"},
+    {"command": "wordle", "description": "بازی روزانهٔ واژهٔ فارسی"},
+    {"command": "trivia", "description": "مسابقهٔ دانستنی روزانه"},
+    {"command": "profile", "description": "پروفایل و سطح کاربری"},
+    {"command": "achievements", "description": "دستاوردهای بازشده"},
+    {"command": "leaderboard", "description": "جدول رتبه‌بندی ناشناس"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2411,6 +2419,24 @@ async def run(settings: Settings) -> None:
     except ReminderError as exc:
         raise SystemExit("Stored reminder state is invalid or inaccessible") from exc
 
+    wordle_store = WordleStore(settings.state_dir / "wordle.json")
+    try:
+        wordle_store.load()
+    except WordleError as exc:
+        raise SystemExit("Stored Wordle state is invalid or inaccessible") from exc
+
+    trivia_store = TriviaStore(settings.state_dir / "trivia.json")
+    try:
+        trivia_store.load()
+    except TriviaError as exc:
+        raise SystemExit("Stored trivia state is invalid or inaccessible") from exc
+
+    gamification_store = GamificationStore(settings.state_dir / "gamification.json")
+    try:
+        gamification_store.load()
+    except GamificationError as exc:
+        raise SystemExit("Stored gamification state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2609,13 +2635,45 @@ async def run(settings: Settings) -> None:
 
                     sender = message.get("from") or {}
                     user_id = sender.get("id") if isinstance(sender.get("id"), int) else None
+                    if user_id is not None:
+                        try:
+                            gamification_store.record_activity(user_id, update_id)
+                        except (GamificationError, ValueError):
+                            LOGGER.warning("Gamification activity could not be recorded")
                     text = message.get("text", "")
                     normalized_text = text.strip() if isinstance(text, str) else ""
                     command_name = (
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
-                    if command_name == "/draw":
+                    if command_name in {"/profile", "/achievements", "/leaderboard"}:
+                        if user_id is None:
+                            response = "شناسه کاربر معتبر نیست."
+                        else:
+                            response = handle_gamification_command(
+                                gamification_store,
+                                user_id,
+                                normalized_text,
+                            ) or "فرمان بازی‌وارسازی شناخته نشد."
+                    elif command_name == "/wordle":
+                        if user_id is None:
+                            response = "شناسه کاربر معتبر نیست."
+                        else:
+                            response = handle_wordle_command(
+                                wordle_store,
+                                user_id,
+                                normalized_text,
+                            )
+                    elif command_name == "/trivia":
+                        if user_id is None:
+                            response = "شناسه کاربر معتبر نیست."
+                        else:
+                            response = handle_trivia_command(
+                                trivia_store,
+                                user_id,
+                                normalized_text,
+                            )
+                    elif command_name == "/draw":
                         prompt = normalized_text.partition(" ")[2].strip()
                         if not prompt:
                             response = "روش استفاده: /draw توضیح تصویر موردنظر"

@@ -600,7 +600,8 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
     assert public_names == {
         "start", "help", "draw", "poll", "quiz", "irnid",
         "zipinfo", "pdfcompress", "ocr", "qr", "gray", "blur",
-        "sharpen", "rotate", "webp",
+        "sharpen", "rotate", "webp", "wordle", "trivia",
+        "profile", "achievements", "leaderboard",
     }
     assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
 
@@ -2710,3 +2711,11 @@ def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
     persisted = ReminderStore(reminder_path)
     assert persisted.list_for_user(123)[0].reminder_id == reminder.reminder_id
     assert persisted.list_for_user(123)[0].status == "sent"
+
+
+
+def test_game_commands_are_registered_in_public_and_owner_menus():
+    public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
+    owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
+    assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= public_names
+    assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= owner_names
