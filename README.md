@@ -49,11 +49,13 @@ Python 3.11+.
 python -m venv .venv
 # activate the virtual environment, then:
 python -m pip install -e ".[dev]"
+# Only needed for Telegram audio/voice spatial processing:
+python -m pip install -e ".[audio]"
 cp .env.example .env
 python -m el_ai
 ```
 
-The default Python transport is local Telegram long polling. The merged Cloudflare bridge runtime is an alternative: it consumes the signed queue from the deployed `mr-siavash-el-ir-bot` Worker and deliberately does not start `getUpdates`. The Worker has webhook ingress, encrypted queued jobs, update deduplication, and signed bridge pull/complete routes (see [observed Cloudflare edge state](docs/architecture/cloudflare-telegram-edge-bridge.md)). The Python consumer must be started in the owner’s signed-in Windows session with the local Agent API reachable on loopback. Windows Agent tokens and Hub credentials remain in the OS credential vault. The Cloudflare Worker does not need a local Bot API token or inbound access to the PC. A deployed Worker and green repository CI do **not** prove Telegram webhook registration, token validity, private Hub pairing, or end-to-end message delivery.
+The default Python transport is local Telegram long polling. The merged Cloudflare bridge runtime is an alternative: it consumes the signed queue from the deployed `mr-siavash-el-ir-bot` Worker and deliberately does not start `getUpdates`. The Worker has webhook ingress, encrypted queued jobs, update deduplication, and signed bridge pull/complete routes (see [observed Cloudflare edge state](docs/architecture/cloudflare-telegram-edge-bridge.md)). The Python consumer must be started in the owner’s signed-in Windows session. For audio-only use, neither EL_AGENT nor Hub must be running; install the `[audio]` extra. Windows Agent tokens and Hub credentials remain in the OS credential vault when those optional adapters are enabled. The Cloudflare Worker does not need a local Bot API token or inbound access to the PC. A deployed Worker and green repository CI do **not** prove Telegram webhook registration, token validity, private Hub pairing, or end-to-end message delivery.
 
 Run the read-only local preflight before configuring or starting the bot:
 
@@ -83,7 +85,7 @@ The preflight does not contact Telegram, Hub, or the public Gateway, does not wr
 - HUB_INTEGRATION_ENABLED: opt-in for paired Hub commands; defaults to false.
 - HUB_ALLOW_REMOTE: defaults to false; enabling remote Hub URLs requires a separate hosting/security decision and HTTPS.
 - HUB_ALLOW_RENDER_PRIVATE_NETWORK: defaults to false; when enabled, accepts only Render's bare private `host:port` binding. Public DNS names, IP literals, localhost, and arbitrary HTTP URLs remain rejected.
-- Bridge mode requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, a matching Worker owner ID, a valid HTTPS Worker origin, the shared bridge secret, and at least one scoped adapter. `LOCAL_AGENT_CONTROL_ENABLED=true` enables only the loopback Windows Agent read-only commands; `HUB_INTEGRATION_ENABLED=true` independently enables the optional Hub adapter. Hub is not mandatory for EL_AGENT status/task-list commands.
+- Bridge mode requires a non-empty `TELEGRAM_OWNER_IDS` allowlist, a matching Worker owner ID, a valid HTTPS Worker origin, and the shared bridge secret. Owner-private document/photo processing and audio/voice spatial processing work without enabling the Agent or Hub adapters. Install the `[audio]` extra for audio/voice jobs. `LOCAL_AGENT_CONTROL_ENABLED=true` independently enables only the loopback Windows Agent read-only commands; `HUB_INTEGRATION_ENABLED=true` independently enables the optional Hub adapter.
 - SITE_PUBLIC_API_BASE_URL: public-only MR_SIAVASH_AI Gateway URL.
 - SITE_PUBLIC_WEB_BASE_URL: base URL used to validate and render public source links.
 

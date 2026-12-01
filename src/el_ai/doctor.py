@@ -225,12 +225,11 @@ def collect_report() -> dict[str, object]:
         )
 
     if transport == "cloudflare_bridge":
-        adapters_enabled = hub_enabled or local_agent_enabled
         checks.append(
             DoctorCheck(
-                "cloudflare_bridge_adapter_requirement",
-                "ok" if adapters_enabled else "error",
-                "at least one scoped adapter is enabled" if adapters_enabled else "enable HUB_INTEGRATION_ENABLED or LOCAL_AGENT_CONTROL_ENABLED",
+                "cloudflare_bridge_file_processing",
+                "ok",
+                "owner-private document/photo and audio/voice processing is available; Hub and Agent adapters are optional",
             )
         )
 

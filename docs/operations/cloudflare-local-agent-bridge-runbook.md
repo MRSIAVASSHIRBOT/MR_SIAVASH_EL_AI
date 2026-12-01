@@ -4,7 +4,7 @@
 
 The Cloudflare Worker remains the Telegram webhook front door and keeps serving the native EL_AI assistant. This integration does **not** switch the Worker to local polling, replace the Telegram webhook, change the bot token, or move existing native /task, /tasks, or /memory commands to the Hub.
 
-Only explicitly allowlisted owner commands are encrypted into the existing D1 queue. The Windows EL_AI consumer polls the signed /bridge/pull endpoint over outbound HTTPS and completes a job through the signed /bridge/complete endpoint. EL_AGENT is reached only through its authenticated loopback API at 127.0.0.1:8765.
+Only explicitly allowlisted owner commands and owner-private file attachments are encrypted into the existing D1 queue. The Windows EL_AI consumer polls the signed /bridge/pull endpoint over outbound HTTPS and completes a job through the signed bridge endpoints. For audio/voice uploads it downloads the file, applies the spatial stereo effect locally, and returns a WAV document. The audio-only consumer does not require EL_AGENT or Hub; those remain optional adapters.
 
 If Windows, EL_AGENT, the local consumer, or HUB is offline:
 - Telegram webhook intake and the native cloud assistant remain on Cloudflare.
@@ -22,15 +22,60 @@ The bridge has a bounded lease/attempt policy. Jobs that cannot be safely comple
 | /queue | Cloudflare D1 aggregate counters | Private owner chat |
 | /winstatus | EL_AGENT GET /v1/device | Private owner chat; read-only |
 | /wintasks [1..15] | EL_AGENT GET /v1/tasks | Private owner chat; read-only |
+| Audio/voice upload | local EL_AI spatial-audio processor -> signed WAV delivery | Private owner chat; 20 MB, 90 seconds |
 | /pair CODE, /hub, /tools, task-plan, memory and video metadata commands | EL_AI consumer -> optional HUB | Private owner chat; only when Hub integration is enabled |
 
 The Windows bridge currently has no remote screenshot, file access, shell/Python execution, process termination, webcam/microphone capture, keystroke logging, or unrestricted mouse/keyboard control. It does not expose EL_AGENT's mutation endpoints.
+
+## Audio-only bridge profile
+
+This is the minimal profile for sending a song or voice message and receiving a spatial stereo WAV. It does **not** require EL_AGENT, a Hub connection, a Windows Agent token, or a local Telegram Bot API token.
+
+In the EL_AI repository, open PowerShell and run:
+
+~~~powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,keyring,audio]"
+Copy-Item .env.example .env
+~~~
+
+For an existing EL_AI virtual environment, installing the audio extra is sufficient:
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[audio]"
+~~~
+
+Set these values in the local, untracked `.env` file:
+
+~~~dotenv
+TELEGRAM_TRANSPORT=cloudflare_bridge
+TELEGRAM_BRIDGE_URL=https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev
+TELEGRAM_BRIDGE_SHARED_SECRET=THE_EXISTING_CLOUDFLARE_BRIDGE_SECRET
+TELEGRAM_OWNER_IDS=THE_CONFIGURED_NUMERIC_OWNER_ID
+LOCAL_AGENT_CONTROL_ENABLED=false
+HUB_INTEGRATION_ENABLED=false
+HUB_ALLOW_REMOTE=false
+~~~
+
+Copy the existing bridge secret from the trusted secret manager directly into the local `.env`; do not post it in chat, terminal transcripts, GitHub, or logs. The owner ID must match the allowlist already configured in Cloudflare. Do not add a Telegram bot token: the Worker owns Telegram ingress and delivery.
+
+Start the consumer from the EL_AI repository folder:
+
+~~~powershell
+.\.venv\Scripts\python.exe -m el_ai doctor
+.\.venv\Scripts\el-ai.exe
+~~~
+
+Keep this process running while using the audio feature. To run it automatically at sign-in, the Task Scheduler installer below also supports this audio-only profile and does not start or require EL_AGENT when `LOCAL_AGENT_CONTROL_ENABLED=false`.
 
 ## One-time Windows setup
 
 Run these steps in the owner’s signed-in Windows account. Do not send API tokens or bridge secrets through Telegram or this repository.
 
-### 1. Start the existing EL_AGENT local API
+### 1. Optional: enable the Windows Agent adapter
+
+Skip this section for audio-only use. It is needed only for the separate read-only `/winstatus` and `/wintasks` commands.
 
 In the EL_AGENT repository:
 1. Install the project using its Windows quick-start instructions and Python 3.11+.
@@ -45,7 +90,7 @@ In the EL_AI repository, in PowerShell:
 ~~~powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -e ".[dev,keyring]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,keyring,audio]"
 Copy-Item .env.example .env
 ~~~
 
@@ -90,7 +135,7 @@ Start the local Agent first, then run:
 .\scripts\windows\install-el-ai-bridge-startup.ps1
 ~~~
 
-The installer validates the local configuration without printing secret values, verifies the loopback Agent health endpoint, registers a per-user Task Scheduler job, and starts the consumer. The task runs without administrator elevation and restarts the consumer after a non-zero exit, with a one-minute retry interval. It starts after the owner signs in; it is not an always-on service before Windows login.
+The installer validates the local configuration without printing secret values. When `LOCAL_AGENT_CONTROL_ENABLED=true`, it additionally verifies the loopback Agent health endpoint and OS-vault token; when false, those Agent checks are skipped. It registers a per-user Task Scheduler job and starts the consumer. The task runs without administrator elevation and restarts the consumer after a non-zero exit, with a one-minute retry interval. It starts after the owner signs in; it is not an always-on service before Windows login.
 
 To inspect the task:
 
