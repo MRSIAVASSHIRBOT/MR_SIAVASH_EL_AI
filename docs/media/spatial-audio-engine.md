@@ -12,7 +12,7 @@ This first version is a **binaural-cue effect**, not a full HRTF renderer. It do
 python -m pip install -e ".[audio]"
 ```
 
-The audio extra installs NumPy and SoundFile. Actual input formats depend on the libsndfile build installed with SoundFile. The output is always stereo WAV, PCM 16-bit.
+The audio extra installs NumPy and SoundFile. Actual input formats depend on the libsndfile build installed with SoundFile; Ogg/Opus voice decoding is available only when that build includes Opus support. The output is always stereo WAV, PCM 16-bit.
 
 ## Use from Python
 
