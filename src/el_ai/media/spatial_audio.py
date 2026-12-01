@@ -30,7 +30,7 @@ class SpatialAudioConfig:
         if not math.isfinite(self.wet) or not 0 <= self.wet <= 0.35:
             raise SpatialAudioError("wet must be between 0 and 0.35")
         if not math.isfinite(self.max_duration_seconds) or not 1 <= self.max_duration_seconds <= 180:
-            raise SpatialAudioError("max_duration_seconds must be between 1 and 600")
+            raise SpatialAudioError("max_duration_seconds must be between 1 and 180")
         if self.max_input_bytes < 1:
             raise SpatialAudioError("max_input_bytes must be positive")
 
