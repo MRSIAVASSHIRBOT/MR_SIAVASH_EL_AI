@@ -23,13 +23,14 @@ from el_ai.telegram.image_tools import (
     rotate_image,
 )
 from el_ai.telegram.pdf_tools import PdfToolError, compress_pdf
+from el_ai.media.spatial_audio import SpatialAudioError, process_spatial_audio_bytes
 
 MAX_TELEGRAM_DOWNLOAD_BYTES = 20_000_000
 MAX_ZIP_ENTRIES_SHOWN = 18
 MAX_BARCODE_TEXT_CHARS = 1000
 _SUPPORTED_COMMANDS = frozenset({
     "/zipinfo", "/pdfcompress", "/ocr", "/qr", "/gray", "/blur",
-    "/sharpen", "/rotate", "/webp",
+    "/sharpen", "/rotate", "/webp", "/spatial",
 })
 
 
@@ -41,6 +42,14 @@ def identify_attachment(payload: bytes) -> str | None:
         return "zip"
     if payload.startswith(b"%PDF-"):
         return "pdf"
+    if len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WAVE":
+        return "wav"
+    if payload.startswith(b"fLaC"):
+        return "flac"
+    if payload.startswith(b"OggS"):
+        return "ogg"
+    if payload.startswith(b"ID3") or (len(payload) >= 2 and payload[0] == 0xFF and (payload[1] & 0xE0) == 0xE0):
+        return "mp3"
     if payload.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
     if payload.startswith(b"\xff\xd8\xff"):
@@ -205,9 +214,29 @@ def process_attachment_bytes(
     if kind is None:
         return AttachmentProcessingResult(
             message=(
-                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF و WebP. "
+                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF، WebP، WAV، FLAC، OGG و MP3. "
                 "فایل‌های اجرایی یا ناشناخته اجرا نمی‌شوند."
             )
+        )
+
+    if command == "/spatial":
+        if kind not in {"wav", "flac", "ogg", "mp3"}:
+            return AttachmentProcessingResult(
+                message="فرمان /spatial فقط برای فایل صوتی WAV، FLAC، OGG یا MP3 است."
+            )
+        try:
+            output = process_spatial_audio_bytes(payload)
+        except SpatialAudioError:
+            return AttachmentProcessingResult(
+                message=(
+                    "پردازش صوت انجام نشد. قالب/کُدک باید توسط SoundFile پشتیبانی شود؛ "
+                    "مدت حداکثر ۹۰ ثانیه و حجم ورودی حداکثر ۲۰ مگابایت است."
+                )
+            )
+        return _document_result(
+            output,
+            filename=f"spatial-{update_id}.wav",
+            caption="نسخهٔ Stereo فضایی · WAV",
         )
 
     if command == "/zipinfo" or (command is None and kind == "zip"):
@@ -338,13 +367,40 @@ async def process_telegram_attachment(
     """Download, classify and process one bounded Telegram document or photo."""
     document_meta = message.get("document")
     photo_meta = message.get("photo")
-    if (document_meta is None) == (photo_meta is None):
-        return await send_update_response(
-            api, store, update_id=update_id, chat_id=chat_id,
-            response="فقط یک فایل یا تصویر را در هر پیام ارسال کن.",
-        )
+    audio_meta = message.get("audio")
+    voice_meta = message.get("voice")
+    processing_caption = message.get("caption")
 
-    media = document_meta if document_meta is not None else photo_meta
+    audio_fields = [item for item in (audio_meta, voice_meta) if item is not None]
+    non_audio_fields = [item for item in (document_meta, photo_meta) if item is not None]
+    if audio_fields:
+        if len(audio_fields) != 1 or non_audio_fields:
+            return await send_update_response(
+                api, store, update_id=update_id, chat_id=chat_id,
+                response="فقط یک فایل صوتی یا یک فایل/تصویر را در هر پیام ارسال کن.",
+            )
+        media = audio_fields[0]
+        if not isinstance(processing_caption, str) or not processing_caption.strip():
+            # Telegram audio and voice fields are explicit requests for this effect.
+            processing_caption = "/spatial"
+    else:
+        if len(non_audio_fields) != 1:
+            return await send_update_response(
+                api, store, update_id=update_id, chat_id=chat_id,
+                response="فقط یک فایل یا تصویر را در هر پیام ارسال کن.",
+            )
+        media = document_meta if document_meta is not None else photo_meta
+        if isinstance(media, list):
+            usable_photos = [item for item in media if isinstance(item, dict)]
+            media = max(
+                usable_photos,
+                key=lambda item: (
+                    item.get("file_size") if isinstance(item.get("file_size"), int) else 0,
+                    item.get("width") if isinstance(item.get("width"), int) else 0,
+                    item.get("height") if isinstance(item.get("height"), int) else 0,
+                ),
+                default=None,
+            )
     if not isinstance(media, dict):
         return await send_update_response(
             api, store, update_id=update_id, chat_id=chat_id,
@@ -377,7 +433,7 @@ async def process_telegram_attachment(
             response="حجم فایل از سقف دانلود ربات تلگرام (۲۰ مگابایت) بیشتر است.",
         )
 
-    command, _arguments = _caption_command(message.get("caption"))
+    command, _arguments = _caption_command(processing_caption)
     if command is not None and command not in _SUPPORTED_COMMANDS:
         return await send_update_response(
             api, store, update_id=update_id, chat_id=chat_id,
@@ -396,7 +452,7 @@ async def process_telegram_attachment(
     result = process_attachment_bytes(
         payload,
         update_id=update_id,
-        caption=message.get("caption"),
+        caption=processing_caption,
     )
     if result.document is not None:
         return await send_update_document(
