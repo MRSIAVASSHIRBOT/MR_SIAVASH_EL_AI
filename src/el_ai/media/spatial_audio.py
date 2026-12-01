@@ -21,7 +21,7 @@ class SpatialAudioError(ValueError):
 class SpatialAudioConfig:
     rotation_seconds: float = 8.0
     wet: float = 0.12
-    max_duration_seconds: float = 600.0
+    max_duration_seconds: float = 180.0
     max_input_bytes: int = 100 * 1024 * 1024
 
     def validate(self) -> None:
@@ -29,7 +29,7 @@ class SpatialAudioConfig:
             raise SpatialAudioError("rotation_seconds must be between 0.5 and 120")
         if not math.isfinite(self.wet) or not 0 <= self.wet <= 0.35:
             raise SpatialAudioError("wet must be between 0 and 0.35")
-        if not math.isfinite(self.max_duration_seconds) or not 1 <= self.max_duration_seconds <= 600:
+        if not math.isfinite(self.max_duration_seconds) or not 1 <= self.max_duration_seconds <= 180:
             raise SpatialAudioError("max_duration_seconds must be between 1 and 600")
         if self.max_input_bytes < 1:
             raise SpatialAudioError("max_input_bytes must be positive")
@@ -65,8 +65,8 @@ def render_spatial_audio(samples: Any, sample_rate: int, config: SpatialAudioCon
         raise SpatialAudioError("audio must contain one or two channels")
     if audio.shape[0] == 0:
         raise SpatialAudioError("audio is empty")
-    if isinstance(sample_rate, bool) or not isinstance(sample_rate, int) or not 8000 <= sample_rate <= 96000:
-        raise SpatialAudioError("sample_rate must be an integer between 8000 and 96000")
+    if isinstance(sample_rate, bool) or not isinstance(sample_rate, int) or not 8000 <= sample_rate <= 48000:
+        raise SpatialAudioError("sample_rate must be an integer between 8000 and 48000")
     if audio.shape[0] / sample_rate > settings.max_duration_seconds:
         raise SpatialAudioError("audio exceeds the configured duration limit")
     if not np.isfinite(audio).all():
@@ -213,8 +213,8 @@ def process_audio_file(
         raise SpatialAudioError("input format is not supported by the installed audio decoder") from exc
     if info.channels not in (1, 2):
         raise SpatialAudioError("only mono and stereo input files are supported")
-    if info.samplerate < 8000 or info.samplerate > 96000:
-        raise SpatialAudioError("sample rate must be between 8000 and 96000 Hz")
+    if info.samplerate < 8000 or info.samplerate > 48000:
+        raise SpatialAudioError("sample rate must be between 8000 and 48000 Hz")
     if info.duration > settings.max_duration_seconds:
         raise SpatialAudioError("audio exceeds the configured duration limit")
 
