@@ -391,7 +391,7 @@ async function loadBridgeFileJob(env, payload) {
     !queued ||
     typeof queued !== "object" ||
     queued.command !== "file" ||
-    !["document", "photo"].includes(queued.media_kind) ||
+    !["document", "photo", "audio", "voice"].includes(queued.media_kind) ||
     typeof queued.file_id !== "string" ||
     queued.file_id.length < 1 ||
     queued.file_id.length > 1024 ||
@@ -434,7 +434,7 @@ async function bridgeDownload(env, request, payload) {
 
 function bridgeOutputMime(filename, bytes) {
   const match = typeof filename === "string"
-    ? filename.match(/^([A-Za-z0-9][A-Za-z0-9._-]{0,79})\.(zip|pdf|png|jpe?g|webp)$/i)
+    ? filename.match(/^([A-Za-z0-9][A-Za-z0-9._-]{0,79})\.(zip|pdf|png|jpe?g|webp|wav)$/i)
     : null;
   if (!match || !(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BRIDGE_FILE_BYTES) return null;
   const extension = match[2].toLowerCase();
@@ -445,6 +445,11 @@ function bridgeOutputMime(filename, bytes) {
     jpg: bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
     jpeg: bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
     webp: bytes.byteLength >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP",
+    wav: bytes.byteLength >= 44 &&
+      new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" &&
+      new TextDecoder().decode(bytes.subarray(8, 12)) === "WAVE" &&
+      new TextDecoder().decode(bytes.subarray(12, 16)) === "fmt " &&
+      new TextDecoder().decode(bytes.subarray(36, 40)) === "data",
   };
   if (!valid[extension]) return null;
   return {
@@ -456,6 +461,7 @@ function bridgeOutputMime(filename, bytes) {
       jpg: "image/jpeg",
       jpeg: "image/jpeg",
       webp: "image/webp",
+      wav: "audio/wav",
     }[extension],
   };
 }
@@ -763,16 +769,14 @@ async function readQueueSummary(env) {
 
 
 function selectTelegramAttachment(message) {
-  const hasDocument = message?.document !== undefined && message?.document !== null;
-  const hasPhoto = message?.photo !== undefined && message?.photo !== null;
-  if (hasDocument === hasPhoto) return null;
+  const mediaFields = ["document", "photo", "audio", "voice"].filter(
+    field => message?.[field] !== undefined && message?.[field] !== null,
+  );
+  if (mediaFields.length !== 1) return null;
 
   let metadata;
-  let mediaKind;
-  if (hasDocument) {
-    metadata = message.document;
-    mediaKind = "document";
-  } else {
+  const mediaKind = mediaFields[0];
+  if (mediaKind === "photo") {
     if (!Array.isArray(message.photo) || message.photo.length < 1 || message.photo.length > 10) return null;
     const candidates = message.photo.map((item) => {
       if (!item || typeof item !== "object" || Array.isArray(item)) return null;
@@ -786,7 +790,8 @@ function selectTelegramAttachment(message) {
       right.score[0] - left.score[0] || right.score[1] - left.score[1]
     );
     metadata = candidates[0].item;
-    mediaKind = "photo";
+  } else {
+    metadata = message[mediaKind];
   }
 
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
@@ -839,7 +844,10 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
 }
 
 async function handleNativeBridgeCommand(env, update) {
-  const hasAttachment = Boolean(update?.message?.document || update?.message?.photo);
+  const hasAttachment = Boolean(
+    update?.message?.document || update?.message?.photo ||
+    update?.message?.audio || update?.message?.voice
+  );
   if (hasAttachment) {
     // All media updates are intercepted here. A non-owner attachment must not
     // fall through to the generic native AI chat handler as an empty message.

@@ -57,6 +57,12 @@ def identify_attachment(payload: bytes) -> str | None:
         return "ogg"
     if payload.startswith(b"ID3") or (len(payload) >= 2 and payload[0] == 0xFF and (payload[1] & 0xE0) == 0xE0):
         return "mp3"
+    if (
+        len(payload) >= 12
+        and payload[4:8] == b"ftyp"
+        and payload[8:12] in {b"M4A ", b"M4B ", b"M4P ", b"F4A ", b"F4B "}
+    ):
+        return "m4a"
     if payload.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
     if payload.startswith(b"\xff\xd8\xff"):
@@ -223,13 +229,13 @@ def process_attachment_bytes(
     if kind is None:
         return AttachmentProcessingResult(
             message=(
-                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF، WebP، WAV، FLAC، OGG و MP3. "
+                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF، WebP، WAV، FLAC، OGG، MP3 و M4A. "
                 "فایل‌های اجرایی یا ناشناخته اجرا نمی‌شوند."
             )
         )
 
     if command == "/spatial":
-        if kind not in {"wav", "flac", "ogg", "mp3"}:
+        if kind not in {"wav", "flac", "ogg", "mp3", "m4a"}:
             return AttachmentProcessingResult(
                 message="فرمان /spatial فقط برای فایل صوتی WAV، FLAC، OGG یا MP3 است."
             )
@@ -300,7 +306,7 @@ def process_attachment_bytes(
         except SpatialAudioError:
             return AttachmentProcessingResult(
                 message=(
-                    "پردازش صوت انجام نشد. قالب/کُدک باید توسط SoundFile پشتیبانی شود؛ "
+                    "پردازش صوت انجام نشد. قالب/کُدک باید توسط SoundFile یا PyAV پشتیبانی شود؛ "
                     "مدت حداکثر ۹۰ ثانیه و حجم ورودی حداکثر ۲۰ مگابایت است."
                 )
             )

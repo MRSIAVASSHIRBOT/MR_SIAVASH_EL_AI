@@ -2719,3 +2719,13 @@ def test_game_commands_are_registered_in_public_and_owner_menus():
     owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
     assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= public_names
     assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= owner_names
+
+
+def test_bridge_audio_and_voice_default_to_spatial_without_overriding_explicit_options():
+    from el_ai.main import _bridge_audio_processing_caption
+
+    assert _bridge_audio_processing_caption("track.m4a", "audio") == "/spatial"
+    assert _bridge_audio_processing_caption("", "voice") == "/spatial"
+    assert _bridge_audio_processing_caption("  /spatial 6 0.18 ", "audio") == "  /spatial 6 0.18 "
+    assert _bridge_audio_processing_caption("/spatial hrtf 8 10", "voice") == "/spatial hrtf 8 10"
+    assert _bridge_audio_processing_caption("/gray", "document") == "/gray"
