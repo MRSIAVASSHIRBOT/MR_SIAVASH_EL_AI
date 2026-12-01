@@ -84,7 +84,7 @@ el-ai-spatial-audio input.wav output_hrtf.wav --sofa my-listener.sofa --rotation
 
 ## Cloudflare bridge audio/voice
 
-When the bot runs through the Cloudflare Native webhook runtime, owner-private Telegram audio and voice attachments enter the encrypted bridge queue. The Worker does not decode audio itself. A connected EL_AI consumer in `cloudflare_bridge` mode downloads the leased file, applies the spatial effect locally, and returns a signed WAV document for Telegram delivery. The consumer must install the `[audio]` extra; PyAV is used as a fallback decoder for OGG/Opus and M4A when the installed SoundFile build lacks the required codec.
+When the bot runs through the Cloudflare Native webhook runtime, an owner-private Telegram audio or voice upload is stored as encrypted metadata in a short-lived D1 choice record. The Worker presents two inline buttons, 3D and 8D. The selection expires after 10 minutes and can be used once; only the configured owner in the same private chat can select it. Selecting a profile opens a Telegram Mini App on the owner's phone. The Worker verifies Telegram `initData` HMAC and owner identity before downloading the original Telegram file and returning it to that session. The Mini App decodes the source through the device's Web Audio API, applies the selected cue-based spatial preset, and uploads a bounded PCM-16 stereo WAV. The Worker validates that WAV and sends it to the same chat. Audio bytes never enter D1 and are not sent to an external audio-processing provider. The phone-side path needs no Windows PC, local Python consumer, Cloudflare Containers, or Workers Paid plan. Decoder availability depends on the Telegram WebView/browser and source codec.
 
 ## Resource limits
 
@@ -97,7 +97,7 @@ When the bot runs through the Cloudflare Native webhook runtime, owner-private T
 
 ## Telegram
 
-Send an audio or voice message in a private chat for the default spatial effect. For an audio file sent as a document, use a caption:
+Send an audio or voice message in the owner-private chat. The bot asks you to choose 3D or 8D, then opens the phone-side workbench. Tap its start button to process and receive the WAV in the same chat. The current preset values are 3D (12-second rotation, wet reflection 0.08) and 8D (6-second rotation, wet reflection 0.22). These names are product presets for the cue-based renderer, not standardized audio formats. The Mini App accepts audio/voice messages; non-audio files continue through their existing processing path.
 
 ```text
 /spatial 6 0.18
