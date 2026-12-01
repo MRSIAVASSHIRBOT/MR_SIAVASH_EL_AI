@@ -1644,7 +1644,7 @@ test("Bot API accepts a successful HTTP response in manual redirect mode", async
       assert.equal(url, actualUrl);
       return Response.json({
         ok: true,
-        result: { url: WEBHOOK_URL, pending_update_count: 0 },
+        result: { url: WEBHOOK_URL, pending_update_count: 0, allowed_updates: ["message", "inline_query", "callback_query"] },
       }, { status: 200 });
     },
     logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
