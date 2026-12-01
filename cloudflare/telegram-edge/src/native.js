@@ -201,7 +201,7 @@ export function authorizeNativeInlineQuery(update) {
     queryId.length < 1 ||
     queryId.length > 256 ||
     queryId.trim() !== queryId ||
-    /\\s/.test(queryId) ||
+    /\s/.test(queryId) ||
     !Number.isSafeInteger(senderId) ||
     senderId <= 0 ||
     typeof query !== "string" ||
@@ -554,7 +554,7 @@ async function ensureWidgetWebhookUpdates(env, deps) {
 
 async function ensureGuestWebhookUpdates(env, deps) {
   const configuredUrl = typeof env.TELEGRAM_WEBHOOK_URL === "string" ? env.TELEGRAM_WEBHOOK_URL : "";
-  if (!/^https:\\/\\/[^/?#]+\\/telegram\\/webhook$/.test(configuredUrl)) {
+  if (!/^https:\/\/[^/?#]+\/telegram\/webhook$/.test(configuredUrl)) {
     throw new Error("telegram_guest_webhook_not_configured");
   }
   const info = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
