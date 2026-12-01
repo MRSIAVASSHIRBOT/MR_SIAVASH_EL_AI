@@ -115,6 +115,76 @@ def render_spatial_audio(samples: Any, sample_rate: int, config: SpatialAudioCon
     return np.clip(stereo, -1.0, 1.0)
 
 
+def process_spatial_audio_bytes(
+    payload: bytes,
+    config: SpatialAudioConfig | None = None,
+    *,
+    max_input_bytes: int = 20_000_000,
+    max_output_bytes: int = 20_000_000,
+    max_duration_seconds: float = 90.0,
+) -> bytes:
+    """Process one bounded audio payload into stereo PCM-16 WAV bytes."""
+    import io
+
+    try:
+        import soundfile as sf
+    except ImportError as exc:  # pragma: no cover
+        raise SpatialAudioError(
+            "Install the audio extra: pip install 'mr-siavash-el-ai[audio]'"
+        ) from exc
+    if not isinstance(payload, bytes) or not payload:
+        raise SpatialAudioError("audio payload is empty or invalid")
+    if (
+        isinstance(max_input_bytes, bool) or not isinstance(max_input_bytes, int)
+        or max_input_bytes < 1
+        or isinstance(max_output_bytes, bool) or not isinstance(max_output_bytes, int)
+        or max_output_bytes < 1
+    ):
+        raise SpatialAudioError("audio byte limits are invalid")
+    if len(payload) > max_input_bytes:
+        raise SpatialAudioError("audio payload exceeds the configured input limit")
+    if not math.isfinite(max_duration_seconds) or not 1 <= max_duration_seconds <= 90:
+        raise SpatialAudioError("audio duration limit must be between 1 and 90 seconds")
+
+    is_wav = len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WAVE"
+    is_flac = payload.startswith(b"fLaC")
+    is_ogg = payload.startswith(b"OggS")
+    is_mp3 = payload.startswith(b"ID3") or (
+        len(payload) >= 2 and payload[0] == 0xFF and (payload[1] & 0xE0) == 0xE0
+    )
+    if not (is_wav or is_flac or is_ogg or is_mp3):
+        raise SpatialAudioError("supported audio signatures are WAV, FLAC, OGG and MP3")
+
+    settings = config or SpatialAudioConfig(max_duration_seconds=max_duration_seconds)
+    settings.validate()
+    source = io.BytesIO(payload)
+    try:
+        info = sf.info(source)
+        if info.channels not in (1, 2):
+            raise SpatialAudioError("only mono and stereo audio are supported")
+        if not 8000 <= info.samplerate <= 48000:
+            raise SpatialAudioError("audio sample rate must be between 8000 and 48000 Hz")
+        if info.duration <= 0 or info.duration > max_duration_seconds:
+            raise SpatialAudioError("audio duration exceeds the 90-second processing limit")
+        source.seek(0)
+        samples, sample_rate = sf.read(source, dtype="float32", always_2d=True)
+    except SpatialAudioError:
+        raise
+    except Exception as exc:
+        raise SpatialAudioError("audio format is not supported by the installed decoder") from exc
+
+    rendered = render_spatial_audio(samples, int(sample_rate), settings)
+    output = io.BytesIO()
+    try:
+        sf.write(output, rendered, int(sample_rate), format="WAV", subtype="PCM_16")
+    except Exception as exc:
+        raise SpatialAudioError("spatial audio WAV encoding failed") from exc
+    result = output.getvalue()
+    if not result or len(result) > max_output_bytes:
+        raise SpatialAudioError("rendered WAV exceeds the configured output limit")
+    return result
+
+
 def process_audio_file(
     input_path: str | Path,
     output_path: str | Path,
