@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import worker from "../src/index.js";
 
@@ -65,13 +65,25 @@ class InMemoryD1 {
       } : null;
     }
 
-    if (sql.startsWith("SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, expires_at FROM telegram_audio_choices WHERE request_id")) {
+    if (sql.startsWith("SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, selected_profile, expires_at FROM telegram_audio_choices WHERE request_id")) {
       const choice = this.audioChoices.find((item) => item.request_id === values[0]);
       return choice ? {
         request_id: choice.request_id,
         chat_id: choice.chat_id,
         telegram_user_id: choice.telegram_user_id,
         payload_ciphertext: choice.payload_ciphertext,
+        state: choice.state,
+        selected_profile: choice.selected_profile,
+        expires_at: choice.expires_at,
+      } : null;
+    }
+
+    if (sql.startsWith("SELECT chat_id, telegram_user_id, selected_profile, state, expires_at FROM telegram_audio_choices WHERE request_id")) {
+      const choice = this.audioChoices.find((item) => item.request_id === values[0]);
+      return choice ? {
+        chat_id: choice.chat_id,
+        telegram_user_id: choice.telegram_user_id,
+        selected_profile: choice.selected_profile,
         state: choice.state,
         expires_at: choice.expires_at,
       } : null;
@@ -207,8 +219,8 @@ class InMemoryD1 {
       return { meta: { changes: 1 } };
     }
 
-    if (sql.startsWith("UPDATE telegram_audio_choices SET state='queued'")) {
-      const [profile, callbackUpdateId, requestId, chatId, userId] = values;
+    if (sql.startsWith("UPDATE telegram_audio_choices SET state='web_ready'")) {
+      const [profile, callbackUpdateId, ttlSeconds, requestId, chatId, userId] = values;
       const choice = this.audioChoices.find((item) => item.request_id === requestId);
       if (
         !choice ||
@@ -218,28 +230,40 @@ class InMemoryD1 {
         choice.telegram_user_id !== userId
       ) return { meta: { changes: 0 } };
       Object.assign(choice, {
-        state: "queued",
+        state: "web_ready",
         selected_profile: profile,
         queued_update_id: callbackUpdateId,
+        expires_at: now + ttlSeconds,
         updated_at: now,
       });
       return { meta: { changes: 1 } };
     }
 
-    if (sql.startsWith("UPDATE telegram_audio_choices SET state='pending'")) {
-      const [requestId, callbackUpdateId] = values;
-      const choice = this.audioChoices.find((item) =>
-        item.request_id === requestId &&
-        item.queued_update_id === callbackUpdateId &&
-        item.state === "queued"
-      );
-      if (!choice) return { meta: { changes: 0 } };
-      Object.assign(choice, {
-        state: "pending",
-        selected_profile: null,
-        queued_update_id: null,
-        updated_at: now,
-      });
+    if (sql.startsWith("UPDATE telegram_audio_choices SET state='processing'")) {
+      const [requestId, chatId, userId] = values;
+      const choice = this.audioChoices.find((item) => item.request_id === requestId);
+      if (
+        !choice ||
+        choice.state !== "web_ready" ||
+        choice.expires_at <= now ||
+        choice.chat_id !== chatId ||
+        choice.telegram_user_id !== userId
+      ) return { meta: { changes: 0 } };
+      Object.assign(choice, { state: "processing", updated_at: now });
+      return { meta: { changes: 1 } };
+    }
+
+    if (sql.startsWith("UPDATE telegram_audio_choices SET state='done'")) {
+      const choice = this.audioChoices.find((item) => item.request_id === values[0]);
+      if (!choice || choice.state !== "processing") return { meta: { changes: 0 } };
+      Object.assign(choice, { state: "done", updated_at: now });
+      return { meta: { changes: 1 } };
+    }
+
+    if (sql.startsWith("UPDATE telegram_audio_choices SET state='expired'")) {
+      const choice = this.audioChoices.find((item) => item.request_id === values[0]);
+      if (!choice || !["processing", "web_ready"].includes(choice.state)) return { meta: { changes: 0 } };
+      Object.assign(choice, { state: "expired", updated_at: now });
       return { meta: { changes: 1 } };
     }
 
