@@ -1202,6 +1202,9 @@ export default {
         if (env.TELEGRAM_RUNTIME_MODE === "native") {
           const delegated = await handleNativeBridgeCommand(env, update);
           if (!delegated) await handleNativeTelegramUpdate(env, update);
+        } else if (update.inline_query) {
+          // Inline queries are independent of the legacy message bridge.
+          await handleNativeTelegramUpdate(env, update);
         } else {
           await handleTelegramMessage(env, update);
         }
