@@ -937,6 +937,24 @@ class TaskPlanStore:
         return step_id, tuple(normalized), verification.strip()
 
     @classmethod
+    def validate_plan_contract_for_preview(
+        cls,
+        contract: object,
+        legacy_steps: object,
+    ) -> None:
+        """Validate an ephemeral Hub contract without creating or persisting a TaskPlan."""
+        if not isinstance(legacy_steps, list) or not (
+            MIN_TASK_PLAN_STEPS <= len(legacy_steps) <= MAX_TASK_PLAN_STEPS
+        ):
+            raise TaskPlanError("Hub plan preview steps are invalid")
+        descriptions: list[str] = []
+        for item in legacy_steps:
+            if not isinstance(item, dict) or set(item) != {"description"}:
+                raise TaskPlanError("Hub plan preview step projection is invalid")
+            descriptions.append(cls._validate_description(item.get("description")))
+        cls._validate_plan_contract(contract, descriptions)
+
+    @classmethod
     def _validate_plan_contract(
         cls,
         contract: object,
