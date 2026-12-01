@@ -25,14 +25,29 @@ class SpatialAudioConfig:
     max_input_bytes: int = 100 * 1024 * 1024
 
     def validate(self) -> None:
-        if not math.isfinite(self.rotation_seconds) or not 0.5 <= self.rotation_seconds <= 120:
+        numeric_values = (
+            self.rotation_seconds,
+            self.wet,
+            self.max_duration_seconds,
+        )
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in numeric_values
+        ):
+            raise SpatialAudioError("audio configuration values must be finite numbers")
+        if not 0.5 <= self.rotation_seconds <= 120:
             raise SpatialAudioError("rotation_seconds must be between 0.5 and 120")
-        if not math.isfinite(self.wet) or not 0 <= self.wet <= 0.35:
+        if not 0 <= self.wet <= 0.35:
             raise SpatialAudioError("wet must be between 0 and 0.35")
-        if not math.isfinite(self.max_duration_seconds) or not 1 <= self.max_duration_seconds <= 180:
+        if not 1 <= self.max_duration_seconds <= 180:
             raise SpatialAudioError("max_duration_seconds must be between 1 and 180")
-        if self.max_input_bytes < 1:
-            raise SpatialAudioError("max_input_bytes must be positive")
+        if (
+            isinstance(self.max_input_bytes, bool)
+            or not isinstance(self.max_input_bytes, int)
+            or self.max_input_bytes < 1
+        ):
+            raise SpatialAudioError("max_input_bytes must be a positive integer")
 
 
 def _fractional_delay(signal: Any, delay_samples: Any, numpy: Any) -> Any:
@@ -143,7 +158,12 @@ def process_spatial_audio_bytes(
         raise SpatialAudioError("audio byte limits are invalid")
     if len(payload) > max_input_bytes:
         raise SpatialAudioError("audio payload exceeds the configured input limit")
-    if not math.isfinite(max_duration_seconds) or not 1 <= max_duration_seconds <= 90:
+    if (
+        isinstance(max_duration_seconds, bool)
+        or not isinstance(max_duration_seconds, (int, float))
+        or not math.isfinite(max_duration_seconds)
+        or not 1 <= max_duration_seconds <= 90
+    ):
         raise SpatialAudioError("audio duration limit must be between 1 and 90 seconds")
 
     is_wav = len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WAVE"
@@ -166,6 +186,12 @@ def process_spatial_audio_bytes(
             raise SpatialAudioError("audio sample rate must be between 8000 and 48000 Hz")
         if info.duration <= 0 or info.duration > max_duration_seconds:
             raise SpatialAudioError("audio duration exceeds the 90-second processing limit")
+        if isinstance(info.frames, bool) or not isinstance(info.frames, int) or info.frames < 1:
+            raise SpatialAudioError("audio frame count is invalid")
+        # PCM-16 stereo WAV requires four bytes per frame plus its fixed header.
+        # Reject oversized output from metadata before allocating decoded samples.
+        if info.frames * 4 + 44 > max_output_bytes:
+            raise SpatialAudioError("rendered WAV would exceed the configured output limit")
         source.seek(0)
         samples, sample_rate = sf.read(source, dtype="float32", always_2d=True)
     except SpatialAudioError:
