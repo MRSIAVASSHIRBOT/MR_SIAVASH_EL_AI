@@ -51,12 +51,23 @@ class MemoryD1 {
               .filter((item) => item.owner_scope === scope)
               .sort((a, b) => b.created_at - a.created_at)
               .slice(0, limit)
-              .map(({ role, payload_ciphertext }) => ({ role, payload_ciphertext })),
+              .map(({ role, payload_ciphertext, created_at }) => ({ role, payload_ciphertext, created_at })),
           };
         }
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("COUNT(*) AS total_messages")) {
+          const [scope] = this.values;
+          const rows = db.messages.filter((item) => item.owner_scope === scope);
+          return {
+            total_messages: rows.length,
+            user_messages: rows.filter((item) => item.role === "user").length,
+            assistant_messages: rows.filter((item) => item.role === "assistant").length,
+            first_message_at: rows.length ? Math.min(...rows.map((item) => item.created_at)) : null,
+            last_message_at: rows.length ? Math.max(...rows.map((item) => item.created_at)) : null,
+          };
+        }
         if (sql.includes("SELECT payload_ciphertext FROM native_conversation_messages")) {
           const [scope, updateId] = this.values;
           const row = db.messages.find((item) =>
@@ -106,6 +117,191 @@ function environment(db = new MemoryD1()) {
     NATIVE_DB: db,
   };
 }
+
+
+test("owner /me shows only the current sender profile and this bot's stored conversation counts", async () => {
+  const db = new MemoryD1();
+  db.messages.push(
+    { owner_scope: "owner", update_id: 1, role: "user", payload_ciphertext: await encryptConversationPayload("سلام", KEY), created_at: 1800000000 },
+    { owner_scope: "owner", update_id: 1, role: "assistant", payload_ciphertext: await encryptConversationPayload("درود", KEY), created_at: 1800000001 },
+    { owner_scope: "other", update_id: 2, role: "user", payload_ciphertext: "not-readable", created_at: 1700000000 },
+  );
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/me", {
+    from: { id: OWNER_ID, first_name: "Siavash", last_name: "Bot", username: "MR_SIAVASH_IR_BOT", language_code: "fa" },
+  }), { sendMessage: async (_env, _chatId, text) => sent.push(text) });
+  assert.equal(result.status, "profile_shown");
+  assert.match(sent[0], /Siavash Bot/);
+  assert.match(sent[0], /@MR_SIAVASH_IR_BOT/);
+  assert.match(sent[0], /شناسه عددی خودت/);
+  assert.match(sent[0], /پیام‌های ثبت‌شده شما: 1/);
+  assert.match(sent[0], /پاسخ‌های ثبت‌شده EL_AI: 1/);
+  assert.match(sent[0], /فقط آرشیو خصوصی همین ربات/);
+  assert.doesNotMatch(sent[0], /not-readable/);
+  assert.match(sent[0], /تاریخ ساخت حساب: از Bot API قابل دریافت نیست/);
+});
+
+test("owner /search searches only the encrypted private EL_AI archive and returns bounded excerpts", async () => {
+  const db = new MemoryD1();
+  db.messages.push(
+    { owner_scope: "owner", update_id: 1, role: "user", payload_ciphertext: await encryptConversationPayload("یادگیری پایتون و طراحی پروژه", KEY), created_at: 1800000000 },
+    { owner_scope: "owner", update_id: 2, role: "assistant", payload_ciphertext: await encryptConversationPayload("برای پایتون از تمرین شروع کن", KEY), created_at: 1800000100 },
+    { owner_scope: "other", update_id: 3, role: "user", payload_ciphertext: await encryptConversationPayload("پایتون محرمانه", KEY), created_at: 1800000200 },
+  );
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/search پایتون"), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "archive_search_completed");
+  assert.equal(result.matches, 2);
+  assert.match(sent[0], /یادگیری پایتون/);
+  assert.match(sent[0], /برای پایتون/);
+  assert.doesNotMatch(sent[0], /پایتون محرمانه/);
+  assert.match(sent[0], /آرشیو خصوصی همین ربات/);
+});
+
+test("public users cannot access owner profile or archive search", async () => {
+  const sent = [];
+  const deps = { sendMessage: async (_env, _chatId, text) => sent.push(text) };
+  const profile = await handleNativeTelegramUpdate(environment(), {
+    update_id: 520, message: { text: "/me", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, deps);
+  const search = await handleNativeTelegramUpdate(environment(), {
+    update_id: 521, message: { text: "/search private", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, deps);
+  assert.equal(profile.status, "owner_only");
+  assert.equal(search.status, "owner_only");
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every((text) => /فقط برای مالک/.test(text)));
+});
+
+test("phone command validates E.164 structure without attempting identity lookup", async () => {
+  const sent = [];
+  let apiCalls = 0;
+  const deps = {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async () => { apiCalls += 1; throw new Error("must not be called"); },
+  };
+  const valid = await handleNativeTelegramUpdate(environment(), update("/number +49 (151) 12345678"), deps);
+  const invalid = await handleNativeTelegramUpdate(environment(), update("/number 004915112345678"), deps);
+  assert.equal(valid.status, "phone_format_valid");
+  assert.equal(invalid.status, "invalid_phone_format");
+  assert.match(sent[0], /قالب بین‌المللی E\.164 سازگار است/);
+  assert.match(sent[0], /مالکیت، هویت، موقعیت یا فعال‌بودن شماره بررسی نمی‌شود/);
+  assert.equal(apiCalls, 0);
+});
+
+test("username check resolves public groups/channels only, not person accounts or username history", async () => {
+  const sent = [];
+  const deps = {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async (_env, method, params) => {
+      assert.equal(method, "getChat");
+      assert.equal(params.chat_id, "@public_room");
+      return { id: -1001234567890, type: "channel", title: "Public Room", username: "public_room" };
+    },
+  };
+  const result = await handleNativeTelegramUpdate(environment(), update("/uchk @public_room"), deps);
+  assert.equal(result.status, "public_chat_resolved");
+  assert.match(sent[0], /Public Room/);
+  assert.match(sent[0], /@public_room/);
+  assert.match(sent[0], /فقط اطلاعات عمومی فعلی/);
+  assert.doesNotMatch(sent[0], /تاریخچه نام/);
+});
+
+test("group stats require both the bot and owner to be administrators and expose counts only", async () => {
+  const sent = [];
+  const calls = [];
+  const deps = {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getChat") return { id: -1001234567890, type: "supergroup", title: "Study Group", username: "study_group", description: "Public study room" };
+      if (method === "getMe") return { id: 777 };
+      if (method === "getChatMember") return { status: "administrator" };
+      if (method === "getChatMemberCount") return 64;
+      if (method === "getChatAdministrators") return [
+        { status: "creator", user: { id: 1, username: "private_admin" } },
+        { status: "administrator", user: { id: 2, username: "another_admin" } },
+      ];
+      throw new Error("unexpected method");
+    },
+  };
+  const result = await handleNativeTelegramUpdate(environment(), update("/gpinfo @study_group"), deps);
+  assert.equal(result.status, "group_info_shown");
+  assert.equal(result.member_count, 64);
+  assert.match(sent[0], /تعداد اعضا: 64/);
+  assert.match(sent[0], /تعداد مدیران: 2/);
+  assert.doesNotMatch(sent[0], /private_admin|another_admin/);
+  assert.ok(calls.some((call) => call.method === "getChatMember" && call.params.user_id === OWNER_ID));
+  assert.ok(calls.some((call) => call.method === "getChatMember" && call.params.user_id === 777));
+});
+
+test("group stats do not enumerate data unless both bot and owner admin checks pass", async () => {
+  const sent = [];
+  const calls = [];
+  const deps = {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async (_env, method) => {
+      calls.push(method);
+      if (method === "getChat") return { id: -1001234567890, type: "supergroup", title: "Private Study" };
+      if (method === "getMe") return { id: 777 };
+      if (method === "getChatMember") return { status: "member" };
+      throw new Error("member counts must not be queried");
+    },
+  };
+  const result = await handleNativeTelegramUpdate(environment(), update("/gpinfo @study_group"), deps);
+  assert.equal(result.status, "chat_admin_required");
+  assert.ok(!calls.includes("getChatMemberCount"));
+  assert.ok(!calls.includes("getChatAdministrators"));
+  assert.match(sent[0], /هم خود ربات و هم حساب مالک/);
+});
+
+test("sticker updates return pack metadata without file identifiers or creator identity", async () => {
+  const sent = [];
+  const calls = [];
+  const result = await handleNativeTelegramUpdate(environment(), update(undefined, {
+    sticker: {
+      file_id: "secret-file-id", file_unique_id: "secret-unique-id", set_name: "CatsPack",
+      emoji: "🐱", width: 512, height: 512, is_animated: true,
+    },
+  }), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getStickerSet") return {
+        title: "Cats Pack", name: "CatsPack",
+        stickers: [{ file_id: "must-not-be-shown" }],
+        creator: { username: "creator_private" },
+      };
+      throw new Error("unexpected method");
+    },
+  });
+  assert.equal(result.status, "sticker_info_shown");
+  assert.equal(calls[0].method, "getStickerSet");
+  assert.equal(calls[0].params.name, "CatsPack");
+  assert.match(sent[0], /Cats Pack/);
+  assert.match(sent[0], /تعداد استیکرهای بسته: 1/);
+  assert.match(sent[0], /شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود/);
+  assert.doesNotMatch(sent[0], /secret-file-id|must-not-be-shown|creator_private/);
+});
+
+test("owner menu uses a persistent command keyboard without exposing it to public users", async () => {
+  const ownerSent = [];
+  const owner = await handleNativeTelegramUpdate(environment(), update("/menu"), {
+    sendMessage: async (_env, _chatId, text, replyMarkup) => ownerSent.push({ text, replyMarkup }),
+  });
+  assert.equal(owner.status, "menu_shown");
+  assert.equal(ownerSent[0].replyMarkup.resize_keyboard, true);
+  assert.equal(ownerSent[0].replyMarkup.keyboard.flat().some((button) => button.text === "/me"), true);
+
+  const publicSent = [];
+  const publicResult = await handleNativeTelegramUpdate(environment(), {
+    update_id: 522, message: { text: "/menu", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, { sendMessage: async (_env, _chatId, text, replyMarkup) => publicSent.push({ text, replyMarkup }) });
+  assert.equal(publicResult.status, "owner_only");
+  assert.equal(publicSent[0].replyMarkup, undefined);
+});
 
 test("parses Telegram commands with optional bot suffix", () => {
   assert.deepEqual(parseNativeCommand("/help@sample_bot now"), {
