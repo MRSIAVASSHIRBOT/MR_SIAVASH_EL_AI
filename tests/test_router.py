@@ -116,6 +116,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert len(list_capabilities(include_aliases=False)) == 56
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
     assert sum(item.status == "implemented" for item in CATALOGUE) == 6
+    assert next(item for item in CATALOGUE if item.id == 1).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 2).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 48).status == "implemented"
@@ -131,7 +132,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 16).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 18).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 20).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 48})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
@@ -141,6 +142,7 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "تعداد موارد: 58" in owner_view
     assert "تعداد موارد: 56" in public_view
     assert "وضعیت هر مورد جداگانه مشخص شده" in owner_view
+    assert "1. Telegram Inline Mode — نیازمند پیکربندی" in owner_view
     assert "7. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
     assert "48. اعتبارسنجی الگوریتمی کد ملی — فعال" in owner_view
     assert "22. یادداشت برچسب‌دار — فعال" in owner_view
