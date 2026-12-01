@@ -103,6 +103,14 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/pair CODE`: exchange a five-minute, one-time Hub pairing code and store credentials in the OS credential vault.
 - `/owner`: confirm that the sender is the configured owner.
 - `/preferences`: manage the owner's local consent-based profile (language, response style, explanation level, learning mode, goals, timezone, export and deletion). Available in local polling mode; profile data is not sent to Hub or the public Gateway by this feature.
+- `/me` and `/user`: show the invoking owner's own Telegram fields plus counts from the private EL_AI conversation archive; account creation date and whole-Telegram statistics are not exposed by the Bot API.
+- `/stats`: show counts and first/last timestamps for the same EL_AI archive.
+- `/search QUERY`: search up to 500 recent encrypted owner-private messages stored by this bot; this is not a search across Telegram groups or other users' histories.
+- `/gpinfo @GROUP`: read group/channel title, member count and administrator count only after both the bot and the owner are verified as administrators.
+- `/uchk @GROUP`: resolve current public group/channel metadata only; it does not search people's username history or identify user accounts.
+- `/number +E164`: validate phone-number formatting only. It never identifies the subscriber, location, owner or active status.
+- `/sticker`: send a sticker to inspect its safe metadata and public pack title/count; file identifiers and creator identity are not disclosed.
+- `/menu`: show the owner's persistent command keyboard. Group chats remain outside the native runtime; group statistics require explicit Telegram admin access.
 - `/hub`: check the paired Hub connection.
 - `/tasks [STATUS] [CURSOR]`: list this paired bot's tasks with bounded cursor-based pagination.
 - `/task TYPE | DESCRIPTION`: submit a task through Hub policy and idempotency controls.

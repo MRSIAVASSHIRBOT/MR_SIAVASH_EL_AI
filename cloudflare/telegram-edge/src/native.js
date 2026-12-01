@@ -2,6 +2,20 @@ const MAX_MESSAGE_CHARS = 2000;
 const MAX_REPLY_CHARS = 3500;
 const MAX_CONTEXT_MESSAGES = 8;
 const MAX_CONTEXT_MESSAGE_CHARS = 1600;
+const MAX_ARCHIVE_SEARCH_ROWS = 500;
+const MAX_ARCHIVE_SEARCH_RESULTS = 6;
+const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet"]);
+const OWNER_MENU_REPLY_MARKUP = {
+  keyboard: [
+    [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
+    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/number" }],
+    [{ text: "/sticker" }, { text: "/tasks" }, { text: "/help" }],
+  ],
+  resize_keyboard: true,
+  is_persistent: true,
+  input_field_placeholder: "انتخاب فرمان",
+};
 const MAX_AI_REQUESTS_PER_MINUTE = 8;
 const MAX_GLOBAL_AI_REQUESTS_PER_MINUTE = 60;
 const NATIVE_POLL_DELIVERY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
@@ -81,6 +95,15 @@ export function parseNativePollCommand(text) {
   };
 }
 
+function safeTelegramLabel(value, maxLength = 64) {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLength);
+}
+
+function safeStickerDimensions(value) {
+  return Number.isSafeInteger(value) && value > 0 && value <= 8192 ? value : null;
+}
+
 export function authorizeNativeMessage(update, ownerId) {
   const message = update?.message;
   const expectedOwner = typeof ownerId === "string" ? ownerId : String(ownerId ?? "");
@@ -98,7 +121,7 @@ export function authorizeNativeMessage(update, ownerId) {
   ) {
     return null;
   }
-  const attachmentFields = ["document", "photo", "audio", "voice"].filter(field => Boolean(message[field]));
+  const attachmentFields = ["document", "photo", "audio", "voice", "sticker"].filter(field => Boolean(message[field]));
   const hasAttachment = attachmentFields.length > 0;
   if (attachmentFields.length > 1) return null;
   const textSource = typeof message.text === "string"
@@ -112,12 +135,43 @@ export function authorizeNativeMessage(update, ownerId) {
     const code = character.codePointAt(0);
     return (code < 32 && character !== "\n" && character !== "\t") || code === 127;
   })) return null;
+  const rawProfile = message.from || {};
+  const rawUsername = typeof rawProfile.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(rawProfile.username)
+    ? rawProfile.username
+    : null;
+  const rawLanguage = typeof rawProfile.language_code === "string" && /^[A-Za-z-]{2,16}$/.test(rawProfile.language_code)
+    ? rawProfile.language_code
+    : null;
+  const rawSticker = message.sticker && typeof message.sticker === "object" && !Array.isArray(message.sticker)
+    ? message.sticker
+    : null;
+  const sticker = rawSticker ? {
+    setName: typeof rawSticker.set_name === "string" && /^[A-Za-z0-9_]{1,128}$/.test(rawSticker.set_name)
+      ? rawSticker.set_name
+      : null,
+    emoji: safeTelegramLabel(rawSticker.emoji, 16) || null,
+    width: safeStickerDimensions(rawSticker.width),
+    height: safeStickerDimensions(rawSticker.height),
+    isAnimated: rawSticker.is_animated === true,
+    isVideo: rawSticker.is_video === true,
+    customEmojiId: typeof rawSticker.custom_emoji_id === "string" && /^\d{1,32}$/.test(rawSticker.custom_emoji_id)
+      ? rawSticker.custom_emoji_id
+      : null,
+  } : null;
   return {
     chatId,
     userId,
     updateId: Number.isSafeInteger(update.update_id) ? update.update_id : null,
     text,
     isOwner: String(userId) === expectedOwner,
+    profile: {
+      id: userId,
+      firstName: safeTelegramLabel(rawProfile.first_name, 64),
+      lastName: safeTelegramLabel(rawProfile.last_name, 64),
+      username: rawUsername,
+      languageCode: rawLanguage,
+    },
+    sticker,
   };
 }
 
@@ -291,7 +345,7 @@ export function buildAiMessages(history, currentText) {
   ];
 }
 
-async function sendTelegramMessage(env, chatId, text) {
+async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined) {
   const response = await fetch(
     `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
     {
@@ -301,6 +355,7 @@ async function sendTelegramMessage(env, chatId, text) {
         chat_id: chatId,
         text: String(text).slice(0, MAX_REPLY_CHARS),
         disable_web_page_preview: true,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
       signal: AbortSignal.timeout(8000),
       // Never forward the bot token to a redirect target.
@@ -314,9 +369,9 @@ async function sendTelegramMessage(env, chatId, text) {
   if (!response.ok || !data?.ok) throw new Error("telegram_delivery_failed");
 }
 
-async function reply(env, chatId, text, deps) {
+async function reply(env, chatId, text, deps, replyMarkup = undefined) {
   const sender = deps?.sendMessage || sendTelegramMessage;
-  await sender(env, chatId, text);
+  await sender(env, chatId, text, replyMarkup);
 }
 
 async function sendTelegramPoll(env, payload, deps) {
@@ -771,6 +826,226 @@ async function cancelReminder(env, message, deps, nowMs) {
   return { status: "reminder_cancelled", id: reminderId };
 }
 
+
+async function callTelegramLookupApi(env, method, params, deps) {
+  if (!TELEGRAM_LOOKUP_METHODS.has(method)) throw new Error("telegram_method_not_allowed");
+  if (typeof deps?.telegramMethod === "function") return deps.telegramMethod(env, method, params);
+  if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) throw new Error("telegram_api_not_configured");
+  const response = await fetch(
+    "https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(params || {}),
+      signal: AbortSignal.timeout(8000),
+      redirect: "manual",
+    },
+  );
+  if (response.status >= 300 && response.status < 400) throw new Error("telegram_lookup_redirect_rejected");
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || data.ok !== true) throw new Error("telegram_lookup_failed");
+  return data.result;
+}
+
+function isTelegramChatAdministrator(member) {
+  return member && (member.status === "creator" || member.status === "administrator");
+}
+
+function parseTelegramChatTarget(value) {
+  if (typeof value !== "string") return null;
+  const target = value.trim();
+  if (/^@[A-Za-z0-9_]{5,32}$/.test(target)) return target;
+  if (/^-100[0-9]{5,16}$/.test(target)) return target;
+  return null;
+}
+
+function telegramChatTypeLabel(type) {
+  if (type === "group") return "گروه";
+  if (type === "supergroup") return "سوپرگروه";
+  if (type === "channel") return "کانال";
+  return "نامشخص";
+}
+
+async function handleOwnProfile(env, message, deps, statsOnly = false) {
+  const profile = message.profile || {};
+  let stats = null;
+  if (env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function") {
+    try {
+      stats = await env.NATIVE_DB.prepare(
+        "SELECT COUNT(*) AS total_messages, SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) AS user_messages, SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END) AS assistant_messages, MIN(created_at) AS first_message_at, MAX(created_at) AS last_message_at FROM native_conversation_messages WHERE owner_scope = ?",
+      ).bind(OWNER_SCOPE).first();
+    } catch { stats = null; }
+  }
+  const totalMessages = Number(stats?.total_messages || 0);
+  const lines = statsOnly ? ["📊 آمار گفت‌وگوی خصوصی با EL_AI"] : [
+    "👤 کارت اطلاعات حساب خودت",
+    "نام: " + ([profile.firstName, profile.lastName].filter(Boolean).join(" ") || "ثبت نشده"),
+    "نام کاربری: " + (profile.username ? "@" + profile.username : "تنظیم نشده"),
+    "شناسه عددی خودت: " + String(message.userId),
+    "زبان تلگرام: " + (profile.languageCode || "ارسال نشده"),
+    "تاریخ ساخت حساب: از Bot API قابل دریافت نیست.",
+    "",
+    "📊 آمار گفت‌وگوی خصوصی با EL_AI",
+  ];
+  if (stats) {
+    lines.push("پیام‌های ثبت‌شده شما: " + Number(stats.user_messages || 0));
+    lines.push("پاسخ‌های ثبت‌شده EL_AI: " + Number(stats.assistant_messages || 0));
+    lines.push("مجموع رکوردها: " + totalMessages);
+    lines.push("اولین رکورد: " + (stats.first_message_at ? formatUtcTimestamp(Number(stats.first_message_at)) : "هنوز ثبت نشده"));
+    lines.push("آخرین رکورد: " + (stats.last_message_at ? formatUtcTimestamp(Number(stats.last_message_at)) : "هنوز ثبت نشده"));
+  } else lines.push("آمار فعلاً در دسترس نیست.");
+  lines.push("این آمار فقط آرشیو خصوصی همین ربات را پوشش می‌دهد، نه کل پیام‌های تلگرام یا گروه‌ها.");
+  await reply(env, message.chatId, lines.join("\n"), deps);
+  return { status: "profile_shown", stored_messages: totalMessages };
+}
+
+async function handleArchiveSearch(env, message, deps) {
+  const query = commandArgumentText(message.text);
+  if (!query || query.length > MAX_ARCHIVE_SEARCH_QUERY_CHARS || /[\u0000-\u001f\u007f]/.test(query)) {
+    await reply(env, message.chatId, "روش استفاده: /search متن موردنظر (حداکثر ۸۰ نویسه)", deps);
+    return { status: "invalid_search" };
+  }
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function" || !env.QUEUE_ENCRYPTION_KEY) {
+    await reply(env, message.chatId, "آرشیو خصوصی در دسترس نیست.", deps);
+    return { status: "unavailable" };
+  }
+  try {
+    const result = await env.NATIVE_DB.prepare(
+      "SELECT role, payload_ciphertext, created_at FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
+    ).bind(OWNER_SCOPE, MAX_ARCHIVE_SEARCH_ROWS).all();
+    const rows = Array.isArray(result?.results) ? result.results : [];
+    const normalizedQuery = query.toLocaleLowerCase();
+    const matches = [];
+    for (const row of rows) {
+      if (row.role !== "user" && row.role !== "assistant") continue;
+      const content = await decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+      const index = content.toLocaleLowerCase().indexOf(normalizedQuery);
+      if (index < 0) continue;
+      const start = Math.max(0, index - 55);
+      const excerpt = content.slice(start, Math.min(content.length, index + query.length + 105)).replace(/\s+/g, " ");
+      matches.push(
+        (row.role === "user" ? "شما" : "EL_AI") + " | " + formatUtcTimestamp(Number(row.created_at)) +
+        "\n" + (start > 0 ? "…" : "") + excerpt + (start + excerpt.length < content.length ? "…" : ""),
+      );
+      if (matches.length >= MAX_ARCHIVE_SEARCH_RESULTS) break;
+    }
+    const response = matches.length
+      ? "🔎 نتیجه جست‌وجو در آرشیو خصوصی همین ربات (" + matches.length + " مورد از حداکثر " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر):\n\n" + matches.join("\n\n")
+      : "در " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر آرشیو خصوصی EL_AI موردی پیدا نشد.";
+    await reply(env, message.chatId, response, deps);
+    return { status: "archive_search_completed", matches: matches.length };
+  } catch {
+    await reply(env, message.chatId, "خواندن آرشیو انجام نشد؛ داده‌ای خارج از محدوده خصوصی بررسی نشد.", deps);
+    return { status: "archive_search_failed" };
+  }
+}
+
+async function handleGroupLookup(env, message, deps, requireAdmin = false) {
+  const rawTarget = commandArgumentText(message.text).split(/\s+/, 1)[0] || "";
+  const target = parseTelegramChatTarget(rawTarget);
+  if (!target) {
+    await reply(env, message.chatId,
+      requireAdmin
+        ? "روش استفاده: /gpinfo @public_group یا شناسه عددی سوپرگروه (فقط با دسترسی مدیریتی)"
+        : "روش استفاده: /uchk @public_group_or_channel — فقط نام عمومی گروه یا کانال",
+      deps);
+    return { status: "invalid_chat_target" };
+  }
+  try {
+    const chat = await callTelegramLookupApi(env, "getChat", { chat_id: target }, deps);
+    if (!chat || !["group", "supergroup", "channel"].includes(chat.type)) {
+      await reply(env, message.chatId, "این شناسه به یک گروه یا کانال قابل‌نمایش عمومی اشاره نمی‌کند.", deps);
+      return { status: "unsupported_chat_type" };
+    }
+    const title = safeTelegramLabel(chat.title, 120) || "بدون عنوان";
+    const username = typeof chat.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(chat.username)
+      ? "@" + chat.username : "عمومی نیست";
+    if (!requireAdmin) {
+      await reply(env, message.chatId,
+        "🔎 بررسی نام عمومی گروه/کانال\nعنوان: " + title +
+        "\nنام کاربری فعلی: " + username +
+        "\nنوع: " + telegramChatTypeLabel(chat.type) +
+        "\nاین فقط اطلاعات عمومی فعلی است؛ تاریخچه نام‌های قبلی افراد یا اطلاعات حساب اشخاص جست‌وجو نمی‌شود.",
+        deps);
+      return { status: "public_chat_resolved" };
+    }
+    const bot = await callTelegramLookupApi(env, "getMe", {}, deps);
+    if (!Number.isSafeInteger(bot?.id) || bot.id <= 0) throw new Error("telegram_bot_identity_unavailable");
+    const [botMember, ownerMember] = await Promise.all([
+      callTelegramLookupApi(env, "getChatMember", { chat_id: chat.id, user_id: bot.id }, deps),
+      callTelegramLookupApi(env, "getChatMember", { chat_id: chat.id, user_id: message.userId }, deps),
+    ]);
+    if (!isTelegramChatAdministrator(botMember) || !isTelegramChatAdministrator(ownerMember)) {
+      await reply(env, message.chatId,
+        "برای گزارش مدیریتی، هم خود ربات و هم حساب مالک باید در همان گروه/کانال مدیر باشند. هیچ فهرست عضوی خوانده نشد.",
+        deps);
+      return { status: "chat_admin_required" };
+    }
+    const [memberCount, administrators] = await Promise.all([
+      callTelegramLookupApi(env, "getChatMemberCount", { chat_id: chat.id }, deps),
+      callTelegramLookupApi(env, "getChatAdministrators", { chat_id: chat.id }, deps),
+    ]);
+    const adminCount = Array.isArray(administrators) ? administrators.length : null;
+    const description = safeTelegramLabel(chat.description, 240);
+    const lines = [
+      "📊 گزارش گروه/کانال",
+      "عنوان: " + title,
+      "نام کاربری: " + username,
+      "نوع: " + telegramChatTypeLabel(chat.type),
+      "شناسه گروه/کانال: " + String(chat.id),
+      "تعداد اعضا: " + (Number.isSafeInteger(memberCount) && memberCount >= 0 ? memberCount : "نامشخص"),
+      "تعداد مدیران: " + (adminCount === null ? "نامشخص" : adminCount),
+    ];
+    if (description) lines.push("توضیحات: " + description);
+    lines.push("فقط شمار اعضا و مدیران گزارش شده؛ نام یا شناسه اعضا استخراج نشده است.");
+    await reply(env, message.chatId, lines.join("\n"), deps);
+    return { status: "group_info_shown", member_count: Number.isSafeInteger(memberCount) ? memberCount : null };
+  } catch {
+    await reply(env, message.chatId, "اطلاعات گروه/کانال قابل دریافت نیست. دسترسی ربات، عمومی‌بودن مقصد و تنظیمات تلگرام را بررسی کن.", deps);
+    return { status: "group_lookup_failed" };
+  }
+}
+
+async function handlePhoneSyntaxCheck(env, message, deps) {
+  const input = commandArgumentText(message.text);
+  const normalized = input.replace(/[()\s-]/g, "");
+  if (!/^\+[1-9][0-9]{7,14}$/.test(normalized)) {
+    await reply(env, message.chatId, "فرمت معتبر نیست. شماره را با کد کشور و قالب E.164 وارد کن؛ نمونه: +4915112345678", deps);
+    return { status: "invalid_phone_format" };
+  }
+  await reply(env, message.chatId,
+    "✅ ساختار شماره با قالب بین‌المللی E.164 سازگار است (" + (normalized.length - 1) + " رقم).\nاین بررسی فقط قالب را می‌سنجد؛ مالکیت، هویت، موقعیت یا فعال‌بودن شماره بررسی نمی‌شود.",
+    deps);
+  return { status: "phone_format_valid" };
+}
+
+async function handleStickerInfo(env, message, deps) {
+  const sticker = message.sticker;
+  if (!sticker) {
+    await reply(env, message.chatId, "برای دریافت مشخصات، یک استیکر را مستقیماً برای ربات بفرست.", deps);
+    return { status: "sticker_expected" };
+  }
+  let stickerSet = null;
+  if (sticker.setName) {
+    try { stickerSet = await callTelegramLookupApi(env, "getStickerSet", { name: sticker.setName }, deps); }
+    catch { stickerSet = null; }
+  }
+  const lines = [
+    "🎨 مشخصات استیکر",
+    "ایموجی: " + (sticker.emoji || "ثبت نشده"),
+    "ابعاد: " + (sticker.width && sticker.height ? sticker.width + " × " + sticker.height : "نامشخص"),
+    "قالب: " + (sticker.isVideo ? "ویدئویی" : sticker.isAnimated ? "متحرک" : "ثابت"),
+    "شناسه بسته: " + (sticker.setName || "بدون بسته قابل‌شناسایی"),
+  ];
+  if (stickerSet) {
+    lines.push("عنوان بسته: " + (safeTelegramLabel(stickerSet.title, 120) || "ثبت نشده"));
+    lines.push("تعداد استیکرهای بسته: " + (Array.isArray(stickerSet.stickers) ? stickerSet.stickers.length : "نامشخص"));
+  } else if (sticker.setName) lines.push("اطلاعات بسته از Bot API دریافت نشد.");
+  lines.push("شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود؛ Bot API نیز هویت سازنده را در این پاسخ تضمین نمی‌کند.");
+  await reply(env, message.chatId, lines.join("\n"), deps);
+  return { status: "sticker_info_shown" };
+}
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const inlineQuery = authorizeNativeInlineQuery(update);
   if (inlineQuery) {
@@ -785,12 +1060,18 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const { command } = parseNativeCommand(message.text);
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   if (command === "/start") {
-    await reply(env, message.chatId, "سلام ✨ دستیار مستقل MR_SIAVASH_EL_AI فعال است. برای راهنما /help را بفرست.", deps);
+    await reply(
+      env,
+      message.chatId,
+      "سلام ✨ دستیار مستقل MR_SIAVASH_EL_AI فعال است. برای نمایش منوی فرمان‌ها /menu را بفرست.",
+      deps,
+      message.isOwner ? OWNER_MENU_REPLY_MARKUP : undefined,
+    );
     return { status: "replied" };
   }
   if (command === "/help") {
     const publicHelp = "امکانات عمومی ربات:\n/start — شروع\n/help — راهنما\n/status — وضعیت سرویس\n\nیک پیام متنی معمولی بفرست تا با دستیار هوش مصنوعی گفت‌وگو کنی. پیام‌های حساب‌های عمومی در پایگاه دادهٔ ربات ذخیره نمی‌شوند و تاریخچهٔ خصوصی مالک برای آن‌ها قابل‌دسترسی نیست.\n\nاین نسخه فقط در گفت‌وگوی خصوصی فعال است؛ گروه‌ها پشتیبانی نمی‌شوند.";
-    const ownerHelp = "فرمان‌های مالک:\n/start — شروع\n/help — راهنما\n/status — وضعیت\n/clear — پاک‌کردن تاریخچه گفت‌وگوی مالک\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n\n/queue — وضعیت صف اتصال محلی\n/pair CODE — جفت‌سازی یک‌بارمصرف با HUB\n/hub — وضعیت اتصال HUB\n/tools — فهرست قابلیت‌های HUB\n/doctor — گزارش سلامت EL_AI\n/winstatus — وضعیت عامل محلی ویندوز\n/wintasks [1 تا 15] — وظایف زمان‌بندی‌شده ویندوز\n\nفرمان‌های HUB و EL_AGENT از صف رمزگذاری‌شده عبور می‌کنند. برای پاسخ آن‌ها باید مصرف‌کننده محلی EL_AI اجرا باشد؛ خاموشی رایانه هسته ابری ربات را متوقف نمی‌کند.\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nگفت‌وگوی مالک با تاریخچهٔ رمزگذاری‌شدهٔ جداگانه ادامه می‌یابد.";
+    const ownerHelp = "فرمان‌های مالک:\n/start — شروع\n/help — راهنما\n/menu — نمایش منوی دکمه‌ای\n/me یا /user — کارت اطلاعات حساب خودت\n/stats — آمار آرشیو خصوصی همین ربات\n/search QUERY — جست‌وجو فقط در گفت‌وگوی خصوصی ذخیره‌شده با EL_AI\n/gpinfo @GROUP — آمار گروه/کانال؛ نیازمند مدیر بودن ربات و مالک\n/uchk @GROUP — بررسی نام عمومی گروه/کانال، نه تاریخچه نام اشخاص\n/number +E164 — اعتبارسنجی قالب شماره، بدون شناسایی مالک\n/sticker — ارسال استیکر برای نمایش مشخصات بسته\n/clear — پاک‌کردن تاریخچه گفت‌وگوی مالک\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n\n/queue — وضعیت صف اتصال محلی\n/pair CODE — جفت‌سازی یک‌بارمصرف با HUB\n/hub — وضعیت اتصال HUB\n/tools — فهرست قابلیت‌های HUB\n/doctor — گزارش سلامت EL_AI\n/winstatus — وضعیت عامل محلی ویندوز\n/wintasks [1 تا 15] — وظایف زمان‌بندی‌شده ویندوز\n\nفرمان‌های HUB و EL_AGENT از صف رمزگذاری‌شده عبور می‌کنند. برای پاسخ آن‌ها باید مصرف‌کننده محلی EL_AI اجرا باشد؛ خاموشی رایانه هسته ابری ربات را متوقف نمی‌کند.\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nگفت‌وگوی مالک با تاریخچهٔ رمزگذاری‌شدهٔ جداگانه ادامه می‌یابد.";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -804,6 +1085,22 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این دستور فقط برای مالک ربات فعال است. برای امکانات عمومی /help را ببین.", deps);
     return { status: "owner_only" };
   }
+
+  if (command === "/menu") {
+    await reply(env, message.chatId, "منوی ابزارهای EL_AI:", deps, OWNER_MENU_REPLY_MARKUP);
+    return { status: "menu_shown" };
+  }
+  if (command === "/me" || command === "/user") return handleOwnProfile(env, message, deps, false);
+  if (command === "/stats") return handleOwnProfile(env, message, deps, true);
+  if (command === "/search") return handleArchiveSearch(env, message, deps);
+  if (command === "/gpinfo") return handleGroupLookup(env, message, deps, true);
+  if (command === "/uchk") return handleGroupLookup(env, message, deps, false);
+  if (command === "/number") return handlePhoneSyntaxCheck(env, message, deps);
+  if (message.sticker) {
+    if (!message.isOwner) return { status: "owner_only" };
+    return handleStickerInfo(env, message, deps);
+  }
+  if (command === "/sticker") return handleStickerInfo(env, message, deps);
   if (command === "/poll" || command === "/quiz") {
     return createNativePoll(env, message, deps, nowMs);
   }
