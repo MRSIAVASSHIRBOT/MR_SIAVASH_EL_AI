@@ -767,6 +767,85 @@ def process_audio_file(
     }
 
 
+
+def process_hrtf_audio_bytes(
+    payload: bytes,
+    sofa_path: str | Path,
+    config: HRTFConfig | None = None,
+) -> bytes:
+    """Process one bounded audio payload with measured SOFA HRIRs into PCM-16 WAV."""
+    import io
+
+    try:
+        import numpy as np
+        import soundfile as sf
+    except ImportError as exc:  # pragma: no cover
+        raise SpatialAudioError("Install the HRTF extra: pip install 'mr-siavash-el-ai[hrtf]'") from exc
+
+    settings = config or HRTFConfig(
+        max_duration_seconds=90.0,
+        max_input_bytes=20_000_000,
+        max_output_bytes=20_000_000,
+        max_hrir_memory_bytes=256 * 1024 * 1024,
+    )
+    settings.validate()
+    if not isinstance(payload, bytes) or not payload:
+        raise SpatialAudioError("audio payload is empty or invalid")
+    if len(payload) > min(settings.max_input_bytes, 20_000_000):
+        raise SpatialAudioError("audio payload exceeds the configured Telegram input limit")
+    is_wav = len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WAVE"
+    is_flac = payload.startswith(b"fLaC")
+    is_ogg = payload.startswith(b"OggS")
+    is_mp3 = payload.startswith(b"ID3") or (
+        len(payload) >= 2 and payload[0] == 0xFF and (payload[1] & 0xE0) == 0xE0
+    )
+    if not (is_wav or is_flac or is_ogg or is_mp3):
+        raise SpatialAudioError("supported audio signatures are WAV, FLAC, OGG and MP3")
+
+    source = io.BytesIO(payload)
+    try:
+        info = sf.info(source)
+        if info.channels not in (1, 2) or not 8000 <= info.samplerate <= 48000:
+            raise SpatialAudioError("HRTF input must be mono/stereo audio sampled from 8 to 48 kHz")
+        if info.duration <= 0 or info.duration > min(settings.max_duration_seconds, 90.0):
+            raise SpatialAudioError("HRTF input exceeds the 90-second Telegram duration limit")
+        if isinstance(info.frames, bool) or not isinstance(info.frames, int) or info.frames < 1:
+            raise SpatialAudioError("HRTF audio frame count is invalid")
+        sofa_data = load_sofa_hrtf(
+            sofa_path,
+            max_file_bytes=settings.max_sofa_bytes,
+            max_measurements=settings.max_measurements,
+            max_hrir_samples=settings.max_hrir_samples,
+        )
+        estimated_hrir_length = int(
+            math.ceil(
+                sofa_data.impulse_responses.shape[-1]
+                * info.samplerate
+                / sofa_data.sampling_rate
+            )
+        )
+        estimated_output_bytes = (info.frames + estimated_hrir_length) * 4 + 44
+        if estimated_output_bytes > min(settings.max_output_bytes, 20_000_000):
+            raise SpatialAudioError("HRTF output would exceed the 20 MB Telegram output limit")
+        source.seek(0)
+        samples, sample_rate = sf.read(source, dtype="float32", always_2d=True)
+        rendered = _render_with_sofa_data(samples, int(sample_rate), sofa_data, settings)
+    except SpatialAudioError:
+        raise
+    except Exception as exc:
+        raise SpatialAudioError("HRTF audio decoding or processing failed") from exc
+
+    output = io.BytesIO()
+    try:
+        sf.write(output, rendered, int(sample_rate), format="WAV", subtype="PCM_16")
+    except Exception as exc:
+        raise SpatialAudioError("HRTF WAV encoding failed") from exc
+    result = output.getvalue()
+    if not result or len(result) > min(settings.max_output_bytes, 20_000_000):
+        raise SpatialAudioError("HRTF WAV output exceeds the configured Telegram output limit")
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create a moving stereo spatial-audio WAV file.")
     parser.add_argument("input", help="Input audio file supported by libsndfile")
