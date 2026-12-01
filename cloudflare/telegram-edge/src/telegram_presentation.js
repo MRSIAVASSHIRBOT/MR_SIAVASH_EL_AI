@@ -77,7 +77,7 @@ if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function"
 export function buildDashboardFallbackHtml() {
   return [
     "<h1>✨ MR_SIAVASH_EL_AI</h1>",
-    "<p>مرکز هوشمند ابزارها و خدمات تلگرام</p>",
+    "<p>مرکز ابزارها · خدمات هوشمند تلگرام</p>",
     "<hr/>",
     "<h2>👤 حساب کاربری</h2>",
     "<p>/me — پروفایل شخصی</p><p>/stats — گزارش فعالیت</p>",
@@ -99,7 +99,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
   const userMessages = safeNumber(stats?.user_messages);
   const aiMessages = safeNumber(stats?.assistant_messages);
   const archiveRows = stats
-    ? "<table bordered striped><tr><td>پیام‌های شما</td><td>" + userMessages + "</td></tr><tr><td>پاسخ‌های EL_AI</td><td>" + aiMessages + "</td></tr><tr><td>مجموع رکوردها</td><td>" + count + "</td></tr></table>"
+    ? "<table bordered striped><tr><td>پیام‌های ثبت‌شده شما:</td><td>" + userMessages + "</td></tr><tr><td>پاسخ‌های ثبت‌شده EL_AI:</td><td>" + aiMessages + "</td></tr><tr><td>مجموع رکوردها:</td><td>" + count + "</td></tr></table>"
     : "<p>آرشیو این حساب هنوز فعال نشده است. برای فعال‌سازی اختیاری و جست‌وجوی پیام‌های بعدی، /history on را بفرست.</p>";
   const first = stats?.first_message_at ? escapeTelegramRichHtml(formatRichDate(stats.first_message_at)) : "ثبت نشده";
   const last = stats?.last_message_at ? escapeTelegramRichHtml(formatRichDate(stats.last_message_at)) : "ثبت نشده";
