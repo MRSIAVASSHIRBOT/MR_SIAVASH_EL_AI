@@ -20,10 +20,8 @@ class AccessController:
     def is_owner(self, user_id: int | None) -> bool:
         return user_id is not None and user_id in self._owner_ids
 
-    def allow_message(self, *, user_id: int | None, chat_type: str | None) -> bool:
-        if user_id is None or chat_type != "private":
-            return False
-        if not self.is_owner(user_id) and not self._public_enabled:
+    def _allow_user(self, user_id: int | None) -> bool:
+        if user_id is None or not self.is_owner(user_id) and not self._public_enabled:
             return False
         now = time.monotonic()
         events = self._events.get(user_id)
@@ -39,3 +37,12 @@ class AccessController:
             return False
         events.append(now)
         return True
+
+    def allow_message(self, *, user_id: int | None, chat_type: str | None) -> bool:
+        if chat_type != "private":
+            return False
+        return self._allow_user(user_id)
+
+    def allow_inline_query(self, user_id: int | None) -> bool:
+        """Apply the same public/owner policy and per-user request budget to inline use."""
+        return self._allow_user(user_id)
