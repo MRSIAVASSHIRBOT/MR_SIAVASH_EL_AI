@@ -1156,13 +1156,16 @@ class HubClient:
             raise ValueError("Context query must contain 1 to 200 characters")
         if type(include_memory) is not bool or type(include_knowledge) is not bool:
             raise ValueError("Context inclusion flags must be booleans")
-        if knowledge_freshness_policy not in {"include_all", "owner_reviewed_current_only"}:
+        if (
+            not isinstance(knowledge_freshness_policy, str)
+            or knowledge_freshness_policy not in {"include_all", "owner_reviewed_current_only"}
+        ):
             raise ValueError("Knowledge freshness policy is invalid")
         allowed_types = {"unspecified", "episodic", "semantic", "procedural"}
         if memory_types is not None and (
             type(memory_types) is not list
             or len(memory_types) > 4
-            or any(item not in allowed_types for item in memory_types)
+            or any(not isinstance(item, str) or item not in allowed_types for item in memory_types)
             or len(set(memory_types)) != len(memory_types)
         ):
             raise ValueError("Memory type filters are invalid")

@@ -1955,5 +1955,9 @@ async def test_assemble_context_rejects_invalid_filters_before_network():
             await client.assemble_context(123, "valid", include_memory=1)
         with pytest.raises(ValueError):
             await client.assemble_context(123, " " * 201)
+        with pytest.raises(ValueError):
+            await client.assemble_context(123, "valid", knowledge_freshness_policy=[])
+        with pytest.raises(ValueError):
+            await client.assemble_context(123, "valid", memory_types=[[]])
     finally:
         await client.close()
