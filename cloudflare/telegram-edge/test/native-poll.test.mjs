@@ -253,7 +253,7 @@ test("does not reuse one Telegram update ID for different poll content", async (
   assert.ok(sentMessages.some(text => text.includes("محتوای متفاوت")));
 });
 
-test("native Telegram poll sender uses sendPoll and refuses redirects", async () => {
+test("native Telegram poll sender uses sendPoll with manual redirects", async () => {
   const previousFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init) => {
@@ -274,4 +274,47 @@ test("native Telegram poll sender uses sendPoll and refuses redirects", async ()
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+
+test("native Telegram poll sender quarantines redirects without following them", async () => {
+  const db = new PollD1();
+  const previousFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: String(input), init });
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://redirect.invalid/telegram" },
+    });
+  };
+  try {
+    const result = await handleNativeTelegramUpdate(
+      environment(db),
+      update("/poll Q? | A ; B", 9008),
+      {
+        now: () => NOW,
+        sendMessage: async () => {},
+      },
+    );
+    assert.equal(result.status, "poll_delivery_unknown");
+    assert.equal(db.deliveries.get(9008).failure_reason, "delivery_unknown");
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith("/sendPoll"));
+    assert.equal(calls[0].init.redirect, "manual");
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("owner help lists native poll and quiz commands", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(
+    environment(),
+    update("/help", 9009),
+    { sendMessage: async (_env, _chatId, text) => sent.push(text) },
+  );
+  assert.equal(result.status, "replied");
+  assert.ok(sent[0].includes("/poll پرسش | گزینه ۱ ; گزینه ۲"));
+  assert.ok(sent[0].includes("/quiz پرسش | پاسخ درست ; گزینه دیگر"));
 });
