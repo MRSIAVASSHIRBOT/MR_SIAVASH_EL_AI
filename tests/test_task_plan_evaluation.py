@@ -1,3 +1,6 @@
+import hashlib
+from dataclasses import replace
+
 import pytest
 
 from el_ai.integrations.hub import HubClientError
@@ -314,3 +317,94 @@ async def test_success_with_malformed_result_envelope_is_not_verified(tmp_path):
 
     assert report.status == "insufficient_evidence"
     assert report.missing_evidence == 1
+
+
+HUB_PLAN_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+HUB_PLAN_DIGEST = "c" * 64
+
+
+def _persisted_contract_plan():
+    return replace(
+        _contract_plan(),
+        hub_plan_id=HUB_PLAN_ID,
+        hub_plan_digest=HUB_PLAN_DIGEST,
+    )
+
+
+def _binding(step_id, task_id, description, criteria):
+    return {
+        "step_id": step_id,
+        "task_id": task_id,
+        "step_digest": "d" * 64,
+        "task_description_digest": hashlib.sha256(description.encode("utf-8")).hexdigest(),
+        "required_capabilities": [],
+        "verifies_criteria": list(criteria),
+    }
+
+
+@pytest.mark.asyncio
+async def test_persisted_plan_requires_exact_hub_bindings_before_reading_task_evidence():
+    plan = _persisted_contract_plan()
+    hub = FakeHub(
+        tasks={TASK_A: {"status": "succeeded"}, TASK_B: {"status": "succeeded"}},
+        results={TASK_A: _result_payload(), TASK_B: _result_payload()},
+        bindings=[
+            _binding("collect", TASK_A, "collect", ("ac_001",)),
+            _binding("review", TASK_B, "review", ("ac_001", "ac_002")),
+        ],
+    )
+
+    report = await evaluate_task_plan_evidence(hub, OWNER_ID, plan)
+
+    assert report.status == "evidence_complete"
+    assert hub.execution_reads == [(HUB_PLAN_ID, plan.plan_id)]
+    assert hub.task_reads == []
+    assert hub.result_reads == []
+    assert report.as_dict()["goal_satisfaction"] == "not_evaluated"
+
+
+@pytest.mark.asyncio
+async def test_persisted_plan_binding_mismatch_blocks_all_task_evidence_reads():
+    plan = _persisted_contract_plan()
+    hub = FakeHub(
+        tasks={TASK_A: {"status": "succeeded"}, TASK_B: {"status": "succeeded"}},
+        results={TASK_A: _result_payload(), TASK_B: _result_payload()},
+        bindings=[
+            _binding("collect", TASK_A, "different description", ("ac_001",)),
+            _binding("review", TASK_B, "review", ("ac_001", "ac_002")),
+        ],
+    )
+
+    report = await evaluate_task_plan_evidence(hub, OWNER_ID, plan)
+
+    assert report.status == "unknown"
+    assert report.unknown_steps == 2
+    assert hub.task_reads == []
+    assert hub.result_reads == []
+
+
+@pytest.mark.asyncio
+async def test_persisted_plan_digest_mismatch_blocks_task_evidence_reads():
+    plan = _persisted_contract_plan()
+    hub = FakeHub(
+        tasks={TASK_A: {"status": "succeeded"}, TASK_B: {"status": "succeeded"}},
+        results={TASK_A: _result_payload(), TASK_B: _result_payload()},
+        bindings=[
+            _binding("collect", TASK_A, "collect", ("ac_001",)),
+            _binding("review", TASK_B, "review", ("ac_001", "ac_002")),
+        ],
+    )
+    original = hub.get_agent_plan_execution_evidence
+
+    async def mismatched_digest(owner_id, *, hub_plan_id, el_ai_plan_id):
+        result = await original(owner_id, hub_plan_id=hub_plan_id, el_ai_plan_id=el_ai_plan_id)
+        return result | {"hub_plan_digest": "e" * 64}
+
+    hub.get_agent_plan_execution_evidence = mismatched_digest
+
+    report = await evaluate_task_plan_evidence(hub, OWNER_ID, plan)
+
+    assert report.status == "unknown"
+    assert report.unknown_steps == 2
+    assert hub.task_reads == []
+    assert hub.result_reads == []
