@@ -1891,3 +1891,78 @@ async def test_todo_client_rejects_invalid_input_before_network_io():
         await client.complete_todo(123, "not-a-uuid")
     assert calls == []
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_context_assembly_client_uses_only_read_scope_endpoint():
+    store = MemoryStore()
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(200, json={
+                "access_token": "access-secret",
+                "refresh_token": "refresh-secret",
+                "client_id": "client-context",
+                "expires_in": 900,
+                "refresh_expires_in": 86400,
+                "scopes": ["context:read"],
+            })
+        return httpx.Response(200, json={"context_enabled": True})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-context",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.pair("one-time-pairing-code", 123456)
+    result = await client.assemble_agent_context(
+        123456,
+        "  project memory  ",
+        memory_types=["episodic", "semantic", "episodic"],
+    )
+
+    assert result["context_enabled"] is True
+    assert requests[1].method == "POST"
+    assert requests[1].url.path == "/integrations/telegram/agent/context/assemble"
+    assert requests[1].headers["X-Telegram-User-Id"] == "123456"
+    assert json.loads(requests[1].content) == {
+        "query": "project memory",
+        "include_memory": True,
+        "include_knowledge": True,
+        "knowledge_freshness_policy": "owner_reviewed_current_only",
+        "memory_types": ["episodic", "semantic"],
+    }
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_context_assembly_client_rejects_invalid_input_before_network_io():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-invalid-context",
+        MemoryStore(),
+        transport=httpx.MockTransport(handler),
+    )
+    invalid_inputs = [
+        (" ", {}),
+        ("x" * 201, {}),
+        (123, {}),
+        ("valid", {"include_memory": "false"}),
+        ("valid", {"knowledge_freshness_policy": "anything"}),
+        ("valid", {"memory_types": ["episodic", "private"]}),
+        ("valid", {"memory_types": "episodic"}),
+    ]
+    for query, options in invalid_inputs:
+        with pytest.raises(ValueError):
+            await client.assemble_agent_context(123, query, **options)
+    assert calls == []
+    await client.close()
