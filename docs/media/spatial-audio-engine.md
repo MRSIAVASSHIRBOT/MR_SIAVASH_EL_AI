@@ -1,20 +1,35 @@
 # EL Spatial Audio Engine
 
-The first EL_AI spatial-audio module is an offline, bounded audio processor. It turns a mono or stereo source into a moving stereo WAV using time-varying equal-power panning of the stereo mid signal, retained side-channel information, interaural level differences (ILD), a small interaural time difference (ITD), and restrained cross-channel reflections. The local Telegram polling runtime can process an audio/voice upload automatically, or a supported audio document with the `/spatial` caption command.
+EL_AI provides two offline spatial-audio renderers:
 
-## Important acoustic limitation
+- **Cue-based stereo mode**: moving equal-power panning, interaural level/time cues and short cross-channel reflections. It does not claim measured HRTF localization.
+- **Measured HRTF mode**: loads a caller-provided SOFA file using the standardized `SimpleFreeFieldHRIR` convention, interpolates nearby left/right HRIR measurements along a moving azimuth, and performs blockwise FFT convolution. The renderer preserves the stereo side signal at a conservative level.
 
-This first version is a **binaural-cue effect**, not a full HRTF renderer. It does not use measured head-related impulse responses (HRIR/HRTF), individualized ear geometry, or a head-tracking sensor. In particular, front/back and elevation localization are not guaranteed. The "8D" label is a popular name for a production effect, not eight physical dimensions.
+## Acoustic and data requirements
+
+SOFA is an open format for storing acoustical data such as HRIRs. The HRTF loader currently supports `SimpleFreeFieldHRIR` files with FIR data, spherical source positions in degrees, and two cartesian ear receivers. It expects positive-y to identify the left receiver and negative-y the right receiver in the SOFA coordinate frame.
+
+The HRTF renderer uses inverse-distance interpolation of the three closest measured directions. The configured elevation is fixed while the azimuth rotates. It is measured-HRIR processing, not a head-tracked renderer; front/back and elevation perception still depend on the supplied dataset, headphones and listener.
+
+No HRTF dataset is bundled or silently downloaded. HRTF datasets have their own licensing and attribution terms; use a SOFA file you are permitted to use. The software validates the SOFA metadata and size before processing.
 
 ## Install
+
+Cue-based mode:
 
 ```bash
 python -m pip install -e ".[audio]"
 ```
 
-The audio extra installs NumPy and SoundFile. Actual input formats depend on the libsndfile build installed with SoundFile; Ogg/Opus voice decoding is available only when that build includes Opus support. The output is always stereo WAV, PCM 16-bit.
+Measured HRTF mode:
 
-## Use from Python
+```bash
+python -m pip install -e ".[hrtf]"
+```
+
+The `hrtf` extra installs NumPy, SoundFile, SciPy and sofar. Input decoding depends on the libsndfile build installed with SoundFile; Ogg/Opus voice decoding is available only when that build includes Opus support.
+
+## Python API: cue-based mode
 
 ```python
 from el_ai.media.spatial_audio import SpatialAudioConfig, process_audio_file
@@ -27,18 +42,65 @@ result = process_audio_file(
 print(result)
 ```
 
-## Command line
+## Python API: measured HRTF mode
 
-```bash
-el-ai-spatial-audio input.wav output_spatial.wav --rotation 8 --wet 0.12
+```python
+from el_ai.media.spatial_audio import HRTFConfig, process_hrtf_audio_file
+
+result = process_hrtf_audio_file(
+    "input.wav",
+    "output_hrtf.wav",
+    "my-listener.sofa",
+    HRTFConfig(
+        rotation_seconds=8.0,
+        start_azimuth_degrees=0.0,
+        elevation_degrees=0.0,
+        block_size=1024,
+    ),
+)
+print(result)
 ```
 
-- `--rotation`: duration of one full orbit, 0.5–120 seconds.
-- `--wet`: reflection amount, 0–0.35.
-- Telegram audio captions accept `/spatial [rotation_seconds] [wet]`, for example `/spatial 6 0.18`.
-- File-path CLI input is limited to 100 MiB, mono/stereo, 8–48 kHz and at most 180 seconds. Telegram audio is stricter: 20 MB input, mono/stereo, 8–48 kHz, at most 90 seconds, and 20 MB WAV output. The processor estimates the PCM-16 stereo output size from decoder metadata before allocating the decoded sample array.
-- Input and output paths must differ. The core processor does not upload audio or contact a remote service. When invoked through Telegram, EL_AI downloads the user-submitted file from Telegram and sends the generated WAV back to the same authorized private chat. Audio/voice message fields are processed automatically; generic document uploads require the `/spatial` caption. The initial Telegram integration is available only in the local polling runtime, not the Cloudflare bridge worker.
+## Command line
 
-## Integration status
+Cue-based stereo:
 
-This is a reusable local processing core. Telegram local-polling intake, private-chat authorization, bounded download and idempotent document delivery are now connected. Cloudflare bridge audio processing is not included in this release.
+```bash
+el-ai-spatial-audio input.mp3 output.wav --rotation 8 --wet 0.12
+```
+
+Measured HRTF from SOFA:
+
+```bash
+el-ai-spatial-audio input.wav output_hrtf.wav --sofa my-listener.sofa --rotation 8 --azimuth 0 --elevation 0
+```
+
+- `--rotation`: one complete azimuth orbit, 0.5–120 seconds.
+- `--wet`: reflection amount for cue-based mode only, 0–0.35.
+- `--sofa`: opt into measured HRIR mode using a local SOFA file.
+- `--azimuth`: starting azimuth in degrees, -180 to 180.
+- `--elevation`: fixed elevation in degrees, -90 to 90.
+- HRTF processing resamples HRIRs to the source sample rate and retains the measured convolution tail in the WAV output.
+
+## Resource limits
+
+- Cue-based desktop input: 100 MiB, mono/stereo, 8–48 kHz, at most 180 seconds.
+- HRTF desktop input: 100 MiB, mono/stereo, 8–48 kHz, at most 180 seconds.
+- SOFA file: 256 MiB maximum by default, up to 100,000 measurements and 16,384 samples per HRIR before resampling.
+- Output: stereo WAV/PCM-16, with a 200 MiB HRTF output ceiling.
+- Telegram integration still uses the cue-based renderer in the local polling runtime: 20 MB input/output, 8–48 kHz and at most 90 seconds. HRTF SOFA selection is exposed in the local Python API and CLI, not as a user-supplied Telegram filesystem path.
+- Audio is processed locally. The engine does not upload content to an external provider.
+
+## Telegram
+
+Send an audio or voice message in a private chat for the default spatial effect. For an audio file sent as a document, use a caption:
+
+```text
+/spatial 6 0.18
+```
+
+The first parameter is the orbit duration in seconds; the second is the reflection amount. Invalid or out-of-range values are rejected.
+
+## Validation
+
+Tests cover SOFA convention and metadata validation, receiver ordering, SOFA additional delays, HRTF resampling, measured-filter convolution, and existing Telegram cue-based processing.
