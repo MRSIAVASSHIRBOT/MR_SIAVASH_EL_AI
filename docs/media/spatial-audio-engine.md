@@ -86,7 +86,7 @@ el-ai-spatial-audio input.wav output_hrtf.wav --sofa my-listener.sofa --rotation
 
 - Cue-based desktop input: 100 MiB, mono/stereo, 8–48 kHz, at most 180 seconds.
 - HRTF desktop input: 100 MiB, mono/stereo, 8–48 kHz, at most 180 seconds.
-- SOFA file: 256 MiB maximum by default, up to 100,000 measurements and 16,384 samples per HRIR before resampling.
+- SOFA file: 256 MiB maximum by default, up to 100,000 measurements and 16,384 samples per HRIR, with a 512 MiB cap on the resampled HRIR bank.
 - Output: stereo WAV/PCM-16, with a 200 MiB HRTF output ceiling.
 - Telegram integration still uses the cue-based renderer in the local polling runtime: 20 MB input/output, 8–48 kHz and at most 90 seconds. HRTF SOFA selection is exposed in the local Python API and CLI, not as a user-supplied Telegram filesystem path.
 - Audio is processed locally. The engine does not upload content to an external provider.
