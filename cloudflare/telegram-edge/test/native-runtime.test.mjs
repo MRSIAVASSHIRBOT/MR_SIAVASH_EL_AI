@@ -117,8 +117,8 @@ class MemoryD1 {
       },
       async run() {
         if (sql.includes("INSERT INTO native_public_history_preferences")) {
-          const [scope, enabled, updatedAt] = this.values;
-          db.historyPrefs.set(scope, { enabled, updated_at: updatedAt });
+          const [scope, updatedAt] = this.values;
+          db.historyPrefs.set(scope, { enabled: 1, updated_at: updatedAt });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("DELETE FROM native_public_history_preferences")) {
@@ -187,7 +187,7 @@ test("owner /me shows only the current sender profile and this bot's stored conv
   assert.match(sent[0], /شناسه عددی خودت/);
   assert.match(sent[0], /پیام‌های ثبت‌شده شما: 1/);
   assert.match(sent[0], /پاسخ‌های ثبت‌شده EL_AI: 1/);
-  assert.match(sent[0], /فقط آرشیو خصوصی همین ربات/);
+  assert.match(sent[0], /فقط پیام‌های گفت‌وگوی همین حساب با EL_AI/);
   assert.doesNotMatch(sent[0], /not-readable/);
   assert.match(sent[0], /تاریخ ساخت حساب: از Bot API قابل دریافت نیست/);
 });
@@ -208,7 +208,7 @@ test("owner /search searches only the encrypted private EL_AI archive and return
   assert.match(sent[0], /یادگیری پایتون/);
   assert.match(sent[0], /برای پایتون/);
   assert.doesNotMatch(sent[0], /پایتون محرمانه/);
-  assert.match(sent[0], /آرشیو خصوصی همین ربات/);
+  assert.match(sent[0], /آرشیو خصوصی همین حساب/);
 });
 
 
