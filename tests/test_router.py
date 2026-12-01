@@ -112,6 +112,8 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/tools" not in public_help
     assert "/taskplanpause" not in public_help
     assert "/taskplanresume" not in public_help
+    assert "/intent" not in public_help
+    assert "/agentplan" not in public_help
     assert "/tasks" not in public_help
     assert "/videohistory" not in public_help
     assert "/videoroute" not in public_help

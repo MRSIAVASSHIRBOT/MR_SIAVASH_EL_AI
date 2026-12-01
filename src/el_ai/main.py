@@ -90,7 +90,7 @@ OWNER_HUB_COMMANDS = frozenset({
 BRIDGE_OWNER_COMMANDS = frozenset({
     "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
-    "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
+    "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
     "/taskcancel", "/taskhistory", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel", "/videodrafts",
@@ -618,7 +618,7 @@ async def _owner_hub_command(
             return "اتصال انجام نشد؛ کد ممکن است نامعتبر یا منقضی شده باشد. هیچ اطلاعات محرمانه‌ای ثبت نشده است."
 
     if command not in {
-        "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult", "/taskcancel",
+        "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult", "/taskcancel",
         "/taskhistory", "/taskwatch", "/taskunwatch", "/taskwatches",
         "/videoproviders", "/videoroute", "/videohistory", "/videostatus", "/videocancel",
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
