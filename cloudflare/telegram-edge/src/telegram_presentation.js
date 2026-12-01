@@ -139,12 +139,14 @@ export function buildSearchRichHtml(query, matches) {
 }
 
 export function buildGroupRichHtml(chat, memberCount, adminCount) {
+  const rawUsername = typeof chat?.username === "string" ? chat.username.replace(/^@/, "") : "";
+  const username = rawUsername ? "@" + escapeTelegramRichHtml(rawUsername) : "عمومی نیست";
   return [
     "<h1>▦ گزارش گروه یا کانال</h1>",
     "<p><b>" + escapeTelegramRichHtml(chat?.title || "بدون عنوان") + "</b></p>",
-    "<table bordered striped><tr><td>نوع</td><td>" + escapeTelegramRichHtml(chat?.type || "نامشخص") + "</td></tr><tr><td>نام کاربری</td><td>" + escapeTelegramRichHtml(chat?.username ? "@" + chat.username : "عمومی نیست") + "</td></tr><tr><td>شناسه</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr><tr><td>اعضا</td><td>" + safeNumber(memberCount) + "</td></tr><tr><td>مدیران</td><td>" + safeNumber(adminCount) + "</td></tr></table>",
+    "<table bordered striped><tr><td>نوع</td><td>" + escapeTelegramRichHtml(chat?.type || "نامشخص") + "</td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr><tr><td>تعداد اعضا</td><td>" + safeNumber(memberCount) + "</td></tr><tr><td>تعداد مدیران</td><td>" + safeNumber(adminCount) + "</td></tr></table>",
     chat?.description ? "<details><summary>توضیحات</summary><p>" + escapeTelegramRichHtml(chat.description) + "</p></details>" : "",
-    "<footer>آمار کلی است؛ فهرست اعضا یا اطلاعات خصوصی آن‌ها نمایش داده نمی‌شود.</footer>",
+    "<footer>فقط اطلاعات عمومی فعلی گروه/کانال نشان داده می‌شود. حساب‌های شخصی و تاریخچه نام‌های قبلی افراد جست‌وجو نمی‌شوند؛ فهرست اعضا یا اطلاعات خصوصی آن‌ها نمایش داده نمی‌شود.</footer>",
   ].join("");
 }
 
@@ -152,7 +154,7 @@ export function buildStickerRichHtml(sticker, stickerSet) {
   return [
     "<h1>✦ مشخصات استیکر</h1>",
     "<table bordered striped><tr><td>ایموجی</td><td>" + escapeTelegramRichHtml(sticker?.emoji || "ثبت نشده") + "</td></tr><tr><td>ابعاد</td><td>" + (sticker?.width && sticker?.height ? safeNumber(sticker.width) + " × " + safeNumber(sticker.height) : "نامشخص") + "</td></tr><tr><td>قالب</td><td>" + (sticker?.isVideo ? "ویدئویی" : sticker?.isAnimated ? "متحرک" : "ثابت") + "</td></tr><tr><td>بسته</td><td>" + escapeTelegramRichHtml(sticker?.setName || "بدون بسته") + "</td></tr></table>",
-    stickerSet ? "<details><summary>جزئیات بسته</summary><p>عنوان: " + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</p><p>تعداد استیکرها: " + safeNumber(stickerSet.count) + "</p></details>" : "",
+    stickerSet ? "<details><summary>جزئیات بسته</summary><p>عنوان: " + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</p><p>تعداد استیکرهای بسته: " + safeNumber(stickerSet.count) + "</p></details>" : "",
     "<footer>شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود.</footer>",
   ].join("");
 }

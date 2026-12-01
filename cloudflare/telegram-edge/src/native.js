@@ -515,7 +515,8 @@ async function sendDashboardWidget(env, message, deps) {
     return { status: "menu_shown", presentation: "rich_message_fallback" };
   }
   try {
-    await ensureWidgetWebhookUpdates(env, deps);
+    const webhookReady = await ensureWidgetWebhookUpdates(env, deps);
+    if (!webhookReady) throw new Error("telegram_widget_webhook_not_configured");
     await callTelegramLookupApi(env, "sendWidget", {
       chat_id: message.chatId,
       html,

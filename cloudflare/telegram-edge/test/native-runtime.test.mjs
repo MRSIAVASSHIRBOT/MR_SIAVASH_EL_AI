@@ -951,12 +951,12 @@ test("native Telegram sender uses manual redirects and sends a successful reply"
 
   let result;
   try {
-    result = await handleNativeTelegramUpdate(env, update("/start"));
+    result = await handleNativeTelegramUpdate(env, update("/help"));
   } finally {
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(result.status, "menu_shown");
+  assert.equal(result.status, "replied");
   assert.equal(calls.length, 1);
   assert.ok(calls[0].url.endsWith("/sendMessage"));
   assert.equal(calls[0].method, "POST");
@@ -979,7 +979,7 @@ test("native Telegram sender rejects redirects without following or forwarding c
 
   try {
     await assert.rejects(
-      () => handleNativeTelegramUpdate(env, update("/start")),
+      () => handleNativeTelegramUpdate(env, update("/help")),
       /telegram_redirect_rejected/,
     );
   } finally {
