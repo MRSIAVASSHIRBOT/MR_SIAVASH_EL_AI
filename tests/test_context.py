@@ -12,6 +12,10 @@ def _result():
             "source_ref": "https://docs.example.test/guide",
             "trust_classification": "source_backed_unverified",
             "freshness_status": "unknown",
+            "freshness_review_expired": False,
+            "freshness_review_max_age_days": 30,
+            "freshness_is_automatically_verified": False,
+            "content_integrity_verified": False,
             "content": "متن مستند برای بررسی",
             "content_is_untrusted_data": True,
             "instruction_authority": "none",
@@ -39,8 +43,32 @@ def test_context_renderer_shows_source_and_trust_boundary_not_raw_context_block(
     assert "شواهد بازیابی‌شده" in rendered
     assert "knowledge://documents/123/chunks/1" in rendered
     assert "https://docs.example.test/guide" in rendered
+    assert "نامشخص / unknown" in rendered
+    assert "یکپارچگی هش محتوا: تأیید نشده" in rendered
     assert "فقط دادهٔ مرجع" in rendered
     assert "RAW_CONTEXT_BLOCK_MUST_NOT_BE_RENDERED" not in rendered
+
+
+def test_context_renderer_labels_expired_owner_review_as_expired():
+    result = _result()
+    passage = result["passages"][0]
+    passage["freshness_status"] = "owner_reviewed_current"
+    passage["freshness_review_expired"] = True
+    rendered = render_context_preview(result)
+    assert "بازبینی مالک منقضی شده" in rendered
+    assert "تازگی فعلی تأییدشده نیست" in rendered
+
+
+def test_context_renderer_labels_current_owner_review_without_claiming_fact_verification():
+    result = _result()
+    passage = result["passages"][0]
+    passage["freshness_status"] = "owner_reviewed_current"
+    passage["freshness_review_expired"] = False
+    passage["content_integrity_verified"] = True
+    rendered = render_context_preview(result)
+    assert "بازبینی مالک در بازهٔ 30 روزه" in rendered
+    assert "نه تأیید خودکار صحت محتوا" in rendered
+    assert "یکپارچگی هش محتوا: تأیید شده" in rendered
 
 
 def test_context_renderer_fails_closed_if_authority_contract_is_missing():
@@ -53,6 +81,18 @@ def test_context_renderer_fails_closed_if_authority_contract_is_missing():
 def test_context_renderer_rejects_passage_without_untrusted_markers():
     result = _result()
     result["passages"][0]["content_is_untrusted_data"] = False
+    with pytest.raises(ContextPreviewError):
+        render_context_preview(result)
+
+
+def test_context_renderer_rejects_malformed_kind_and_freshness_metadata():
+    result = _result()
+    result["passages"][0]["kind"] = []
+    with pytest.raises(ContextPreviewError):
+        render_context_preview(result)
+
+    result = _result()
+    result["passages"][0]["freshness_status"] = []
     with pytest.raises(ContextPreviewError):
         render_context_preview(result)
 
