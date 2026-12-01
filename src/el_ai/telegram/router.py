@@ -55,7 +55,7 @@ class MessageRouter:
                 else "سلام! به MR_SIAVASH_EL_AI خوش آمدی. برای راهنما /help را بفرست."
             )
         if command == "/help":
-            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial — پردازش صدای فضایی؛ برای سند صوتی این دستور را در کپشن بنویس\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی"
+            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial [چرخش] [بازتاب] — پردازش فضایی صوت؛ برای سند صوتی در کپشن بنویس\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"
