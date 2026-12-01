@@ -103,6 +103,8 @@ class PersonalProfileStore:
             metadata = os.fstat(descriptor)
             if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_STATE_BYTES:
                 raise PersonalProfileError("Personal profile state is not a bounded regular file")
+            if os.name == "posix" and metadata.st_mode & 0o077:
+                raise PersonalProfileError("Personal profile state permissions are too broad")
             with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
                 descriptor = -1
                 raw = handle.read(MAX_STATE_BYTES + 1)
@@ -465,6 +467,8 @@ def handle_preferences_command(
                 "حذف کامل: /preferences delete CONFIRM"
             )
         if action == "enable":
+            if len(parts) != 2:
+                return "روش استفاده: /preferences enable"
             profile = store.enable(telegram_user_id, now=now)
             return (
                 "رضایت ثبت شد و پروفایل شخصی فعال شد. "
@@ -529,7 +533,12 @@ def handle_preferences_command(
             if len(parts) != 3 or parts[2] != "CONFIRM":
                 return "برای حذف کامل پروفایل، دستور /preferences delete CONFIRM را بفرست."
             removed = store.delete(telegram_user_id)
-            return "پروفایل شخصی و هدف‌های آن حذف شد؛ رضایت نیز لغو شد." if removed else "پروفایلی برای حذف وجود ندارد."
+            return (
+                "پروفایل شخصی و هدف‌های آن حذف شد؛ رضایت لغو شد. "
+                "منطقه زمانی و داده‌های عادت‌ها جداگانه باقی می‌مانند."
+                if removed
+                else "پروفایلی برای حذف وجود ندارد."
+            )
     except (PersonalProfileError, ValueError):
         return "تنظیم ذخیره نشد؛ مقدار را بررسی کن. وضعیت قبلی حفظ شد."
 

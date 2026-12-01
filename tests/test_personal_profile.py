@@ -113,8 +113,10 @@ def test_profile_command_lifecycle_timezone_export_and_delete(tmp_path: Path):
     assert "telegram_user_id" not in payload
     assert "access_token" not in exported
 
-    assert "حذف شد" in handle_preferences_command(store, timezone_store, 123, "/preferences delete CONFIRM", now=now)
+    deleted = handle_preferences_command(store, timezone_store, 123, "/preferences delete CONFIRM", now=now)
+    assert "حذف شد" in deleted
     assert store.get(123) is None
+    assert timezone_store.timezone_for_user(123) == "Europe/Berlin"
     assert "غیرفعال" in handle_preferences_command(store, timezone_store, 123, "/preferences", now=now)
 
 
@@ -123,6 +125,18 @@ def test_invalid_command_grammar_does_not_change_revision(tmp_path: Path):
     timezone_store = HabitStore(tmp_path / "habits.json")
     store.enable(123, now=1_800_000_000)
     revision = store.get(123).revision
+
+    no_consent_store = PersonalProfileStore(tmp_path / "no-consent.json")
+    no_consent_response = handle_preferences_command(
+        no_consent_store,
+        timezone_store,
+        456,
+        "/preferences enable stray",
+        now=1_800_000_100,
+    )
+    assert "روش استفاده" in no_consent_response
+    assert no_consent_store.get(456) is None
+    assert not (tmp_path / "no-consent.json").exists()
 
     for command in (
         "/preferences set language de",
@@ -155,6 +169,18 @@ def test_corrupt_or_untrusted_profile_state_fails_closed(tmp_path: Path):
         link.symlink_to(target)
         with pytest.raises(PersonalProfileError):
             PersonalProfileStore(link).load()
+
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits are not portable")
+def test_profile_state_with_group_or_other_permissions_fails_closed(tmp_path: Path):
+    path = tmp_path / "personal-profiles.json"
+    store = PersonalProfileStore(path)
+    store.enable(123, now=1_800_000_000)
+    path.chmod(0o644)
+
+    with pytest.raises(PersonalProfileError, match="permissions"):
+        PersonalProfileStore(path).load()
 
 
 def test_stored_profile_schema_rejects_unknown_fields_and_invalid_revision(tmp_path: Path):
