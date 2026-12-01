@@ -840,7 +840,7 @@ async function handleAudioChoiceCallback(env, update) {
   }
 
   const choice = await env.DB.prepare(
-    "SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, expires_at " +
+    "SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, selected_profile, expires_at " +
     "FROM telegram_audio_choices WHERE request_id = ?",
   ).bind(requestId).first();
   if (
