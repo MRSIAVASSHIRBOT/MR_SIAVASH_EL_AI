@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from el_ai.telegram.api import TelegramAPIError
@@ -24,8 +25,10 @@ from el_ai.telegram.image_tools import (
 )
 from el_ai.telegram.pdf_tools import PdfToolError, compress_pdf
 from el_ai.media.spatial_audio import (
+    HRTFConfig,
     SpatialAudioConfig,
     SpatialAudioError,
+    process_hrtf_audio_bytes,
     process_spatial_audio_bytes,
 )
 
@@ -197,8 +200,10 @@ def process_attachment_bytes(
     *,
     update_id: int,
     caption: object = None,
+    hrtf_sofa_path: str | Path | None = None,
+    is_owner: bool = False,
 ) -> AttachmentProcessingResult:
-    """Process one bounded attachment without accessing Telegram or local storage."""
+    """Process one bounded attachment using only allow-listed transforms and configured local assets."""
     if not isinstance(payload, bytes) or not payload:
         return AttachmentProcessingResult(message="فایل خالی یا نامعتبر است.")
     if len(payload) > MAX_TELEGRAM_DOWNLOAD_BYTES:
@@ -227,6 +232,51 @@ def process_attachment_bytes(
         if kind not in {"wav", "flac", "ogg", "mp3"}:
             return AttachmentProcessingResult(
                 message="فرمان /spatial فقط برای فایل صوتی WAV، FLAC، OGG یا MP3 است."
+            )
+        if arguments and arguments[0].casefold() == "hrtf":
+            if is_owner is not True:
+                return AttachmentProcessingResult(
+                    message="پردازش HRTF فقط برای مالک ربات فعال است."
+                )
+            if not isinstance(hrtf_sofa_path, (str, Path)) or not str(hrtf_sofa_path).strip():
+                return AttachmentProcessingResult(
+                    message="فایل HRTF محلی تنظیم نشده است؛ متغیر EL_AI_HRTF_SOFA_PATH را در محیط اجرای محلی تنظیم کن."
+                )
+            if len(arguments) > 3:
+                return AttachmentProcessingResult(
+                    message="روش استفاده: /spatial hrtf [مدت چرخش] [زاویه ارتفاع]"
+                )
+            try:
+                rotation_seconds = float(arguments[1]) if len(arguments) >= 2 else 8.0
+                elevation_degrees = float(arguments[2]) if len(arguments) == 3 else 0.0
+                hrtf_config = HRTFConfig(
+                    rotation_seconds=rotation_seconds,
+                    elevation_degrees=elevation_degrees,
+                    max_duration_seconds=90.0,
+                    max_input_bytes=MAX_TELEGRAM_DOWNLOAD_BYTES,
+                    max_output_bytes=MAX_TELEGRAM_DOWNLOAD_BYTES,
+                    max_sofa_bytes=256 * 1024 * 1024,
+                    max_hrir_memory_bytes=256 * 1024 * 1024,
+                )
+                hrtf_config.validate()
+            except (ValueError, SpatialAudioError):
+                return AttachmentProcessingResult(
+                    message="پارامترهای HRTF معتبر نیستند. مدت چرخش: ۰٫۵ تا ۱۲۰ ثانیه؛ ارتفاع: ۹۰- تا ۹۰ درجه."
+                )
+            try:
+                output = process_hrtf_audio_bytes(payload, hrtf_sofa_path, hrtf_config)
+            except SpatialAudioError:
+                return AttachmentProcessingResult(
+                    message=(
+                        "پردازش HRTF انجام نشد. فایل SOFA باید از نوع SimpleFreeFieldHRIR و "
+                        "دارای دو کانال گوش باشد؛ وابستگی‌های [hrtf] نیز باید نصب باشند. "
+                        "سقف تلگرام: ۲۰ مگابایت و ۹۰ ثانیه."
+                    )
+                )
+            return _document_result(
+                output,
+                filename=f"hrtf-{update_id}.wav",
+                caption="نسخهٔ HRTF فضایی · WAV",
             )
         if len(arguments) > 2:
             return AttachmentProcessingResult(
@@ -384,6 +434,8 @@ async def process_telegram_attachment(
     update_id: int,
     chat_id: int,
     message: dict[str, Any],
+    hrtf_sofa_path: str | Path | None = None,
+    is_owner: bool = False,
 ) -> str:
     """Download and process one bounded Telegram document, photo or audio attachment."""
     document_meta = message.get("document")
@@ -476,6 +528,8 @@ async def process_telegram_attachment(
         payload,
         update_id=update_id,
         caption=processing_caption,
+        hrtf_sofa_path=hrtf_sofa_path,
+        is_owner=is_owner,
     )
     if result.document is not None:
         return await send_update_document(
