@@ -510,6 +510,10 @@ async function ensureWidgetWebhookUpdates(env, deps) {
 
 async function sendDashboardWidget(env, message, deps) {
   const html = buildDashboardWidgetHtml();
+  if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) {
+    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(), deps, PUBLIC_MENU_REPLY_MARKUP);
+    return { status: "menu_shown", presentation: "rich_message_fallback" };
+  }
   try {
     await ensureWidgetWebhookUpdates(env, deps);
     await callTelegramLookupApi(env, "sendWidget", {

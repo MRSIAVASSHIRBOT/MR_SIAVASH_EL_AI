@@ -311,6 +311,7 @@ test("/start sends a private interactive widget and preserves existing webhook s
 
 test("dashboard widget adds widget_query without dropping pending webhook updates", async () => {
   const calls = [];
+  let webhookReads = 0;
   const env = {
     ...environment(),
     TELEGRAM_BOT_TOKEN: "test-token",
@@ -320,8 +321,15 @@ test("dashboard widget adds widget_query without dropping pending webhook update
   const result = await handleNativeTelegramUpdate(env, update("/menu"), {
     telegramMethod: async (_env, method, params) => {
       calls.push({ method, params });
-      if (method === "getWebhookInfo") return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "callback_query"] };
+      if (method === "getWebhookInfo") {
+        webhookReads += 1;
+        return {
+          url: env.TELEGRAM_WEBHOOK_URL,
+          allowed_updates: webhookReads === 1 ? ["message", "callback_query"] : ["message", "callback_query", "widget_query"],
+        };
+      }
       if (method === "setWebhook") return true;
+      if (method === "setMySettings") return true;
       if (method === "sendWidget") return { message_id: 101 };
       throw new Error("unexpected method " + method);
     },
