@@ -63,7 +63,7 @@ def test_invalid_audio_shapes_and_sample_rates_are_rejected():
         render_spatial_audio(np.zeros(100, dtype=np.float32), 96_000)
 
 
-def test_stereo_input_is_downmixed_to_a_stable_stereo_render():
+def test_stereo_input_preserves_anti_phase_side_information():
     source = np.zeros((2000, 2), dtype=np.float32)
     source[:, 0] = 0.1
     source[:, 1] = -0.1
@@ -72,6 +72,8 @@ def test_stereo_input_is_downmixed_to_a_stable_stereo_render():
 
     assert result.shape == (2000, 2)
     assert np.isfinite(result).all()
+    assert float(np.max(np.abs(result))) > 0.01
+    assert not np.allclose(result[:, 0], result[:, 1])
 
 
 
