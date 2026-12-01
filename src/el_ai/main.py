@@ -2558,6 +2558,8 @@ async def run(settings: Settings) -> None:
                             update_id=update_id,
                             chat_id=chat_id,
                             message=message,
+                            hrtf_sofa_path=settings.hrtf_sofa_path,
+                            is_owner=router.is_owner_message(message),
                         )
                         if media_outcome == "quarantined":
                             LOGGER.warning(
