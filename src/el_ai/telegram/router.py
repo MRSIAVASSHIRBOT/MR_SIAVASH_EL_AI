@@ -18,7 +18,11 @@ class MessageRouter:
         user_id = sender.get("id") if isinstance(sender.get("id"), int) and not isinstance(sender.get("id"), bool) else None
         chat_id = chat.get("id")
         chat_type = chat.get("type") if isinstance(chat.get("type"), str) else None
-        has_supported_media = isinstance(message.get("document"), dict) or isinstance(message.get("photo"), dict)
+        has_supported_media = any(
+            isinstance(message.get(field), dict)
+            or (field == "photo" and isinstance(message.get(field), list))
+            for field in ("document", "photo", "audio", "voice")
+        )
         if (
             not has_supported_media
             or user_id is None
@@ -28,6 +32,14 @@ class MessageRouter:
         ):
             return False
         return self._access.allow_message(user_id=user_id, chat_type=chat_type)
+
+    def is_owner_message(self, message: dict) -> bool:
+        """Return whether the sender is in the configured owner allowlist."""
+        sender = message.get("from") or {}
+        user_id = sender.get("id")
+        if isinstance(user_id, bool) or not isinstance(user_id, int):
+            return False
+        return self._access.is_owner(user_id)
 
     def route(self, message: dict) -> str | None:
         sender = message.get("from") or {}
@@ -51,7 +63,7 @@ class MessageRouter:
                 else "سلام! به MR_SIAVASH_EL_AI خوش آمدی. برای راهنما /help را بفرست."
             )
         if command == "/help":
-            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\nحالت Inline — @نام_ربات متن موردنظر را برای ارسال در هر گفتگو آماده می‌کند\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/trivia — مسابقهٔ دانستنی روزانه\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس"
+            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\nحالت Inline — @نام_ربات متن موردنظر را برای ارسال در هر گفتگو آماده می‌کند\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial [چرخش] [بازتاب] — افکت فضایی صوت؛ /spatial hrtf [چرخش] [ارتفاع] — HRTF مخصوص مالک\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/trivia — مسابقهٔ دانستنی روزانه\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"

@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from el_ai.telegram.api import TelegramAPIError
@@ -23,13 +24,20 @@ from el_ai.telegram.image_tools import (
     rotate_image,
 )
 from el_ai.telegram.pdf_tools import PdfToolError, compress_pdf
+from el_ai.media.spatial_audio import (
+    HRTFConfig,
+    SpatialAudioConfig,
+    SpatialAudioError,
+    process_hrtf_audio_bytes,
+    process_spatial_audio_bytes,
+)
 
 MAX_TELEGRAM_DOWNLOAD_BYTES = 20_000_000
 MAX_ZIP_ENTRIES_SHOWN = 18
 MAX_BARCODE_TEXT_CHARS = 1000
 _SUPPORTED_COMMANDS = frozenset({
     "/zipinfo", "/pdfcompress", "/ocr", "/qr", "/gray", "/blur",
-    "/sharpen", "/rotate", "/webp",
+    "/sharpen", "/rotate", "/webp", "/spatial",
 })
 
 
@@ -41,6 +49,14 @@ def identify_attachment(payload: bytes) -> str | None:
         return "zip"
     if payload.startswith(b"%PDF-"):
         return "pdf"
+    if len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WAVE":
+        return "wav"
+    if payload.startswith(b"fLaC"):
+        return "flac"
+    if payload.startswith(b"OggS"):
+        return "ogg"
+    if payload.startswith(b"ID3") or (len(payload) >= 2 and payload[0] == 0xFF and (payload[1] & 0xE0) == 0xE0):
+        return "mp3"
     if payload.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
     if payload.startswith(b"\xff\xd8\xff"):
@@ -184,8 +200,10 @@ def process_attachment_bytes(
     *,
     update_id: int,
     caption: object = None,
+    hrtf_sofa_path: str | Path | None = None,
+    is_owner: bool = False,
 ) -> AttachmentProcessingResult:
-    """Process one bounded attachment without accessing Telegram or local storage."""
+    """Process one bounded attachment using only allow-listed transforms and configured local assets."""
     if not isinstance(payload, bytes) or not payload:
         return AttachmentProcessingResult(message="فایل خالی یا نامعتبر است.")
     if len(payload) > MAX_TELEGRAM_DOWNLOAD_BYTES:
@@ -205,9 +223,91 @@ def process_attachment_bytes(
     if kind is None:
         return AttachmentProcessingResult(
             message=(
-                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF و WebP. "
+                "این قالب پشتیبانی نمی‌شود. قالب‌های فعلی: ZIP، PDF، PNG، JPEG، GIF، WebP، WAV، FLAC، OGG و MP3. "
                 "فایل‌های اجرایی یا ناشناخته اجرا نمی‌شوند."
             )
+        )
+
+    if command == "/spatial":
+        if kind not in {"wav", "flac", "ogg", "mp3"}:
+            return AttachmentProcessingResult(
+                message="فرمان /spatial فقط برای فایل صوتی WAV، FLAC، OGG یا MP3 است."
+            )
+        if arguments and arguments[0].casefold() == "hrtf":
+            if is_owner is not True:
+                return AttachmentProcessingResult(
+                    message="پردازش HRTF فقط برای مالک ربات فعال است."
+                )
+            if not isinstance(hrtf_sofa_path, (str, Path)) or not str(hrtf_sofa_path).strip():
+                return AttachmentProcessingResult(
+                    message="فایل HRTF محلی تنظیم نشده است؛ متغیر EL_AI_HRTF_SOFA_PATH را در محیط اجرای محلی تنظیم کن."
+                )
+            if len(arguments) > 3:
+                return AttachmentProcessingResult(
+                    message="روش استفاده: /spatial hrtf [مدت چرخش] [زاویه ارتفاع]"
+                )
+            try:
+                rotation_seconds = float(arguments[1]) if len(arguments) >= 2 else 8.0
+                elevation_degrees = float(arguments[2]) if len(arguments) == 3 else 0.0
+                hrtf_config = HRTFConfig(
+                    rotation_seconds=rotation_seconds,
+                    elevation_degrees=elevation_degrees,
+                    max_duration_seconds=90.0,
+                    max_input_bytes=MAX_TELEGRAM_DOWNLOAD_BYTES,
+                    max_output_bytes=MAX_TELEGRAM_DOWNLOAD_BYTES,
+                    max_sofa_bytes=256 * 1024 * 1024,
+                    max_hrir_memory_bytes=256 * 1024 * 1024,
+                )
+                hrtf_config.validate()
+            except (ValueError, SpatialAudioError):
+                return AttachmentProcessingResult(
+                    message="پارامترهای HRTF معتبر نیستند. مدت چرخش: ۰٫۵ تا ۱۲۰ ثانیه؛ ارتفاع: ۹۰- تا ۹۰ درجه."
+                )
+            try:
+                output = process_hrtf_audio_bytes(payload, hrtf_sofa_path, hrtf_config)
+            except SpatialAudioError:
+                return AttachmentProcessingResult(
+                    message=(
+                        "پردازش HRTF انجام نشد. فایل SOFA باید از نوع SimpleFreeFieldHRIR و "
+                        "دارای دو کانال گوش باشد؛ وابستگی‌های [hrtf] نیز باید نصب باشند. "
+                        "سقف تلگرام: ۲۰ مگابایت و ۹۰ ثانیه."
+                    )
+                )
+            return _document_result(
+                output,
+                filename=f"hrtf-{update_id}.wav",
+                caption="نسخهٔ HRTF فضایی · WAV",
+            )
+        if len(arguments) > 2:
+            return AttachmentProcessingResult(
+                message="روش استفاده: /spatial [مدت چرخش برحسب ثانیه] [شدت بازتاب از ۰ تا ۰٫۳۵]"
+            )
+        try:
+            rotation_seconds = float(arguments[0]) if arguments else 8.0
+            wet = float(arguments[1]) if len(arguments) == 2 else 0.12
+            spatial_config = SpatialAudioConfig(
+                rotation_seconds=rotation_seconds,
+                wet=wet,
+                max_duration_seconds=90.0,
+            )
+            spatial_config.validate()
+        except (ValueError, SpatialAudioError):
+            return AttachmentProcessingResult(
+                message="پارامترها معتبر نیستند. مدت چرخش: ۰٫۵ تا ۱۲۰ ثانیه؛ شدت بازتاب: ۰ تا ۰٫۳۵."
+            )
+        try:
+            output = process_spatial_audio_bytes(payload, spatial_config)
+        except SpatialAudioError:
+            return AttachmentProcessingResult(
+                message=(
+                    "پردازش صوت انجام نشد. قالب/کُدک باید توسط SoundFile پشتیبانی شود؛ "
+                    "مدت حداکثر ۹۰ ثانیه و حجم ورودی حداکثر ۲۰ مگابایت است."
+                )
+            )
+        return _document_result(
+            output,
+            filename=f"spatial-{update_id}.wav",
+            caption="نسخهٔ Stereo فضایی · WAV",
         )
 
     if command == "/zipinfo" or (command is None and kind == "zip"):
@@ -334,17 +434,48 @@ async def process_telegram_attachment(
     update_id: int,
     chat_id: int,
     message: dict[str, Any],
+    hrtf_sofa_path: str | Path | None = None,
+    is_owner: bool = False,
 ) -> str:
-    """Download, classify and process one bounded Telegram document or photo."""
+    """Download and process one bounded Telegram document, photo or audio attachment."""
     document_meta = message.get("document")
     photo_meta = message.get("photo")
-    if (document_meta is None) == (photo_meta is None):
-        return await send_update_response(
-            api, store, update_id=update_id, chat_id=chat_id,
-            response="فقط یک فایل یا تصویر را در هر پیام ارسال کن.",
-        )
+    audio_meta = message.get("audio")
+    voice_meta = message.get("voice")
+    processing_caption = message.get("caption")
 
-    media = document_meta if document_meta is not None else photo_meta
+    audio_fields = [item for item in (audio_meta, voice_meta) if item is not None]
+    non_audio_fields = [item for item in (document_meta, photo_meta) if item is not None]
+    if audio_fields:
+        if len(audio_fields) != 1 or non_audio_fields:
+            return await send_update_response(
+                api, store, update_id=update_id, chat_id=chat_id,
+                response="فقط یک فایل صوتی یا یک فایل/تصویر را در هر پیام ارسال کن.",
+            )
+        media = audio_fields[0]
+        audio_command, _audio_arguments = _caption_command(processing_caption)
+        if audio_command is None:
+            # Telegram audio and voice fields are explicit requests for this effect.
+            # Ordinary descriptive captions do not disable the audio processing path.
+            processing_caption = "/spatial"
+    else:
+        if len(non_audio_fields) != 1:
+            return await send_update_response(
+                api, store, update_id=update_id, chat_id=chat_id,
+                response="فقط یک فایل یا تصویر را در هر پیام ارسال کن.",
+            )
+        media = document_meta if document_meta is not None else photo_meta
+        if isinstance(media, list):
+            usable_photos = [item for item in media if isinstance(item, dict)]
+            media = max(
+                usable_photos,
+                key=lambda item: (
+                    item.get("file_size") if isinstance(item.get("file_size"), int) else 0,
+                    item.get("width") if isinstance(item.get("width"), int) else 0,
+                    item.get("height") if isinstance(item.get("height"), int) else 0,
+                ),
+                default=None,
+            )
     if not isinstance(media, dict):
         return await send_update_response(
             api, store, update_id=update_id, chat_id=chat_id,
@@ -377,7 +508,7 @@ async def process_telegram_attachment(
             response="حجم فایل از سقف دانلود ربات تلگرام (۲۰ مگابایت) بیشتر است.",
         )
 
-    command, _arguments = _caption_command(message.get("caption"))
+    command, _arguments = _caption_command(processing_caption)
     if command is not None and command not in _SUPPORTED_COMMANDS:
         return await send_update_response(
             api, store, update_id=update_id, chat_id=chat_id,
@@ -396,7 +527,9 @@ async def process_telegram_attachment(
     result = process_attachment_bytes(
         payload,
         update_id=update_id,
-        caption=message.get("caption"),
+        caption=processing_caption,
+        hrtf_sofa_path=hrtf_sofa_path,
+        is_owner=is_owner,
     )
     if result.document is not None:
         return await send_update_document(

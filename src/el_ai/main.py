@@ -2605,7 +2605,7 @@ async def run(settings: Settings) -> None:
                         metrics.record_ignored_update()
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
-                    if "document" in message or "photo" in message:
+                    if any(field in message for field in ("document", "photo", "audio", "voice")):
                         if not router.allow_media(message):
                             metrics.record_ignored_update()
                             offset = _advance_update_cursor(cursor, offset, update_id)
@@ -2616,6 +2616,8 @@ async def run(settings: Settings) -> None:
                             update_id=update_id,
                             chat_id=chat_id,
                             message=message,
+                            hrtf_sofa_path=settings.hrtf_sofa_path,
+                            is_owner=router.is_owner_message(message),
                         )
                         if media_outcome == "quarantined":
                             LOGGER.warning(

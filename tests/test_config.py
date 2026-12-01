@@ -310,3 +310,47 @@ def test_local_agent_control_requires_cloudflare_bridge_transport(monkeypatch):
 
     with pytest.raises(ConfigurationError, match="cloudflare_bridge"):
         Settings.from_env()
+
+
+
+def test_local_hrtf_sofa_path_requires_existing_file_and_owner(tmp_path, monkeypatch):
+    sofa_path = tmp_path / "listener.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abcdefghijklmnop")
+    monkeypatch.delenv("TELEGRAM_OWNER_IDS", raising=False)
+    monkeypatch.setenv("EL_AI_HRTF_SOFA_PATH", str(sofa_path))
+
+    with pytest.raises(ConfigurationError, match="TELEGRAM_OWNER_IDS"):
+        Settings.from_env()
+
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    settings = Settings.from_env()
+    assert settings.hrtf_sofa_path == sofa_path.resolve()
+    assert str(sofa_path.resolve()) not in repr(settings)
+
+
+def test_local_hrtf_sofa_path_requires_local_polling(tmp_path, monkeypatch):
+    sofa_path = tmp_path / "listener.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abcdefghijklmnop")
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("EL_AI_HRTF_SOFA_PATH", str(sofa_path))
+    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_SHARED_SECRET", "x" * 40)
+    monkeypatch.setenv("HUB_INTEGRATION_ENABLED", "true")
+    monkeypatch.setenv("HUB_API_BASE_URL", "https://hub.example.test")
+    monkeypatch.setenv("HUB_ALLOW_REMOTE", "true")
+
+    with pytest.raises(ConfigurationError, match="local_polling"):
+        Settings.from_env()
+
+
+@pytest.mark.parametrize("filename", ["missing.sofa", "wrong.txt"])
+def test_local_hrtf_sofa_path_rejects_missing_or_wrong_file(tmp_path, monkeypatch, filename):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abcdefghijklmnop")
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("EL_AI_HRTF_SOFA_PATH", str(tmp_path / filename))
+
+    with pytest.raises(ConfigurationError, match="SOFA"):
+        Settings.from_env()
