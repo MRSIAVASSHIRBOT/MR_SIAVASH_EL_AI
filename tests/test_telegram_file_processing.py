@@ -287,7 +287,10 @@ async def test_audio_field_is_spatialized_and_returned_as_wav_document():
         store,
         update_id=108,
         chat_id=900,
-        message={"audio": {"file_id": "audio-1", "file_size": len(payload)}},
+        message={
+            "audio": {"file_id": "audio-1", "file_size": len(payload)},
+            "caption": "my recording",
+        },
     )
     assert result == "delivered"
     assert len(api.documents) == 1
