@@ -87,3 +87,62 @@ def test_pure_attachment_processor_accepts_m4a_audio_for_spatial_effect(monkeypa
     assert result.document == wav
     assert result.filename == "spatial-205.wav"
     assert result.caption == "نسخهٔ Stereo فضایی · WAV"
+
+
+
+@pytest.mark.parametrize(
+    ("profile", "rotation_seconds", "wet", "filename", "caption"),
+    [
+        ("3d", 12.0, 0.08, "spatial-3d-301.wav", "نسخهٔ سه‌بعدی فضایی · WAV"),
+        ("8d", 6.0, 0.22, "spatial-8d-302.wav", "نسخهٔ هشت‌بعدی فضایی · WAV"),
+    ],
+)
+def test_process_attachment_applies_the_selected_spatial_audio_preset(
+    monkeypatch, profile, rotation_seconds, wet, filename, caption
+):
+    from el_ai.telegram import file_processing
+    from el_ai.media.spatial_audio import SpatialAudioConfig
+
+    source = b"ID3" + b"bounded-audio-fixture"
+    wav = (
+        b"RIFF" + (36).to_bytes(4, "little") + b"WAVEfmt "
+        + b"\x10\x00\x00\x00\x01\x00\x02\x00"
+        + (16_000).to_bytes(4, "little") + (64_000).to_bytes(4, "little")
+        + b"\x04\x00\x10\x00data\x00\x00\x00\x00"
+    )
+    observed = {}
+
+    def fake_process(payload, config):
+        observed["payload"] = payload
+        observed["config"] = config
+        return wav
+
+    monkeypatch.setattr(file_processing, "process_spatial_audio_bytes", fake_process)
+
+    result = process_attachment_bytes(
+        source,
+        update_id=301 if profile == "3d" else 302,
+        caption="/spatial",
+        effect_profile=profile,
+    )
+
+    assert result.document == wav
+    assert result.filename == filename
+    assert result.caption == caption
+    assert observed["payload"] == source
+    assert isinstance(observed["config"], SpatialAudioConfig)
+    assert observed["config"].rotation_seconds == rotation_seconds
+    assert observed["config"].wet == wet
+    assert observed["config"].max_duration_seconds == 90.0
+
+
+def test_process_attachment_rejects_an_unknown_spatial_audio_preset():
+    result = process_attachment_bytes(
+        b"ID3" + b"bounded-audio-fixture",
+        update_id=303,
+        caption="/spatial",
+        effect_profile="16d",
+    )
+
+    assert result.document is None
+    assert "انتخاب" in result.message
