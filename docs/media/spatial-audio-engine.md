@@ -1,6 +1,6 @@
 # EL Spatial Audio Engine
 
-The first EL_AI spatial-audio module is an offline, bounded audio processor. It turns a mono or stereo source into a moving stereo WAV using time-varying equal-power panning, interaural level differences (ILD), a small interaural time difference (ITD), and restrained cross-channel reflections. The local Telegram polling runtime can process an audio/voice upload automatically, or a supported audio document with the `/spatial` caption command.
+The first EL_AI spatial-audio module is an offline, bounded audio processor. It turns a mono or stereo source into a moving stereo WAV using time-varying equal-power panning of the stereo mid signal, retained side-channel information, interaural level differences (ILD), a small interaural time difference (ITD), and restrained cross-channel reflections. The local Telegram polling runtime can process an audio/voice upload automatically, or a supported audio document with the `/spatial` caption command.
 
 ## Important acoustic limitation
 
