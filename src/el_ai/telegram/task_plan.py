@@ -643,48 +643,6 @@ class TaskPlanStore:
             self._replace(updated)
         return changed
 
-    def mark_binding_synced(
-        self,
-        plan_id: str,
-        telegram_user_id: int,
-        step_index: int,
-        task_id: str,
-    ) -> bool:
-        """Checkpoint a confirmed HUB step binding without inferring task success."""
-        canonical_plan_id = self._canonical_uuid(plan_id, "plan ID")
-        canonical_task_id = self._canonical_uuid(task_id, "task ID")
-        self._validate_user_id(telegram_user_id)
-        if isinstance(step_index, bool) or not isinstance(step_index, int):
-            raise ValueError("Task-plan step index is invalid")
-        plans = self._ensure_loaded()
-        updated: list[TaskPlan] = []
-        changed = False
-        found = False
-        for plan in plans:
-            if plan.plan_id != canonical_plan_id or plan.telegram_user_id != telegram_user_id:
-                updated.append(plan)
-                continue
-            found = True
-            if plan.hub_plan_id is None:
-                raise TaskPlanError("Task plan is not linked to a durable HUB plan")
-            if not 0 <= step_index < len(plan.steps):
-                raise ValueError("Task-plan step index is out of range")
-            steps = list(plan.steps)
-            step = steps[step_index]
-            if step.task_id != canonical_task_id:
-                raise TaskPlanError("Binding task ID does not match the submitted plan step")
-            if step.binding_synced:
-                updated.append(plan)
-                continue
-            steps[step_index] = replace(step, binding_synced=True)
-            updated.append(replace(plan, steps=tuple(steps)))
-            changed = True
-        if not found:
-            raise TaskPlanError("Task plan is unavailable")
-        if changed:
-            self._replace(updated)
-        return changed
-
     def mark_blocked(
         self,
         plan_id: str,
