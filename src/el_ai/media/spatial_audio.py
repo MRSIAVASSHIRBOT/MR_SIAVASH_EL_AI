@@ -312,6 +312,7 @@ def load_sofa_hrtf(
     max_file_bytes: int = 256 * 1024 * 1024,
     max_measurements: int = 100_000,
     max_hrir_samples: int = 16_384,
+    max_hrir_memory_bytes: int = 512 * 1024 * 1024,
 ) -> _SofaHrtfData:
     """Load and validate a SimpleFreeFieldHRIR SOFA file.
 
@@ -338,6 +339,9 @@ def load_sofa_hrtf(
         or max_file_bytes > 512 * 1024 * 1024
         or max_measurements > 100_000
         or max_hrir_samples > 16_384
+        or isinstance(max_hrir_memory_bytes, bool)
+        or not isinstance(max_hrir_memory_bytes, int)
+        or not 1 <= max_hrir_memory_bytes <= 512 * 1024 * 1024
     ):
         raise SpatialAudioError("SOFA resource limits are invalid")
     if path.stat().st_size > max_file_bytes:
@@ -373,6 +377,23 @@ def load_sofa_hrtf(
         raw_ir = getattr(sofa, "Data_IR", None)
         if raw_ir is None:
             raise SpatialAudioError("SOFA file does not contain Data_IR")
+        # Inspect the array shape before making a float32 copy. The SOFA reader
+        # necessarily opens the dataset, but this prevents an additional
+        # oversized allocation when a file contains an unreasonable HRIR bank.
+        raw_shape = getattr(raw_ir, "shape", None)
+        if (
+            raw_shape is None
+            or len(raw_shape) != 3
+            or raw_shape[1] != 2
+            or not 1 <= raw_shape[0] <= max_measurements
+            or not 1 <= raw_shape[2] <= max_hrir_samples
+        ):
+            raise SpatialAudioError("SOFA Data_IR dimensions exceed the configured limits")
+        raw_itemsize = getattr(getattr(raw_ir, "dtype", None), "itemsize", 8)
+        estimated_raw_bytes = int(raw_shape[0]) * int(raw_shape[1]) * int(raw_shape[2]) * int(raw_itemsize)
+        estimated_float32_bytes = int(raw_shape[0]) * int(raw_shape[1]) * int(raw_shape[2]) * 4
+        if max(estimated_raw_bytes, estimated_float32_bytes) > max_hrir_memory_bytes:
+            raise SpatialAudioError("SOFA HRIR bank exceeds the configured memory limit")
         if np.ma.isMaskedArray(raw_ir) and np.ma.getmaskarray(raw_ir).any():
             raise SpatialAudioError("SOFA Data_IR contains masked or missing samples")
         impulse_responses = np.asarray(raw_ir, dtype=np.float32)
@@ -631,6 +652,7 @@ def render_hrtf_spatial_audio(
         max_file_bytes=settings.max_sofa_bytes,
         max_measurements=settings.max_measurements,
         max_hrir_samples=settings.max_hrir_samples,
+        max_hrir_memory_bytes=settings.max_hrir_memory_bytes,
     )
     return _render_with_sofa_data(samples, sample_rate, sofa_data, settings)
 
@@ -673,6 +695,7 @@ def process_hrtf_audio_file(
         max_file_bytes=settings.max_sofa_bytes,
         max_measurements=settings.max_measurements,
         max_hrir_samples=settings.max_hrir_samples,
+        max_hrir_memory_bytes=settings.max_hrir_memory_bytes,
     )
     estimated_hrir_length = int(
         math.ceil(
