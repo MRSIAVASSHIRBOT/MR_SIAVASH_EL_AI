@@ -958,7 +958,7 @@ function escapeTelegramHtml(value) {
 function buildPublicDashboard(message) {
   const name = escapeTelegramHtml(message.profile?.firstName || "دوست");
   return [
-    "<b>✨ MR_SIAVASH_EL_AI | مرکز ابزارها</b>",
+    "<b>✨ دستیار مستقل MR_SIAVASH_EL_AI | مرکز ابزارها</b>",
     "سلام " + name + "، به پنل هوشمند خوش آمدی.",
     "",
     "<b>👤 اطلاعات و آمار شخصی</b>",
@@ -1102,7 +1102,7 @@ async function handleGroupLookup(env, message, deps, requireAdmin = false) {
         "🔎 بررسی اطلاعات عمومی گروه/کانال\nعنوان: " + title +
         "\nنام کاربری فعلی: " + username +
         "\nنوع: " + telegramChatTypeLabel(chat.type) +
-        "\nاین بررسی فقط اطلاعات عمومی فعلی گروه/کانال را نشان می‌دهد؛ حساب‌های شخصی و تاریخچه نام اشخاص جست‌وجو نمی‌شوند.",
+        "\nاین بررسی فقط اطلاعات عمومی فعلی گروه/کانال را نشان می‌دهد؛ حساب‌های شخصی، تاریخچه نام‌های قبلی افراد و سوابق خصوصی جست‌وجو نمی‌شوند.",
         deps);
       return { status: "public_chat_resolved" };
     }
@@ -1244,7 +1244,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return handlePublicHistoryCommand(env, { ...message, text: "/history clear" }, deps, nowMs);
   }
   if (command && !message.isOwner) {
-    await reply(env, message.chatId, "این فرمان در فضای خصوصی مالک یا اتصال جداگانه HUB/EL_AGENT قرار دارد. ابزارهای عمومی را با /menu ببین.", deps);
+    await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
   if (command === "/poll" || command === "/quiz") {

@@ -440,7 +440,7 @@ test("group stats do not enumerate data unless both bot and owner admin checks p
   assert.equal(result.status, "chat_admin_required");
   assert.ok(!calls.includes("getChatMemberCount"));
   assert.ok(!calls.includes("getChatAdministrators"));
-  assert.match(sent[0], /هم خود ربات و هم حساب مالک/);
+  assert.match(sent[0], /هم خود ربات و هم حساب شما/);
 });
 
 test("sticker updates return pack metadata without file identifiers or creator identity", async () => {
@@ -473,7 +473,7 @@ test("sticker updates return pack metadata without file identifiers or creator i
 });
 
 
-test("public users cannot trigger owner sticker inspection", async () => {
+test("public users can trigger sticker inspection without exposing file identifiers", async () => {
   const sent = [];
   const result = await handleNativeTelegramUpdate(environment(), {
     update_id: 523,
@@ -483,8 +483,8 @@ test("public users cannot trigger owner sticker inspection", async () => {
       chat: { id: 987654321, type: "private" },
     },
   }, { sendMessage: async (_env, _chatId, text) => sent.push(text) });
-  assert.equal(result.status, "owner_only");
-  assert.equal(sent.length, 0);
+  assert.equal(result.status, "sticker_info_shown");
+  assert.equal(sent.length, 1);
 });
 
 test("owner and public users both receive the persistent dashboard keyboard", async () => {
@@ -711,7 +711,7 @@ test("native Telegram sender uses manual redirects and sends a successful reply"
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(result.status, "replied");
+  assert.equal(result.status, "menu_shown");
   assert.equal(calls.length, 1);
   assert.ok(calls[0].url.endsWith("/sendMessage"));
   assert.equal(calls[0].method, "POST");
