@@ -19,6 +19,8 @@ const MAX_BRIDGE_FILE_BYTES = 20_000_000;
 const MAX_BRIDGE_FRAME_HEADER_BYTES = 16 * 1024;
 const BRIDGE_LEASE_SECONDS = 60;
 const MAX_TELEGRAM_RETRY_AFTER_SECONDS = 3600;
+
+const AUDIO_WORKBENCH_HTML = "<!doctype html>\n<html lang=\"fa\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta name=\"theme-color\" content=\"#111827\">\n<title>پردازش صوت فضایی | MR_SIAVASH_EL_AI</title>\n<script src=\"https://telegram.org/js/telegram-web-app.js?65\"></script>\n<style>\n:root{color-scheme:dark;font-family:Tahoma,Arial,sans-serif;background:#10151f;color:#f2f4f8}\n*{box-sizing:border-box}body{margin:0;padding:24px 18px calc(28px + env(safe-area-inset-bottom));background:radial-gradient(circle at 90% 0,#223047 0,transparent 42%),#10151f;min-height:100vh}\nmain{max-width:560px;margin:0 auto}.card{background:rgba(28,37,52,.94);border:1px solid #354256;border-radius:22px;padding:22px;box-shadow:0 18px 48px #0005}\nh1{font-size:23px;margin:0 0 8px}p{line-height:1.9;color:#b8c2d1;margin:8px 0}\n.profile{display:inline-flex;align-items:center;gap:8px;border:1px solid #61748e;border-radius:999px;padding:7px 14px;margin:12px 0;font-weight:700}\nbutton{border:0;border-radius:14px;padding:15px 20px;font-size:16px;font-weight:700;width:100%;margin-top:16px;background:#d7e3f2;color:#132033}\nbutton:disabled{opacity:.5}#status{margin-top:16px;padding:14px;border:1px solid #354256;border-radius:12px;min-height:52px;color:#dbe5f1}\nsmall{display:block;color:#9eacbd;line-height:1.8;margin-top:14px}\n</style>\n</head>\n<body>\n<main><section class=\"card\">\n<h1>پردازش آهنگ فضایی</h1>\n<p>فایل در همین گوشی پردازش می‌شود؛ نیازی به روشن‌بودن رایانه یا Windows نیست.</p>\n<div id=\"profile\" class=\"profile\">در حال بررسی انتخاب…</div>\n<p>برای شروع، فایل از ربات دریافت می‌شود، افکت انتخاب‌شده روی گوشی اعمال می‌شود و WAV نهایی به همان گفت‌وگوی تلگرام برمی‌گردد.</p>\n<button id=\"start\" type=\"button\" disabled>شروع پردازش و دریافت WAV</button>\n<div id=\"status\" role=\"status\" aria-live=\"polite\">در حال آماده‌سازی…</div>\n<small>فایل برای پردازش به سرویس ثالث ارسال نمی‌شود. سقف ورودی و خروجی ۲۰ مگابایت و سقف مدت آهنگ ۹۰ ثانیه است. کیفیت و پشتیبانی کدک به مرورگر داخلی تلگرام و گوشی بستگی دارد.</small>\n</section></main>\n<script>\n(function(){\n\"use strict\";\nvar tg=window.Telegram&&window.Telegram.WebApp;\nvar params=new URLSearchParams(location.search);\nvar requestId=params.get(\"request_id\")||\"\";\nvar profile=params.get(\"profile\")||\"\";\nvar start=document.getElementById(\"start\");\nvar status=document.getElementById(\"status\");\nvar profileBox=document.getElementById(\"profile\");\nfunction say(value){status.textContent=value}\nfunction validId(value){return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)}\nif(!tg||!tg.initData||!validId(requestId)||![\"3d\",\"8d\"].includes(profile)){\n  say(\"این صفحه فقط از دکمهٔ پردازش داخل گفت‌وگوی خصوصی ربات باز می‌شود. صفحه را ببند و دوباره از ربات وارد شو.\");\n  return;\n}\ntg.ready();if(typeof tg.expand===\"function\")tg.expand();\nprofileBox.textContent=profile.toUpperCase()+\" · \"+(profile===\"3d\"?\"چرخش آرام‌تر\":\"چرخش سریع‌تر\");\nstart.disabled=false;\nfunction delayedSample(ring,index,delay){\n  var ceiling=Math.ceil(delay);\n  var lower=index-ceiling;\n  var fraction=ceiling-delay;\n  var a=lower<0?0:ring[lower%ring.length];\n  var upper=lower+1;\n  var b=upper<0?0:ring[upper%ring.length];\n  return a*(1-fraction)+b*fraction;\n}\nasync function renderSpatial(buffer){\n  var channels=buffer.numberOfChannels;\n  var rate=buffer.sampleRate;\n  var frames=buffer.length;\n  if((channels!==1&&channels!==2)||rate<8000||rate>48000||frames<1||frames/rate>90){\n    throw new Error(\"این فایل باید حداکثر ۹۰ ثانیه، تک‌کاناله یا دوکاناله و با نرخ ۸ تا ۴۸ کیلوهرتز باشد.\");\n  }\n  if(frames*4+44>20000000)throw new Error(\"حجم WAV خروجی از سقف ۲۰ مگابایت بیشتر می‌شود.\");\n  var inputL=buffer.getChannelData(0);\n  var inputR=channels===2?buffer.getChannelData(1):inputL;\n  var rotation=profile===\"3d\"?12:6;\n  var wet=profile===\"3d\"?0.08:0.22;\n  var maxItd=0.00065*rate;\n  var delayA=Math.max(1,Math.floor(rate*0.037));\n  var delayB=Math.max(1,Math.floor(rate*0.061));\n  var echoSize=delayB+2;\n  var baseSize=64;\n  var baseL=new Float32Array(baseSize),baseR=new Float32Array(baseSize);\n  var dryL=new Float32Array(echoSize),dryR=new Float32Array(echoSize);\n  var output=new Float32Array(frames*2);\n  var peak=0;\n  for(var i=0;i<frames;i++){\n    var mono,side;\n    if(channels===1){mono=inputL[i];side=0}\n    else{mono=(inputL[i]+inputR[i])*0.5;side=(inputL[i]-inputR[i])*0.5}\n    mono=Math.max(-1,Math.min(1,mono));side=Math.max(-1,Math.min(1,side));\n    var pan=Math.sin(2*Math.PI*(i/rate)/rotation);\n    var magnitude=Math.abs(pan);\n    var leftBase=mono*Math.sqrt((1-pan)*0.5)+side*0.5;\n    var rightBase=mono*Math.sqrt((1+pan)*0.5)-side*0.5;\n    baseL[i%baseSize]=leftBase;baseR[i%baseSize]=rightBase;\n    var left=delayedSample(baseL,i,Math.max(pan,0)*maxItd);\n    var right=delayedSample(baseR,i,Math.max(-pan,0)*maxItd);\n    var far=1-0.30*magnitude;\n    if(pan>0)left*=far;\n    if(pan<0)right*=far;\n    dryL[i%echoSize]=left;dryR[i%echoSize]=right;\n    var reflectedLeft=0,reflectedRight=0;\n    if(wet){\n      if(i>=delayA){\n        reflectedLeft+=dryR[(i-delayA)%echoSize]*(wet*0.55);\n        reflectedRight+=dryL[(i-delayA)%echoSize]*(wet*0.55);\n      }\n      if(i>=delayB){\n        reflectedLeft+=dryL[(i-delayB)%echoSize]*(wet*0.25);\n        reflectedRight+=dryR[(i-delayB)%echoSize]*(wet*0.25);\n      }\n    }\n    left+=reflectedLeft;right+=reflectedRight;\n    output[i*2]=left;output[i*2+1]=right;\n    peak=Math.max(peak,Math.abs(left),Math.abs(right));\n    if((i&32767)===32767){\n      say(\"پردازش روی گوشی: \"+Math.round(i/frames*100)+\"٪\");\n      await new Promise(function(resolve){setTimeout(resolve,0)});\n    }\n  }\n  var scale=peak>0.98?0.98/peak:1;\n  var dataBytes=frames*4;\n  var wav=new ArrayBuffer(44+dataBytes);\n  var view=new DataView(wav);\n  function putText(offset,text){for(var j=0;j<text.length;j++)view.setUint8(offset+j,text.charCodeAt(j))}\n  putText(0,\"RIFF\");view.setUint32(4,36+dataBytes,true);putText(8,\"WAVE\");\n  putText(12,\"fmt \");view.setUint32(16,16,true);view.setUint16(20,1,true);\n  view.setUint16(22,2,true);view.setUint32(24,rate,true);\n  view.setUint32(28,rate*4,true);view.setUint16(32,4,true);\n  view.setUint16(34,16,true);putText(36,\"data\");view.setUint32(40,dataBytes,true);\n  for(var s=0;s<output.length;s++){\n    var sample=Math.max(-1,Math.min(1,output[s]*scale));\n    view.setInt16(44+s*2,sample<0?sample*32768:sample*32767,true);\n  }\n  return new Blob([wav],{type:\"audio/wav\"});\n}\nstart.addEventListener(\"click\",async function(){\n  start.disabled=true;\n  var audioContext=null;\n  try{\n    say(\"در حال دریافت فایل اصلی از ربات…\");\n    var sourceResponse=await fetch(\"/audio-workbench/source\",{\n      method:\"POST\",headers:{\"content-type\":\"application/json\"},\n      body:JSON.stringify({request_id:requestId,init_data:tg.initData})\n    });\n    if(!sourceResponse.ok)throw new Error(sourceResponse.status===401?\"اعتبار نشست تلگرام تأیید نشد؛ صفحه را از داخل ربات دوباره باز کن.\":\"دریافت فایل انجام نشد. ممکن است درخواست منقضی شده باشد.\");\n    var sourceBytes=await sourceResponse.arrayBuffer();\n    say(\"در حال بازکردن فایل صوتی روی گوشی…\");\n    var AudioContextClass=window.AudioContext||window.webkitAudioContext;\n    if(!AudioContextClass)throw new Error(\"مرورگر داخلی تلگرام از پردازش صوت پشتیبانی نمی‌کند.\");\n    try{audioContext=new AudioContextClass({sampleRate:48000,latencyHint:\"playback\"})}\n    catch(_){audioContext=new AudioContextClass()}\n    var decoded=await audioContext.decodeAudioData(sourceBytes.slice(0));\n    say(\"در حال اعمال افکت \"+profile.toUpperCase()+\" روی گوشی…\");\n    var wav=await renderSpatial(decoded);\n    if(audioContext&&audioContext.close)await audioContext.close();\n    audioContext=null;\n    say(\"در حال ارسال WAV نهایی به ربات…\");\n    var outputResponse=await fetch(\"/audio-workbench/output?request_id=\"+encodeURIComponent(requestId),{\n      method:\"POST\",\n      headers:{\"content-type\":\"application/octet-stream\",\"X-Telegram-Init-Data\":tg.initData},\n      body:wav\n    });\n    if(!outputResponse.ok){\n      var errorBody=await outputResponse.json().catch(function(){return null});\n      throw new Error(errorBody&&errorBody.error===\"already_used\"?\"این درخواست قبلاً تحویل داده شده است.\": \"ارسال WAV ناموفق بود. فایل را دوباره از ربات بفرست.\");\n    }\n    say(\"فایل WAV تحویل ربات شد. پیام جدید را در همین گفت‌وگو بررسی کن.\");\n    if(tg.HapticFeedback)tg.HapticFeedback.notificationOccurred(\"success\");\n    start.textContent=\"پردازش انجام شد\";\n  }catch(error){\n    if(audioContext&&audioContext.close){try{await audioContext.close()}catch(_){}}\n    say(error&&error.message?error.message:\"پردازش صوت با خطای غیرمنتظره متوقف شد.\");\n    start.disabled=false;\n  }\n});\n})();\n</script>\n</body></html>";
 const HUB_CLIENT_ID_DEFAULT = "3a1c9d72-6f84-4b35-9e21-7d0c8a6f4b52";
 const TELEGRAM_WEBHOOK_PATH = "/telegram/webhook";
 const CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -882,7 +884,7 @@ async function handleAudioChoiceCallback(env, update) {
   }
 
   const claimed = await env.DB.prepare(
-    "UPDATE telegram_audio_choices SET state='queued', selected_profile=?, queued_update_id=?, updated_at=unixepoch() " +
+    "UPDATE telegram_audio_choices SET state='web_ready', selected_profile=?, queued_update_id=?, expires_at=unixepoch()+900, updated_at=unixepoch() " +
     "WHERE request_id=? AND chat_id=? AND telegram_user_id=? AND state='pending' AND expires_at>unixepoch()",
   ).bind(profile, update.update_id, requestId, chatId, userId).run();
   if (Number(claimed.meta?.changes || 0) === 0) {
@@ -890,30 +892,285 @@ async function handleAudioChoiceCallback(env, update) {
     return true;
   }
 
-  const queued = await enqueueJob(env, update.update_id, chatId, userId, {
-    command: "file",
-    file_id: attachment.file_id,
-    file_size: attachment.file_size,
-    caption: attachment.caption,
-    media_kind: attachment.media_kind,
-    effect_profile: profile,
-  });
-  if (!queued) {
+  const webhookUrl = getTelegramWebhookUrl(env);
+  if (!webhookUrl) {
     await env.DB.prepare(
-      "UPDATE telegram_audio_choices SET state='pending', selected_profile=NULL, queued_update_id=NULL, updated_at=unixepoch() " +
-      "WHERE request_id=? AND queued_update_id=? AND state='queued'",
-    ).bind(requestId, update.update_id).run();
-    await answerAudioChoiceCallback(env, callbackId, "صف پردازش پر است؛ کمی بعد دوباره انتخاب کن.", true);
+      "UPDATE telegram_audio_choices SET state='expired', updated_at=unixepoch() WHERE request_id=? AND state='web_ready'",
+    ).bind(requestId).run();
+    await answerAudioChoiceCallback(env, callbackId, "نشانی پردازشگر تنظیم نشده است.", true);
     return true;
   }
+  const workbenchUrl = new URL("/audio-workbench", new URL(webhookUrl).origin);
+  workbenchUrl.searchParams.set("request_id", requestId);
+  workbenchUrl.searchParams.set("profile", profile);
 
   await answerAudioChoiceCallback(env, callbackId, "انتخاب ثبت شد.");
   await sendMessage(
     env,
     chatId,
-    "انتخاب " + profile.toUpperCase() + " ثبت شد. فایل برای پردازش به صف EL_AI رفت و نتیجه در همین گفتگو ارسال می‌شود.",
+    "انتخاب " + profile.toUpperCase() + " ثبت شد. دکمهٔ زیر را بزن تا پردازش روی گوشی انجام شود و WAV به همین گفتگو برگردد:",
+    {
+      inline_keyboard: [[
+        { text: "شروع پردازش " + profile.toUpperCase(), web_app: { url: workbenchUrl.toString() } },
+      ]],
+    },
   );
   return true;
+}
+
+
+async function verifyTelegramWebAppInitData(initData, env) {
+  if (
+    typeof initData !== "string" ||
+    initData.length < 20 ||
+    initData.length > 8192 ||
+    typeof env.TELEGRAM_BOT_TOKEN !== "string" ||
+    !env.TELEGRAM_BOT_TOKEN
+  ) return null;
+  let params;
+  try {
+    params = new URLSearchParams(initData);
+  } catch {
+    return null;
+  }
+  const keys = [...params.keys()];
+  if (new Set(keys).size !== keys.length) return null;
+  const suppliedHash = params.get("hash");
+  const authDate = Number(params.get("auth_date"));
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    typeof suppliedHash !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(suppliedHash) ||
+    !Number.isSafeInteger(authDate) ||
+    authDate < now - 900 ||
+    authDate > now + 60
+  ) return null;
+
+  const dataCheckString = [...params.entries()]
+    .filter(([key]) => key !== "hash" && key !== "signature")
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, value]) => key + "=" + value)
+    .join("\n");
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("WebAppData"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const secret = await crypto.subtle.sign(
+    "HMAC",
+    baseKey,
+    new TextEncoder().encode(env.TELEGRAM_BOT_TOKEN),
+  );
+  const checkKey = await crypto.subtle.importKey(
+    "raw",
+    secret,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    checkKey,
+    new TextEncoder().encode(dataCheckString),
+  ));
+  const expectedHash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  if (!constantTimeEqual(expectedHash, suppliedHash.toLowerCase())) return null;
+
+  let user;
+  try {
+    user = JSON.parse(params.get("user") || "null");
+  } catch {
+    return null;
+  }
+  if (!user || typeof user !== "object" || !Number.isSafeInteger(user.id) || user.id <= 0) return null;
+  if (user.id !== Number(env.ALLOWED_TELEGRAM_USER_ID)) return null;
+  return { userId: user.id, authDate };
+}
+
+function validAudioChoiceRequestId(value) {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function inspectSpatialWav(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 44 || bytes.byteLength > MAX_BRIDGE_FILE_BYTES) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const text = (offset, length) => new TextDecoder().decode(bytes.subarray(offset, offset + length));
+  if (text(0, 4) !== "RIFF" || text(8, 4) !== "WAVE" || view.getUint32(4, true) !== bytes.byteLength - 8) return null;
+  let offset = 12;
+  let format = null;
+  let dataSize = null;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkName = text(offset, 4);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const start = offset + 8;
+    const end = start + chunkSize;
+    if (end > bytes.byteLength) return null;
+    if (chunkName === "fmt ") {
+      if (chunkSize < 16) return null;
+      format = {
+        encoding: view.getUint16(start, true),
+        channels: view.getUint16(start + 2, true),
+        sampleRate: view.getUint32(start + 4, true),
+        byteRate: view.getUint32(start + 8, true),
+        blockAlign: view.getUint16(start + 12, true),
+        bits: view.getUint16(start + 14, true),
+      };
+    } else if (chunkName === "data") {
+      dataSize = chunkSize;
+    }
+    offset = end + (chunkSize & 1);
+  }
+  if (
+    !format ||
+    dataSize === null ||
+    format.encoding !== 1 ||
+    format.channels !== 2 ||
+    format.bits !== 16 ||
+    format.blockAlign !== 4 ||
+    format.sampleRate < 8000 ||
+    format.sampleRate > 48000 ||
+    format.byteRate !== format.sampleRate * 4 ||
+    dataSize < 4 ||
+    dataSize % 4 !== 0 ||
+    44 + dataSize !== bytes.byteLength ||
+    dataSize / 4 / format.sampleRate > 90
+  ) return null;
+  return { sampleRate: format.sampleRate, frames: dataSize / 4 / format.sampleRate };
+}
+
+async function audioWorkbenchPage() {
+  return new Response(AUDIO_WORKBENCH_HTML, {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; script-src https://telegram.org 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+async function audioWorkbenchSource(request, env) {
+  if (validateTelegramEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
+    return json({ error: "service_not_configured" }, 503);
+  }
+  const parsed = await readBoundedJson(request);
+  if (!parsed.ok) return json({ error: "invalid_payload" }, parsed.status);
+  const body = parsed.value;
+  if (
+    Object.keys(body).sort().join(",") !== "init_data,request_id" ||
+    !validAudioChoiceRequestId(body.request_id)
+  ) return json({ error: "invalid_payload" }, 400);
+  const session = await verifyTelegramWebAppInitData(body.init_data, env);
+  if (!session) return json({ error: "unauthorized" }, 401);
+
+  const choice = await env.DB.prepare(
+    "SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, selected_profile, expires_at " +
+    "FROM telegram_audio_choices WHERE request_id=?",
+  ).bind(body.request_id).first();
+  if (
+    !choice ||
+    Number(choice.chat_id) !== session.userId ||
+    Number(choice.telegram_user_id) !== session.userId ||
+    Number(choice.telegram_user_id) !== Number(env.ALLOWED_TELEGRAM_USER_ID)
+  ) return json({ error: "not_found" }, 404);
+  if (choice.state !== "web_ready" || Number(choice.expires_at) <= Math.floor(Date.now() / 1000)) {
+    return json({ error: "choice_expired_or_used" }, 409);
+  }
+
+  let attachment;
+  try {
+    attachment = await decryptPayload(choice.payload_ciphertext, env);
+  } catch {
+    return json({ error: "audio_metadata_unavailable" }, 409);
+  }
+  if (
+    !attachment ||
+    typeof attachment !== "object" ||
+    Array.isArray(attachment) ||
+    Object.keys(attachment).sort().join(",") !== "caption,file_id,file_size,media_kind" ||
+    !["audio", "voice"].includes(attachment.media_kind) ||
+    typeof attachment.file_id !== "string" ||
+    attachment.file_id.length < 1 ||
+    attachment.file_id.length > 1024 ||
+    attachment.file_id !== attachment.file_id.trim() ||
+    /[\s\x00-\x1f\x7f]/.test(attachment.file_id) ||
+    (attachment.file_size !== null &&
+      (!Number.isSafeInteger(attachment.file_size) || attachment.file_size < 0 || attachment.file_size > MAX_BRIDGE_FILE_BYTES))
+  ) return json({ error: "audio_metadata_invalid" }, 409);
+
+  try {
+    const bytes = await downloadTelegramFile(env, attachment.file_id);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(bytes.byteLength),
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  } catch {
+    return json({ error: "telegram_file_download_failed" }, 502);
+  }
+}
+
+async function audioWorkbenchOutput(request, env, requestId) {
+  if (validateTelegramEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
+    return json({ error: "service_not_configured" }, 503);
+  }
+  if (!validAudioChoiceRequestId(requestId)) return json({ error: "invalid_request_id" }, 400);
+  const session = await verifyTelegramWebAppInitData(
+    request.headers.get("X-Telegram-Init-Data") || "",
+    env,
+  );
+  if (!session) return json({ error: "unauthorized" }, 401);
+  const parsed = await readBoundedBytes(request, MAX_BRIDGE_FILE_BYTES);
+  if (!parsed.ok) return json({ error: "invalid_audio_output" }, parsed.status);
+  const wav = inspectSpatialWav(parsed.bytes);
+  if (!wav) return json({ error: "unsupported_or_invalid_wav" }, 415);
+
+  const choice = await env.DB.prepare(
+    "SELECT chat_id, telegram_user_id, selected_profile, state, expires_at " +
+    "FROM telegram_audio_choices WHERE request_id=?",
+  ).bind(requestId).first();
+  if (
+    !choice ||
+    Number(choice.chat_id) !== session.userId ||
+    Number(choice.telegram_user_id) !== session.userId
+  ) return json({ error: "not_found" }, 404);
+  if (!["3d", "8d"].includes(choice.selected_profile)) return json({ error: "invalid_audio_profile" }, 409);
+  const claimed = await env.DB.prepare(
+    "UPDATE telegram_audio_choices SET state='processing', updated_at=unixepoch() " +
+    "WHERE request_id=? AND chat_id=? AND telegram_user_id=? AND state='web_ready' AND expires_at>unixepoch()",
+  ).bind(requestId, session.userId, session.userId).run();
+  if (Number(claimed.meta?.changes || 0) === 0) return json({ error: "already_used" }, 409);
+
+  const profile = choice.selected_profile;
+  const label = profile === "3d" ? "سه‌بعدی" : "هشت‌بعدی";
+  try {
+    await telegramSendDocument(
+      env,
+      session.userId,
+      "spatial-" + profile + "-" + requestId.slice(0, 8) + ".wav",
+      "audio/wav",
+      parsed.bytes,
+      "نسخهٔ " + label + " فضایی · WAV",
+    );
+    await env.DB.prepare(
+      "UPDATE telegram_audio_choices SET state='done', updated_at=unixepoch() WHERE request_id=? AND state='processing'",
+    ).bind(requestId).run();
+    return json({ ok: true, profile, sample_rate: wav.sampleRate, duration_seconds: wav.frames });
+  } catch {
+    await env.DB.prepare(
+      "UPDATE telegram_audio_choices SET state='expired', updated_at=unixepoch() WHERE request_id=? AND state='processing'",
+    ).bind(requestId).run();
+    return json({ error: "telegram_delivery_failed" }, 502);
+  }
 }
 
 async function readQueueSummary(env) {
@@ -992,8 +1249,12 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
     await sendMessage(env, chatId, "حجم فایل از سقف امن ۲۰ مگابایت بیشتر است؛ فایل وارد صف نشد.");
     return true;
   }
-  if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
-    await sendMessage(env, chatId, "پردازش فایل از طریق اتصال محلی در حال حاضر پیکربندی نشده است؛ فایل وارد صف نشد.");
+  if (
+    !env.DB ||
+    typeof env.DB.prepare !== "function" ||
+    !/^[A-Za-z0-9_-]{43}$/.test(String(env.QUEUE_ENCRYPTION_KEY || ""))
+  ) {
+    await sendMessage(env, chatId, "پردازش صوت فعلاً پیکربندی نشده است؛ فایل وارد صف نشد.");
     return true;
   }
   if (attachment.media_kind === "audio" || attachment.media_kind === "voice") {
@@ -1016,6 +1277,10 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
     return true;
   }
 
+  if (validateBridgeEnvironment(env)) {
+    await sendMessage(env, chatId, "پردازش این نوع فایل به اتصال محلی نیاز دارد که فعلاً پیکربندی نشده است.");
+    return true;
+  }
   const queued = await enqueueJob(env, update.update_id, chatId, userId, {
     command: "file",
     file_id: attachment.file_id,
@@ -1334,6 +1599,25 @@ async function bridgeComplete(env, payload) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/audio-workbench") {
+      return await audioWorkbenchPage();
+    }
+    if (url.pathname === "/audio-workbench/source") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      try {
+        return await audioWorkbenchSource(request, env);
+      } catch {
+        return json({ error: "audio_source_unavailable" }, 502);
+      }
+    }
+    if (url.pathname === "/audio-workbench/output") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      try {
+        return await audioWorkbenchOutput(request, env, url.searchParams.get("request_id"));
+      } catch {
+        return json({ error: "audio_output_unavailable" }, 502);
+      }
+    }
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ status: "ok", service: "mr-siavash-el-ir-bot-edge" });
     }
