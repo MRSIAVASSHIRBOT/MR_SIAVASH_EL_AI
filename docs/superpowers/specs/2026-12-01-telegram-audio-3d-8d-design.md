@@ -1,6 +1,6 @@
 # Telegram 3D/8D Audio Choice — Design
 
-**Status:** the Telegram 3D/8D selection and profile transport are implemented in draft PR #212 and CI-verified. Cloud-independent processing remains blocked by current Cloudflare account capability; no production deployment has occurred.
+**Status:** phone-side Telegram Mini App processing is implemented on the feature branch and CI-verified. The Cloudflare Containers restriction is bypassed by running DSP in the owner's Telegram WebView; production deployment and a live Telegram round-trip are still pending.
 
 ## Intent
 
@@ -31,15 +31,15 @@ These are explicit presets for the existing binaural-cue renderer. The 8D preset
 
 ## Architecture
 
-The Cloudflare Worker receives owner-private Telegram audio/voice. It encrypts the original file metadata into a short-lived telegram_audio_choices D1 record and responds with two inline buttons. The callback data contains only a versioned action and opaque request UUID. The Worker validates the callback owner and private chat, atomically claims the pending choice, decrypts the saved metadata, and creates the existing encrypted bridge file job with effect_profile set to 3d or 8d.
+The Cloudflare Worker receives owner-private Telegram audio/voice and stores only encrypted metadata in a short-lived `telegram_audio_choices` D1 record. It presents two inline buttons. The callback data contains only a versioned action and opaque request UUID. The Worker validates the owner and private chat, atomically changes the choice from `pending` to `web_ready`, and sends a Telegram Mini App launch button containing the opaque request ID and selected profile.
 
-The local EL_AI bridge consumer validates the exact payload schema and passes the selected profile into the bounded audio processor. The processor applies the matching preset and returns a WAV using the existing signed, digest-checked bridge delivery path.
+The Mini App obtains Telegram's signed `initData`. The Worker verifies its HMAC using the bot token, validates the configured owner and the unexpired D1 choice, and fetches the original file from Telegram. The Mini App uses the device's Web Audio API to decode the source and apply the matching DSP preset, then posts a bounded PCM-16 stereo WAV to the Worker. The Worker validates the WAV and atomically claims `web_ready` → `processing` → `done` before sending it back to the same chat.
 
 Pending selections expire after 10 minutes and may be claimed once. Invalid, foreign, expired, or replayed callbacks must not enqueue a processing job.
 
 ## Runtime limitation
 
-The current audio processor runs in the local EL_AI bridge consumer. The connected Cloudflare account's Containers API returns 401 and says Containers require Workers Paid. The account currently exposes no usable Container application or Queue. This PR therefore implements the interaction and selected-profile transport only; processing still requires the local consumer to be running. A separate cloud-runtime deployment is required before this capability is independent of the laptop. No paid upgrade or external service is enabled here.
+The Cloudflare account does not expose Containers without Workers Paid, so the selected design avoids Container provisioning. Audio DSP runs in the authenticated Telegram WebView on the user's phone. The existing local Bridge remains relevant to non-audio document/photo processing and owner commands, but it is not part of this audio flow. Decoder compatibility and phone memory vary by device; the WebView reports unsupported media rather than claiming success. No paid plan upgrade or third-party audio service is required.
 
 ## Acceptance
 
