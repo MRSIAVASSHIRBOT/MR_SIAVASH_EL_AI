@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   authorizeNativeInlineQuery,
   authorizeNativeWidgetQuery,
+  authorizeNativeGuestMessage,
   authorizeNativeMessage,
   buildAiMessages,
   decryptConversationPayload,
@@ -173,6 +174,108 @@ function environment(db = new MemoryD1()) {
 }
 
 
+
+
+test("guest message authorization validates query id, user and bounded text", () => {
+  const guest = {
+    guest_query_id: "guest-query-1",
+    from: { id: 987654321, is_bot: false },
+    chat: { id: -10012345, type: "supergroup" },
+    text: "سلام، درباره پایتون توضیح بده",
+  };
+  const authorized = authorizeNativeGuestMessage({ guest_message: guest });
+  assert.equal(authorized.queryId, "guest-query-1");
+  assert.equal(authorized.userId, 987654321);
+  assert.equal(authorized.text, guest.text);
+  assert.equal(authorizeNativeGuestMessage({ guest_message: { ...guest, from: { id: 0 } } }), null);
+  assert.equal(authorizeNativeGuestMessage({ guest_message: { ...guest, guest_query_id: "bad id" } }), null);
+  assert.equal(authorizeNativeGuestMessage({ guest_message: { ...guest, text: "x".repeat(2001) } }), null);
+  assert.equal(authorizeNativeGuestMessage({ guest_message: { ...guest, from: { id: 987654321, is_bot: true } } }), null);
+});
+
+test("Guest Mode is stateless and answers only through answerGuestQuery", async () => {
+  const db = new MemoryD1();
+  db.messages.push({
+    owner_scope: "owner", update_id: 501, role: "user",
+    payload_ciphertext: "owner-private-ciphertext", created_at: 1800000000,
+  });
+  const calls = [];
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 777001,
+    guest_message: {
+      guest_query_id: "guest-query-2",
+      from: { id: 987654321, is_bot: false },
+      chat: { id: -10012345, type: "supergroup" },
+      text: "تفاوت تابع و کلاس چیست؟",
+    },
+  }, {
+    now: () => 1800000000000,
+    runAI: async (_env, _model, input) => {
+      assert.equal(input.messages.filter(item => item.role === "user").at(-1).content, "تفاوت تابع و کلاس چیست؟");
+      assert.equal(input.messages.some(item => item.content.includes("owner-private-ciphertext")), false);
+      return { response: "تابع یک کار مشخص را انجام می‌دهد؛ کلاس قالب ساخت شیء است." };
+    },
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+  });
+  assert.equal(result.status, "guest_answered");
+  assert.equal(result.stored, false);
+  assert.equal(result.private_context_used, false);
+  assert.equal(db.conversationReads, 0);
+  assert.equal(db.messages.length, 1);
+  const answer = calls.find(call => call.method === "answerGuestQuery");
+  assert.ok(answer);
+  assert.equal(answer.params.guest_query_id, "guest-query-2");
+  assert.equal(answer.params.result.type, "article");
+  assert.match(answer.params.result.input_message_content.message_text, /تابع یک کار مشخص/);
+});
+
+test("owner can enable Guest Mode after webhook read-back without changing group or privacy settings", async () => {
+  const calls = [];
+  const sent = [];
+  const env = {
+    ...environment(),
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_WEBHOOK_SECRET: "x".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://example.workers.dev/telegram/webhook",
+  };
+  let reads = 0;
+  const result = await handleNativeTelegramUpdate(env, update("/guest on"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getWebhookInfo") {
+        reads += 1;
+        return {
+          url: env.TELEGRAM_WEBHOOK_URL,
+          allowed_updates: reads === 1
+            ? ["message", "inline_query", "callback_query", "widget_query"]
+            : ["message", "inline_query", "callback_query", "widget_query", "guest_message"],
+        };
+      }
+      if (method === "setWebhook") return true;
+      if (method === "setMySettings") return true;
+      if (method === "getMe") return { supports_guest_queries: true };
+      throw new Error("unexpected method " + method);
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "guest_setting_updated");
+  assert.equal(result.enabled, true);
+  assert.deepEqual(calls.find(call => call.method === "setMySettings").params, { supports_guest_queries: true });
+  const webhook = calls.find(call => call.method === "setWebhook");
+  assert.ok(webhook.params.allowed_updates.includes("guest_message"));
+  assert.equal(webhook.params.drop_pending_updates, false);
+  assert.match(sent[0], /stateless/);
+});
+
+test("non-owner cannot change Guest Mode", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 8891,
+    message: { text: "/guest on", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, { sendMessage: async (_env, _chatId, text) => sent.push(text) });
+  assert.equal(result.status, "owner_only");
+  assert.equal(sent.length, 1);
+});
 
 test("widget query authorization is limited to the invoking user's own private chat and known actions", () => {
   const base = {
