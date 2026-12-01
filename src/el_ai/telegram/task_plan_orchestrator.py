@@ -153,6 +153,15 @@ async def advance_ready_plan_steps(
                     continue
                 if step.task_id is None:
                     continue
+                binding_state = await ensure_task_plan_binding(
+                    hub, plans, owner_id, plan, index
+                )
+                if binding_state == "blocked":
+                    statuses[index] = "blocked"
+                    continue
+                if binding_state == "unknown":
+                    statuses[index] = "unknown"
+                    continue
                 try:
                     task = await hub.get_task(owner_id, step.task_id)
                 except HubClientError:
@@ -481,6 +490,20 @@ async def advance_ready_plan_steps(
                             task_id,
                         )
 
+                if binding_state == "blocked":
+                    statuses[index] = "blocked"
+                    events.append(PlanAdvanceEvent(
+                        owner_id, plan.plan_id, index, "binding_blocked",
+                        task_id=task_id, reason="hub_plan_binding_rejected",
+                    ))
+                    continue
+                if binding_state == "unknown":
+                    statuses[index] = "unknown"
+                    events.append(PlanAdvanceEvent(
+                        owner_id, plan.plan_id, index, "binding_pending",
+                        task_id=task_id, reason="hub_binding_not_confirmed",
+                    ))
+                    continue
                 statuses[index] = status
                 events.append(PlanAdvanceEvent(
                     owner_id, plan.plan_id, index, "submitted", task_id=task_id
