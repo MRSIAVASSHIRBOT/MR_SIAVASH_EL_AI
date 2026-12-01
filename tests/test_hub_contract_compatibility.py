@@ -19,6 +19,7 @@ _PATH_PARAMETERS = {
     "render_id": "55555555-5555-4555-8555-555555555555",
     "job_id": "66666666-6666-4666-8666-666666666666",
     "todo_id": "77777777-7777-4777-8777-777777777777",
+    "plan_id": "88888888-8888-4888-8888-888888888888",
 }
 
 
@@ -151,3 +152,21 @@ def test_x8_security_contract_keeps_identity_authority_and_policy_in_hub() -> No
     assert secret_handling["el_ai_credential_storage"] == (
         "trusted_os_keyring_or_aes256_gcm_encrypted_file"
     )
+
+
+def test_persisted_telegram_plan_contract_declares_provider_and_evidence_routes():
+    endpoints = {
+        (item["method"], item["path"]): item
+        for item in _contract()["hub_telegram"]["endpoints"]
+    }
+    expected = {
+        ("POST", "/integrations/telegram/agent/plans"): "tasks:create",
+        ("POST", "/integrations/telegram/agent/plans/{plan_id}/bindings"): "tasks:create",
+        ("GET", "/integrations/telegram/agent/plans/{plan_id}/bindings"): "tasks:result",
+        ("GET", "/integrations/telegram/agent/plans/{plan_id}/evidence"): "tasks:result",
+    }
+    for route, scope in expected.items():
+        assert route in endpoints
+        assert endpoints[route]["auth_mode"] == "paired_bearer"
+        assert endpoints[route]["required_scope"] == scope
+        assert HubClient._route_template(_concrete_path(route[1])) == route[1]

@@ -173,7 +173,7 @@ def test_task_plan_store_defaults_to_sequential_dependencies_and_persists_dag(tm
     assert loaded.steps[2].blocked_reason == "dependency_failed"
     assert loaded.steps[2].task_id is None
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 5
+    assert payload["version"] == 6
     assert payload["plans"][1]["steps"][2]["depends_on"] == [0, 1]
 
 
@@ -223,7 +223,7 @@ def test_task_plan_store_migrates_v1_plans_to_v5_without_losing_checkpoints(tmp_
     assert loaded.steps[0].depends_on == ()
     assert loaded.steps[1].depends_on == (0,)
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["steps"][1]["depends_on"] == [0]
 
 
@@ -291,7 +291,7 @@ def test_task_plan_store_migrates_v2_to_v5_with_pause_disabled(tmp_path):
     assert loaded is not None
     assert loaded.paused is False
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["paused"] is False
 
 
@@ -442,7 +442,7 @@ def test_task_plan_store_persists_and_reloads_versioned_acceptance_contract(tmp_
     assert restored.goal_satisfaction == "not_evaluated"
     assert "Prepare a reviewable proposal" not in path.read_text(encoding="utf-8")
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 5
+    assert payload["version"] == 6
     assert payload["plans"][0]["contract_version"] == "telegram_agent_plan.v1"
 
 
@@ -533,7 +533,7 @@ def test_task_plan_store_migrates_v3_to_v5_without_losing_pause_or_checkpoint(tm
     assert plan.steps[0].task_id == TASK_B
     assert plan.steps[0].depends_on == ()
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert migrated["plans"][0]["contract_version"] is None
     assert migrated["plans"][0]["goal_satisfaction"] == "not_evaluated"
     assert migrated["plans"][0]["authorization_checked"] is False
@@ -631,9 +631,12 @@ def test_task_plan_store_migrates_v4_steps_to_dispatch_budget_defaults(tmp_path)
     plan = store.create(123, "demo.echo", ["root", "follow-up"], now=100)
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["version"] = 4
+    payload["plans"][0].pop("hub_plan_id")
+    payload["plans"][0].pop("hub_plan_digest")
     for step in payload["plans"][0]["steps"]:
         step.pop("dispatch_attempts")
         step.pop("next_dispatch_at")
+        step.pop("binding_synced")
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     restored = TaskPlanStore(path)
@@ -642,7 +645,7 @@ def test_task_plan_store_migrates_v4_steps_to_dispatch_budget_defaults(tmp_path)
     assert all(step.dispatch_attempts == 0 for step in loaded.steps)
     assert all(step.next_dispatch_at is None for step in loaded.steps)
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 5
+    assert migrated["version"] == 6
     assert all(
         step["dispatch_attempts"] == 0 and step["next_dispatch_at"] is None
         for step in migrated["plans"][0]["steps"]
@@ -704,3 +707,91 @@ def test_task_plan_store_rejects_retry_deadlines_beyond_the_bounded_window(tmp_p
         store.reserve_dispatch_attempt(
             plan.plan_id, 123, 1, now=100, retry_at=161
         )
+
+
+def test_task_plan_v6_persists_durable_hub_plan_identity_and_digest(tmp_path):
+    path = tmp_path / "task-plans.json"
+    store = TaskPlanStore(path)
+    plan = store.create_from_contract(
+        123,
+        "demo.echo",
+        _telegram_agent_plan_contract(),
+        now=100,
+        hub_plan_id="11111111-1111-4111-8111-111111111111",
+        hub_plan_digest="a" * 64,
+    )
+
+    assert plan.hub_plan_id == "11111111-1111-4111-8111-111111111111"
+    assert plan.hub_plan_digest == "a" * 64
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["version"] == 6
+    assert raw["plans"][0]["hub_plan_id"] == plan.hub_plan_id
+    assert raw["plans"][0]["hub_plan_digest"] == plan.hub_plan_digest
+
+    restored = TaskPlanStore(path)
+    loaded = restored.load()
+    assert loaded[0].hub_plan_id == plan.hub_plan_id
+    assert loaded[0].hub_plan_digest == plan.hub_plan_digest
+
+
+@pytest.mark.parametrize(
+    ("hub_plan_id", "hub_plan_digest"),
+    [
+        ("not-a-uuid", "a" * 64),
+        ("11111111-1111-4111-8111-111111111111", "bad-digest"),
+        ("11111111-1111-4111-8111-111111111111", None),
+        (None, "a" * 64),
+    ],
+)
+def test_task_plan_rejects_incomplete_or_invalid_hub_plan_link(
+    tmp_path, hub_plan_id, hub_plan_digest
+):
+    store = TaskPlanStore(tmp_path / "task-plans.json")
+    with pytest.raises(TaskPlanError):
+        store.create_from_contract(
+            123,
+            "demo.echo",
+            _telegram_agent_plan_contract(),
+            now=100,
+            hub_plan_id=hub_plan_id,
+            hub_plan_digest=hub_plan_digest,
+        )
+
+
+def test_task_plan_downgrade_refuses_to_discard_durable_hub_link(tmp_path):
+    store = TaskPlanStore(tmp_path / "task-plans.json")
+    store.create_from_contract(
+        123,
+        "demo.echo",
+        _telegram_agent_plan_contract(),
+        now=100,
+        hub_plan_id="11111111-1111-4111-8111-111111111111",
+        hub_plan_digest="b" * 64,
+    )
+
+    with pytest.raises(TaskPlanError, match="durable HUB plan links"):
+        store.downgrade_to_v5()
+    with pytest.raises(TaskPlanError, match="durable HUB plan links"):
+        store.downgrade_to_v4()
+
+
+def test_task_plan_v5_store_migrates_to_v6_without_losing_dispatch_state(tmp_path):
+    path = tmp_path / "task-plans.json"
+    store = TaskPlanStore(path)
+    plan = store.create(123, "demo.echo", ["step one", "step two"], now=100)
+    store.reserve_dispatch_attempt(plan.plan_id, 123, 0, now=100, retry_at=105)
+    store.downgrade_to_v5()
+
+    raw_before = json.loads(path.read_text(encoding="utf-8"))
+    assert raw_before["version"] == 5
+    raw_before["plans"][0]["steps"][0]["dispatch_attempts"] = 2
+    path.write_text(json.dumps(raw_before), encoding="utf-8")
+
+    restored = TaskPlanStore(path)
+    loaded = restored.load()
+    raw_after = json.loads(path.read_text(encoding="utf-8"))
+
+    assert raw_after["version"] == 6
+    assert raw_after["plans"][0]["hub_plan_id"] is None
+    assert raw_after["plans"][0]["hub_plan_digest"] is None
+    assert loaded[0].steps[0].dispatch_attempts == 2
