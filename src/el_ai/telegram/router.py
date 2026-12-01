@@ -18,7 +18,11 @@ class MessageRouter:
         user_id = sender.get("id") if isinstance(sender.get("id"), int) and not isinstance(sender.get("id"), bool) else None
         chat_id = chat.get("id")
         chat_type = chat.get("type") if isinstance(chat.get("type"), str) else None
-        has_supported_media = isinstance(message.get("document"), dict) or isinstance(message.get("photo"), dict)
+        has_supported_media = any(
+            isinstance(message.get(field), dict)
+            or (field == "photo" and isinstance(message.get(field), list))
+            for field in ("document", "photo", "audio", "voice")
+        )
         if (
             not has_supported_media
             or user_id is None
