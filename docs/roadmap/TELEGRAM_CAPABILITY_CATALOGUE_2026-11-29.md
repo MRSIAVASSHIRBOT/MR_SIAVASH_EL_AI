@@ -111,7 +111,8 @@ Capability #7 is implemented on the EL_AI feature branch:
 - `/quiz Question? | Correct answer ; Wrong answer` creates a native quiz; the first option is explicitly treated as the correct answer.
 - Both commands accept 2–12 non-empty options, enforce Telegram UTF-16 length limits and use the Bot API `sendPoll` method.
 - Delivery uses the durable Telegram outbox keyed by update ID. Confirmed sends are not repeated; changed payloads or ambiguous network outcomes are quarantined.
-- The feature is currently available through EL_AI local polling in private chats. Group targeting, inline mode and the webhook/bridge transport are not claimed by this slice.
+- The feature is available through EL_AI local polling and the Cloudflare Native Worker webhook in the owner's private chat. Group targeting is not included.
+- The Cloudflare Native path stores only an update ID, payload digest, delivery status and Telegram message ID in its D1 outbox; it never stores the question or option text. Ambiguous delivery is quarantined and never automatically replayed.
 - Tests cover parsing, option limits, Bot API payloads, successful idempotent delivery, changed-payload quarantine and ambiguous-send quarantine.
 
 

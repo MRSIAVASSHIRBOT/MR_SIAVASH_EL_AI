@@ -57,7 +57,7 @@ class ProductivityD1 {
         throw new Error("unexpected first query: " + sql);
       },
       async run() {
-        if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_rate_limits")) {
+        if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_rate_limits") || sql.includes("DELETE FROM native_poll_deliveries")) {
           return { meta: { changes: 0 } };
         }
         if (sql.includes("DELETE FROM native_tasks WHERE status = 'done'")) {

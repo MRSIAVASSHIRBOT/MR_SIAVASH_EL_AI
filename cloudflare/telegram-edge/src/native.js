@@ -4,6 +4,7 @@ const MAX_CONTEXT_MESSAGES = 8;
 const MAX_CONTEXT_MESSAGE_CHARS = 1600;
 const MAX_AI_REQUESTS_PER_MINUTE = 8;
 const MAX_GLOBAL_AI_REQUESTS_PER_MINUTE = 60;
+const NATIVE_POLL_DELIVERY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const CONVERSATION_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const OWNER_SCOPE = "owner";
 
@@ -36,6 +37,48 @@ export function parseNativeCommand(text) {
   const first = parts.shift() || "";
   if (!first.startsWith("/")) return { command: "", args: [] };
   return { command: first.split("@", 1)[0].toLowerCase(), args: parts };
+}
+
+
+export function parseNativePollCommand(text) {
+  if (typeof text !== "string") {
+    throw new Error("متن دستور نظرسنجی معتبر نیست.");
+  }
+  const normalized = text.trim();
+  const commandToken = normalized.split(/\\s+/, 1)[0] || "";
+  const command = commandToken.split("@", 1)[0].toLowerCase();
+  if (command !== "/poll" && command !== "/quiz") {
+    throw new Error("دستور نظرسنجی معتبر نیست.");
+  }
+
+  const body = normalized.slice(commandToken.length).trim();
+  const separator = body.indexOf("|");
+  if (separator <= 0 || separator === body.length - 1) {
+    throw new Error("روش استفاده: /poll پرسش | گزینه ۱ ; گزینه ۲");
+  }
+
+  const question = body.slice(0, separator).trim();
+  const options = body.slice(separator + 1).split(";").map(option => option.trim());
+  if (!question || question.length > 300) {
+    throw new Error("پرسش باید بین ۱ تا ۳۰۰ واحد UTF-16 باشد.");
+  }
+  if (options.length < 2 || options.length > 12) {
+    throw new Error("باید بین ۲ تا ۱۲ گزینه وارد کنی.");
+  }
+  if (options.some(option => !option)) {
+    throw new Error("هیچ گزینه‌ای نباید خالی باشد.");
+  }
+  if (options.some(option => option.length > 100)) {
+    throw new Error("هر گزینه حداکثر ۱۰۰ واحد UTF-16 می‌تواند باشد.");
+  }
+
+  const isQuiz = command === "/quiz";
+  return {
+    question,
+    options,
+    type: isQuiz ? "quiz" : "regular",
+    correctOptionId: isQuiz ? 0 : null,
+  };
 }
 
 export function authorizeNativeMessage(update, ownerId) {
@@ -274,6 +317,204 @@ async function sendTelegramMessage(env, chatId, text) {
 async function reply(env, chatId, text, deps) {
   const sender = deps?.sendMessage || sendTelegramMessage;
   await sender(env, chatId, text);
+}
+
+async function sendTelegramPoll(env, payload, deps) {
+  if (typeof deps?.sendPoll === "function") {
+    return deps.sendPoll(env, payload);
+  }
+  const response = await fetch(
+    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPoll`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(8000),
+      // A redirect must never receive the bot token.
+      redirect: "manual",
+    },
+  );
+  if (response.status >= 300 && response.status < 400) {
+    const failure = new Error("telegram_poll_delivery_unknown");
+    failure.kind = "delivery_unknown";
+    throw failure;
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.ok) {
+    const failure = new Error("telegram_poll_request_failed");
+    failure.kind = response.status >= 400 && response.status < 500 && data?.ok === false
+      ? "api_rejected"
+      : "delivery_unknown";
+    failure.http_status = response.status;
+    failure.telegram_error_code = Number.isInteger(data?.error_code) ? data.error_code : null;
+    const retryAfter = data?.parameters?.retry_after;
+    if (Number.isSafeInteger(retryAfter) && retryAfter > 0) {
+      failure.retry_after_seconds = Math.min(retryAfter, 3600);
+    }
+    throw failure;
+  }
+  return data.result;
+}
+
+async function nativePollPayloadDigest(chatId, payload) {
+  const canonical = JSON.stringify({
+    version: 1,
+    chat_id: chatId,
+    question: payload.question,
+    options: payload.options,
+    type: payload.type,
+    is_anonymous: payload.is_anonymous,
+    allows_multiple_answers: payload.allows_multiple_answers,
+    correct_option_id: payload.correct_option_id ?? null,
+  });
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonical),
+  );
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function reserveNativePollDelivery(env, updateId, digest, nowSeconds) {
+  const db = env.NATIVE_DB;
+  await db.prepare(
+    "INSERT OR IGNORE INTO native_poll_deliveries (update_id, owner_scope, payload_digest, status, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?)",
+  ).bind(updateId, OWNER_SCOPE, digest, nowSeconds, nowSeconds).run();
+
+  const existing = await db.prepare(
+    "SELECT owner_scope, payload_digest, status, message_id, failure_reason FROM native_poll_deliveries WHERE update_id = ?",
+  ).bind(updateId).first();
+  if (!existing) return { status: "unavailable" };
+  if (existing.owner_scope !== OWNER_SCOPE || existing.payload_digest !== digest) {
+    return { status: "conflict" };
+  }
+  if (existing.status !== "pending") {
+    return {
+      status: existing.status,
+      messageId: existing.message_id ?? null,
+      failureReason: existing.failure_reason ?? null,
+    };
+  }
+
+  const claimed = await db.prepare(
+    "UPDATE native_poll_deliveries SET status = 'sending', updated_at = ? WHERE update_id = ? AND owner_scope = ? AND payload_digest = ? AND status = 'pending'",
+  ).bind(nowSeconds, updateId, OWNER_SCOPE, digest).run();
+  if (Number(claimed?.meta?.changes || 0) !== 1) {
+    return { status: "in_progress" };
+  }
+  return { status: "claimed" };
+}
+
+async function markNativePollDelivered(env, updateId, digest, messageId, nowSeconds) {
+  const result = await env.NATIVE_DB.prepare(
+    "UPDATE native_poll_deliveries SET status = 'sent', message_id = ?, updated_at = ? WHERE update_id = ? AND owner_scope = ? AND payload_digest = ? AND status = 'sending'",
+  ).bind(messageId, nowSeconds, updateId, OWNER_SCOPE, digest).run();
+  return Number(result?.meta?.changes || 0) === 1;
+}
+
+async function markNativePollFailed(env, updateId, digest, reason, nowSeconds) {
+  const result = await env.NATIVE_DB.prepare(
+    "UPDATE native_poll_deliveries SET status = 'failed', failure_reason = ?, updated_at = ? WHERE update_id = ? AND owner_scope = ? AND payload_digest = ? AND status = 'sending'",
+  ).bind(reason, nowSeconds, updateId, OWNER_SCOPE, digest).run();
+  return Number(result?.meta?.changes || 0) === 1;
+}
+
+async function createNativePoll(env, message, deps, nowMs) {
+  let spec;
+  try {
+    spec = parseNativePollCommand(message.text);
+  } catch (error) {
+    await reply(env, message.chatId, error.message || "فرمت نظرسنجی معتبر نیست.", deps);
+    return { status: "invalid_poll" };
+  }
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره‌سازی امن وضعیت ارسال نظرسنجی پیکربندی نشده است.", deps);
+    return { status: "unavailable" };
+  }
+  if (!Number.isSafeInteger(message.updateId) || message.updateId < 0) {
+    await reply(env, message.chatId, "شناسه پیام برای ثبت امن ارسال معتبر نیست.", deps);
+    return { status: "invalid_update" };
+  }
+
+  const payload = {
+    chat_id: message.chatId,
+    question: spec.question,
+    options: spec.options,
+    type: spec.type,
+    is_anonymous: true,
+    allows_multiple_answers: false,
+  };
+  if (spec.correctOptionId !== null) {
+    payload.correct_option_id = spec.correctOptionId;
+  }
+
+  const nowSeconds = Math.floor(nowMs / 1000);
+  let digest;
+  let reservation;
+  try {
+    digest = await nativePollPayloadDigest(message.chatId, payload);
+    reservation = await reserveNativePollDelivery(env, message.updateId, digest, nowSeconds);
+  } catch {
+    await reply(env, message.chatId, "ثبت امن درخواست ممکن نشد؛ نظرسنجی ارسال نشد.", deps);
+    return { status: "storage_unavailable" };
+  }
+
+  if (reservation.status === "sent") {
+    return { status: "already_delivered", messageId: reservation.messageId };
+  }
+  if (reservation.status === "conflict") {
+    await reply(env, message.chatId, "شناسه پیام قبلاً با محتوای متفاوت ثبت شده است؛ درخواست جدید ارسال نشد.", deps);
+    return { status: "poll_conflict" };
+  }
+  if (reservation.status === "failed" || reservation.status === "sending" || reservation.status === "in_progress") {
+    const notice = reservation.failureReason === "telegram_rejected"
+      ? "تلگرام درخواست قبلی را نپذیرفت. برای تلاش دوباره، فرمان را به‌صورت یک پیام تازه ارسال کن."
+      : "نتیجه ارسال قبلی قطعی نیست. ابتدا گفت‌وگو را بررسی کن؛ برای جلوگیری از نظرسنجی تکراری، ارسال خودکار انجام نمی‌شود.";
+    await reply(env, message.chatId, notice, deps);
+    return { status: "poll_not_resent" };
+  }
+  if (reservation.status !== "claimed") {
+    await reply(env, message.chatId, "وضعیت ارسال در ذخیره‌سازی قابل‌تأیید نیست؛ درخواست ارسال نشد.", deps);
+    return { status: "storage_unavailable" };
+  }
+
+  try {
+    const result = await sendTelegramPoll(env, payload, deps);
+    const messageId = result?.message_id;
+    if (typeof messageId !== "number" || !Number.isSafeInteger(messageId) || messageId < 1) {
+      const failure = new Error("telegram_poll_delivery_unknown");
+      failure.kind = "delivery_unknown";
+      throw failure;
+    }
+    const saved = await markNativePollDelivered(env, message.updateId, digest, messageId, nowSeconds);
+    if (!saved) {
+      await reply(env, message.chatId, "تلگرام نظرسنجی را پذیرفت، اما ثبت رسید آن تأیید نشد. گفت‌وگو را بررسی کن؛ ارسال خودکار تکرار نمی‌شود.", deps);
+      return { status: "poll_delivery_unknown" };
+    }
+    return { status: "poll_created", messageId };
+  } catch (error) {
+    const failureReason = error?.kind === "api_rejected" ? "telegram_rejected" : "delivery_unknown";
+    try {
+      await markNativePollFailed(env, message.updateId, digest, failureReason, nowSeconds);
+    } catch {
+      // A row left in "sending" is also fail-closed: it will never be replayed automatically.
+    }
+    const retryAfter = Number.isSafeInteger(error?.retry_after_seconds)
+      ? error.retry_after_seconds
+      : null;
+    const notice = failureReason === "telegram_rejected"
+      ? retryAfter
+        ? `تلگرام درخواست را نپذیرفت؛ ${retryAfter} ثانیه صبر کن و سپس فرمان را دوباره بفرست.`
+        : "تلگرام درخواست نظرسنجی را نپذیرفت؛ تنظیمات و فرمت پیام را بررسی کن."
+      : "نتیجه ارسال نظرسنجی نامشخص است؛ برای جلوگیری از ارسال تکراری، خودکار دوباره تلاش نمی‌کنم. اگر نظرسنجی ظاهر نشد، فرمان را در پیام تازه بفرست.";
+    try {
+      await reply(env, message.chatId, notice, deps);
+    } catch {
+      // Never replay the poll merely because its explanatory message failed.
+    }
+    return {
+      status: failureReason === "telegram_rejected" ? "poll_rejected" : "poll_delivery_unknown",
+    };
+  }
 }
 
 async function readConversation(env) {
@@ -550,7 +791,10 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/help") {
     const publicHelp = "امکانات عمومی ربات:\n/start — شروع\n/help — راهنما\n/status — وضعیت سرویس\n\nیک پیام متنی معمولی بفرست تا با دستیار هوش مصنوعی گفت‌وگو کنی. پیام‌های حساب‌های عمومی در پایگاه دادهٔ ربات ذخیره نمی‌شوند و تاریخچهٔ خصوصی مالک برای آن‌ها قابل‌دسترسی نیست.\n\nاین نسخه فقط در گفت‌وگوی خصوصی فعال است؛ گروه‌ها پشتیبانی نمی‌شوند.";
     const ownerHelp = "فرمان‌های مالک:\n/start — شروع\n/help — راهنما\n/status — وضعیت\n/clear — پاک‌کردن تاریخچه گفت‌وگوی مالک\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n\n/queue — وضعیت صف اتصال محلی\n/pair CODE — جفت‌سازی یک‌بارمصرف با HUB\n/hub — وضعیت اتصال HUB\n/tools — فهرست قابلیت‌های HUB\n/doctor — گزارش سلامت EL_AI\n/winstatus — وضعیت عامل محلی ویندوز\n/wintasks [1 تا 15] — وظایف زمان‌بندی‌شده ویندوز\n\nفرمان‌های HUB و EL_AGENT از صف رمزگذاری‌شده عبور می‌کنند. برای پاسخ آن‌ها باید مصرف‌کننده محلی EL_AI اجرا باشد؛ خاموشی رایانه هسته ابری ربات را متوقف نمی‌کند.\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nگفت‌وگوی مالک با تاریخچهٔ رمزگذاری‌شدهٔ جداگانه ادامه می‌یابد.";
-    await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
+    const helpText = message.isOwner
+      ? ownerHelp.replace(/\\n\\nفرمان‌های HUB/, "\\n/poll پرسش | گزینه ۱ ; گزینه ۲\\n/quiz پرسش | پاسخ درست ; گزینه دیگر\\n\\nفرمان‌های HUB")
+      : publicHelp;
+    await reply(env, message.chatId, helpText, deps);
     return { status: "replied" };
   }
 
@@ -562,6 +806,9 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command && !message.isOwner) {
     await reply(env, message.chatId, "این دستور فقط برای مالک ربات فعال است. برای امکانات عمومی /help را ببین.", deps);
     return { status: "owner_only" };
+  }
+  if (command === "/poll" || command === "/quiz") {
+    return createNativePoll(env, message, deps, nowMs);
   }
   if (command === "/clear") {
     if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
@@ -675,6 +922,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
       db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
+      db.prepare("DELETE FROM native_poll_deliveries WHERE created_at < ?").bind(nowSeconds - NATIVE_POLL_DELIVERY_RETENTION_SECONDS).run(),
     ]);
   }
   await db.prepare(
