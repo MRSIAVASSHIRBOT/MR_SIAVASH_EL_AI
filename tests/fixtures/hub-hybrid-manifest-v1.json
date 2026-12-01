@@ -343,21 +343,28 @@
         "path": "/integrations/telegram/agent/plans",
         "auth_mode": "paired_bearer",
         "required_scope": "tasks:create",
-        "description": "Create an encrypted owner- and client-scoped persisted GPI/AWI WorkOrder plan without creating or executing tasks."
+        "purpose": "Create a short-lived encrypted owner- and paired-client-bound WorkOrder/AWI plan for planning only; creates no tasks and grants no execution authority."
       },
       {
         "method": "POST",
         "path": "/integrations/telegram/agent/plans/{plan_id}/bindings",
         "auth_mode": "paired_bearer",
         "required_scope": "tasks:create",
-        "description": "Idempotently bind one submitted Telegram task to a step derived from the persisted HUB WorkOrder plan."
+        "purpose": "Bind one already-submitted task to its exact persisted AWI step using server-derived step metadata; exact retries are idempotent."
       },
       {
         "method": "GET",
         "path": "/integrations/telegram/agent/plans/{plan_id}/bindings",
         "auth_mode": "paired_bearer",
         "required_scope": "tasks:result",
-        "description": "Reconcile bounded task-plan binding metadata for the exact paired client and EL_AI TaskPlan."
+        "purpose": "Reconcile bounded owner- and paired-client-scoped TaskPlan bindings after an ambiguous response; does not authorize execution or evaluate goal satisfaction."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/agent/plans/{plan_id}/evidence",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:result",
+        "purpose": "Return digest-only server-derived execution evidence for the exact owner- and paired-client-scoped plan; does not authorize execution, change permissions, or evaluate goal satisfaction."
       }
     ],
     "request_constraints": {
