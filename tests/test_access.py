@@ -30,3 +30,18 @@ def test_user_tracking_has_a_hard_memory_bound(monkeypatch):
     assert access.allow_message(user_id=2, chat_type="private")
     assert access.allow_message(user_id=3, chat_type="private")
     assert len(access._events) == 2
+
+
+def test_inline_access_uses_owner_and_public_policy_without_private_chat_requirement():
+    owner = AccessController(frozenset({123}), public_enabled=False, rate_limit=4)
+    public = AccessController(frozenset({123}), public_enabled=True, rate_limit=4)
+    assert owner.allow_inline_query(123) is True
+    assert owner.allow_inline_query(456) is False
+    assert public.allow_inline_query(456) is True
+
+
+def test_inline_access_enforces_the_existing_per_user_rate_limit():
+    access = AccessController(frozenset({123}), public_enabled=True, rate_limit=2)
+    assert access.allow_inline_query(456) is True
+    assert access.allow_inline_query(456) is True
+    assert access.allow_inline_query(456) is False
