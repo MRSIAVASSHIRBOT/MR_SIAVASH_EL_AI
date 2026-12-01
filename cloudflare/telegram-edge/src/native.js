@@ -6,15 +6,16 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet"]);
-const OWNER_MENU_REPLY_MARKUP = {
+const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
-    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/number" }],
-    [{ text: "/sticker" }, { text: "/tasks" }, { text: "/help" }],
+    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/namechk" }],
+    [{ text: "/number" }, { text: "/sticker" }, { text: "/history" }],
+    [{ text: "/menu" }, { text: "/help" }, { text: "/status" }],
   ],
   resize_keyboard: true,
   is_persistent: true,
-  input_field_placeholder: "انتخاب فرمان",
+  input_field_placeholder: "یک ابزار عمومی انتخاب کن",
 };
 const MAX_AI_REQUESTS_PER_MINUTE = 8;
 const MAX_GLOBAL_AI_REQUESTS_PER_MINUTE = 60;
@@ -345,7 +346,7 @@ export function buildAiMessages(history, currentText) {
   ];
 }
 
-async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined) {
+async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined) {
   const response = await fetch(
     `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
     {
@@ -356,6 +357,7 @@ async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined) {
         text: String(text).slice(0, MAX_REPLY_CHARS),
         disable_web_page_preview: true,
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        ...(parseMode ? { parse_mode: parseMode } : {}),
       }),
       signal: AbortSignal.timeout(8000),
       // Never forward the bot token to a redirect target.
@@ -369,9 +371,9 @@ async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined) {
   if (!response.ok || !data?.ok) throw new Error("telegram_delivery_failed");
 }
 
-async function reply(env, chatId, text, deps, replyMarkup = undefined) {
+async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode = undefined) {
   const sender = deps?.sendMessage || sendTelegramMessage;
-  await sender(env, chatId, text, replyMarkup);
+  await sender(env, chatId, text, replyMarkup, parseMode);
 }
 
 async function sendTelegramPoll(env, payload, deps) {
@@ -866,16 +868,138 @@ function telegramChatTypeLabel(type) {
   return "نامشخص";
 }
 
+
+function publicUserScope(message) {
+  if (!Number.isSafeInteger(message?.userId) || message.userId <= 0 || message.userId > 9999999999999999) {
+    throw new Error("public_user_scope_invalid");
+  }
+  return "user:" + String(message.userId);
+}
+
+async function isPublicHistoryEnabled(env, scope) {
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT enabled FROM native_public_history_preferences WHERE user_scope = ?",
+  ).bind(scope).first();
+  return Number(row?.enabled || 0) === 1;
+}
+
+async function readPublicConversation(env, scope) {
+  const result = await env.NATIVE_DB.prepare(
+    "SELECT role, payload_ciphertext FROM native_public_conversation_messages WHERE user_scope = ? ORDER BY created_at DESC LIMIT ?",
+  ).bind(scope, MAX_CONTEXT_MESSAGES).all();
+  const rows = Array.isArray(result?.results) ? result.results.slice().reverse() : [];
+  const history = [];
+  for (const row of rows) {
+    if (row.role !== "user" && row.role !== "assistant") continue;
+    const content = await decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+    history.push({ role: row.role, content });
+  }
+  return history;
+}
+
+async function savePublicConversationTurn(env, scope, updateId, userText, assistantText, nowSeconds) {
+  if (!Number.isSafeInteger(updateId) || updateId < 0) throw new Error("telegram_update_id_invalid");
+  const userCiphertext = await encryptConversationPayload(userText, env.QUEUE_ENCRYPTION_KEY);
+  const assistantCiphertext = await encryptConversationPayload(assistantText, env.QUEUE_ENCRYPTION_KEY);
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'user', ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), scope, updateId, userCiphertext, nowSeconds).run();
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'assistant', ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), scope, updateId, assistantCiphertext, nowSeconds).run();
+}
+
+async function handlePublicHistoryCommand(env, message, deps, nowMs) {
+  const scope = publicUserScope(message);
+  const action = commandArgumentText(message.text).toLowerCase();
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره‌سازی در دسترس نیست.");
+    return { status: "unavailable" };
+  }
+  if (action === "on") {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_public_history_preferences (user_scope, enabled, updated_at) VALUES (?, 1, ?) ON CONFLICT(user_scope) DO UPDATE SET enabled = 1, updated_at = excluded.updated_at",
+    ).bind(scope, Math.floor(nowMs / 1000)).run();
+    await reply(env, message.chatId,
+      "✅ تاریخچه خصوصی این گفت‌وگو فعال شد. از این لحظه پیام‌ها و پاسخ‌های EL_AI به‌صورت رمزگذاری‌شده و فقط در فضای همین حساب ذخیره می‌شوند. مدت نگهداری: حداکثر ۳۰ روز. با /history off ذخیره‌سازی را خاموش و آرشیو را پاک کن.",
+      deps);
+    return { status: "public_history_enabled" };
+  }
+  if (action === "off") {
+    await env.NATIVE_DB.prepare(
+      "DELETE FROM native_public_conversation_messages WHERE user_scope = ?",
+    ).bind(scope).run();
+    await env.NATIVE_DB.prepare(
+      "DELETE FROM native_public_history_preferences WHERE user_scope = ?",
+    ).bind(scope).run();
+    await reply(env, message.chatId, "🔒 تاریخچه خاموش شد و آرشیو ذخیره‌شده همین حساب پاک شد.", deps);
+    return { status: "public_history_disabled" };
+  }
+  if (action === "clear") {
+    await env.NATIVE_DB.prepare(
+      "DELETE FROM native_public_conversation_messages WHERE user_scope = ?",
+    ).bind(scope).run();
+    await reply(env, message.chatId, "آرشیو همین حساب پاک شد؛ تنظیم فعال/خاموش تاریخچه تغییر نکرد.", deps);
+    return { status: "public_history_cleared" };
+  }
+  const enabled = await isPublicHistoryEnabled(env, scope);
+  await reply(env, message.chatId,
+    enabled
+      ? "🔐 تاریخچه خصوصی فعال است. /history off برای خاموش‌کردن و پاک‌کردن داده‌ها، یا /history clear برای پاک‌کردن آرشیو فعلی."
+      : "🔒 تاریخچه خصوصی در حال حاضر خاموش است و پیام‌های این حساب ذخیره نمی‌شوند. برای فعال‌سازی اختیاری: /history on",
+    deps);
+  return { status: enabled ? "public_history_enabled" : "public_history_disabled" };
+}
+
+function escapeTelegramHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function buildPublicDashboard(message) {
+  const name = escapeTelegramHtml(message.profile?.firstName || "دوست");
+  return [
+    "<b>✨ دستیار مستقل MR_SIAVASH_EL_AI | مرکز ابزارها</b>",
+    "سلام " + name + "، به پنل هوشمند خوش آمدی.",
+    "",
+    "<b>👤 اطلاعات و آمار شخصی</b>",
+    "/me  · کارت پروفایل خودت",
+    "/stats  · آمار گفت‌وگو با EL_AI",
+    "/search  · جست‌وجو در آرشیو خصوصی خودت",
+    "",
+    "<b>🔎 ابزارهای تلگرام</b>",
+    "/gpinfo  · آمار گروه/کانال با مجوز مدیریتی",
+    "/uchk و /namechk  · بررسی اطلاعات عمومی گروه/کانال",
+    "/number  · اعتبارسنجی قالب شماره",
+    "/sticker  · مشخصات استیکر و بسته",
+    "",
+    "<b>🔐 کنترل حریم خصوصی</b>",
+    "/history on  · فعال‌سازی اختیاری آرشیو رمزگذاری‌شده",
+    "/history off  · خاموش‌سازی و پاک‌سازی آرشیو",
+    "",
+    "<i>ابزارهای عمومی برای همه فعال‌اند؛ اطلاعات خصوصی هر حساب فقط به همان حساب نمایش داده می‌شود.</i>",
+    "<i>برای انتخاب سریع، از صفحه‌کلید پایین استفاده کن.</i>",
+  ].join("\n");
+}
+
 async function handleOwnProfile(env, message, deps, statsOnly = false) {
   const profile = message.profile || {};
   let stats = null;
-  if (env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function") {
-    try {
+  let historyEnabled = message.isOwner;
+  try {
+    if (message.isOwner) {
       stats = await env.NATIVE_DB.prepare(
         "SELECT COUNT(*) AS total_messages, SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) AS user_messages, SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END) AS assistant_messages, MIN(created_at) AS first_message_at, MAX(created_at) AS last_message_at FROM native_conversation_messages WHERE owner_scope = ?",
       ).bind(OWNER_SCOPE).first();
-    } catch { stats = null; }
-  }
+    } else {
+      const scope = publicUserScope(message);
+      historyEnabled = await isPublicHistoryEnabled(env, scope);
+      if (historyEnabled) {
+        stats = await env.NATIVE_DB.prepare(
+          "SELECT COUNT(*) AS total_messages, SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) AS user_messages, SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END) AS assistant_messages, MIN(created_at) AS first_message_at, MAX(created_at) AS last_message_at FROM native_public_conversation_messages WHERE user_scope = ?",
+        ).bind(scope).first();
+      }
+    }
+  } catch { stats = null; }
   const totalMessages = Number(stats?.total_messages || 0);
   const lines = statsOnly ? ["📊 آمار گفت‌وگوی خصوصی با EL_AI"] : [
     "👤 کارت اطلاعات حساب خودت",
@@ -893,10 +1017,14 @@ async function handleOwnProfile(env, message, deps, statsOnly = false) {
     lines.push("مجموع رکوردها: " + totalMessages);
     lines.push("اولین رکورد: " + (stats.first_message_at ? formatUtcTimestamp(Number(stats.first_message_at)) : "هنوز ثبت نشده"));
     lines.push("آخرین رکورد: " + (stats.last_message_at ? formatUtcTimestamp(Number(stats.last_message_at)) : "هنوز ثبت نشده"));
-  } else lines.push("آمار فعلاً در دسترس نیست.");
-  lines.push("این آمار فقط آرشیو خصوصی همین ربات را پوشش می‌دهد، نه کل پیام‌های تلگرام یا گروه‌ها.");
+  } else if (!message.isOwner && !historyEnabled) {
+    lines.push("آمار آرشیو هنوز فعال نیست؛ برای شروع شمارش و جست‌وجو، /history on را بفرست.");
+  } else {
+    lines.push("آمار فعلاً در دسترس نیست.");
+  }
+  lines.push("این داده‌ها فقط پیام‌های گفت‌وگوی همین حساب با EL_AI را پوشش می‌دهند؛ نه کل تلگرام، گروه‌ها یا حساب‌های دیگر.");
   await reply(env, message.chatId, lines.join("\n"), deps);
-  return { status: "profile_shown", stored_messages: totalMessages };
+  return { status: "profile_shown", stored_messages: totalMessages, history_enabled: historyEnabled };
 }
 
 async function handleArchiveSearch(env, message, deps) {
@@ -909,10 +1037,19 @@ async function handleArchiveSearch(env, message, deps) {
     await reply(env, message.chatId, "آرشیو خصوصی در دسترس نیست.", deps);
     return { status: "unavailable" };
   }
+  const scope = message.isOwner ? OWNER_SCOPE : publicUserScope(message);
+  if (!message.isOwner && !(await isPublicHistoryEnabled(env, scope))) {
+    await reply(env, message.chatId, "برای حفظ حریم خصوصی، تاریخچه به‌صورت پیش‌فرض ذخیره نمی‌شود. ابتدا /history on را بفرست؛ سپس فقط پیام‌های بعدی همین حساب قابل جست‌وجو خواهند بود.", deps);
+    return { status: "history_opt_in_required" };
+  }
   try {
-    const result = await env.NATIVE_DB.prepare(
-      "SELECT role, payload_ciphertext, created_at FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
-    ).bind(OWNER_SCOPE, MAX_ARCHIVE_SEARCH_ROWS).all();
+    const result = message.isOwner
+      ? await env.NATIVE_DB.prepare(
+        "SELECT role, payload_ciphertext, created_at FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
+      ).bind(scope, MAX_ARCHIVE_SEARCH_ROWS).all()
+      : await env.NATIVE_DB.prepare(
+        "SELECT role, payload_ciphertext, created_at FROM native_public_conversation_messages WHERE user_scope = ? ORDER BY created_at DESC LIMIT ?",
+      ).bind(scope, MAX_ARCHIVE_SEARCH_ROWS).all();
     const rows = Array.isArray(result?.results) ? result.results : [];
     const normalizedQuery = query.toLocaleLowerCase();
     const matches = [];
@@ -930,8 +1067,8 @@ async function handleArchiveSearch(env, message, deps) {
       if (matches.length >= MAX_ARCHIVE_SEARCH_RESULTS) break;
     }
     const response = matches.length
-      ? "🔎 نتیجه جست‌وجو در آرشیو خصوصی همین ربات (" + matches.length + " مورد از حداکثر " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر):\n\n" + matches.join("\n\n")
-      : "در " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر آرشیو خصوصی EL_AI موردی پیدا نشد.";
+      ? "🔎 نتیجه جست‌وجو در آرشیو خصوصی همین حساب (" + matches.length + " مورد از حداکثر " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر):\n\n" + matches.join("\n\n")
+      : "در " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر آرشیو خصوصی همین حساب موردی پیدا نشد.";
     await reply(env, message.chatId, response, deps);
     return { status: "archive_search_completed", matches: matches.length };
   } catch {
@@ -946,7 +1083,7 @@ async function handleGroupLookup(env, message, deps, requireAdmin = false) {
   if (!target) {
     await reply(env, message.chatId,
       requireAdmin
-        ? "روش استفاده: /gpinfo @public_group یا شناسه عددی سوپرگروه (فقط با دسترسی مدیریتی)"
+        ? "روش استفاده: /gpinfo @public_group یا شناسه عددی سوپرگروه (برای گزارش آمار، ربات و درخواست‌دهنده باید مدیر باشند)"
         : "روش استفاده: /uchk @public_group_or_channel — فقط نام عمومی گروه یا کانال",
       deps);
     return { status: "invalid_chat_target" };
@@ -962,22 +1099,22 @@ async function handleGroupLookup(env, message, deps, requireAdmin = false) {
       ? "@" + chat.username : "عمومی نیست";
     if (!requireAdmin) {
       await reply(env, message.chatId,
-        "🔎 بررسی نام عمومی گروه/کانال\nعنوان: " + title +
+        "🔎 بررسی اطلاعات عمومی گروه/کانال\nعنوان: " + title +
         "\nنام کاربری فعلی: " + username +
         "\nنوع: " + telegramChatTypeLabel(chat.type) +
-        "\nاین فقط اطلاعات عمومی فعلی است؛ تاریخچه نام‌های قبلی افراد یا اطلاعات حساب اشخاص جست‌وجو نمی‌شود.",
+        "\nاین بررسی فقط اطلاعات عمومی فعلی گروه/کانال را نشان می‌دهد؛ حساب‌های شخصی، تاریخچه نام‌های قبلی افراد و سوابق خصوصی جست‌وجو نمی‌شوند.",
         deps);
       return { status: "public_chat_resolved" };
     }
     const bot = await callTelegramLookupApi(env, "getMe", {}, deps);
     if (!Number.isSafeInteger(bot?.id) || bot.id <= 0) throw new Error("telegram_bot_identity_unavailable");
-    const [botMember, ownerMember] = await Promise.all([
+    const [botMember, requesterMember] = await Promise.all([
       callTelegramLookupApi(env, "getChatMember", { chat_id: chat.id, user_id: bot.id }, deps),
       callTelegramLookupApi(env, "getChatMember", { chat_id: chat.id, user_id: message.userId }, deps),
     ]);
-    if (!isTelegramChatAdministrator(botMember) || !isTelegramChatAdministrator(ownerMember)) {
+    if (!isTelegramChatAdministrator(botMember) || !isTelegramChatAdministrator(requesterMember)) {
       await reply(env, message.chatId,
-        "برای گزارش مدیریتی، هم خود ربات و هم حساب مالک باید در همان گروه/کانال مدیر باشند. هیچ فهرست عضوی خوانده نشد.",
+        "برای گزارش آمار، هم خود ربات و هم حساب شما باید در همان گروه/کانال مدیر باشند. هیچ فهرست عضوی خوانده نشد.",
         deps);
       return { status: "chat_admin_required" };
     }
@@ -1060,18 +1197,27 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const { command } = parseNativeCommand(message.text);
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   if (command === "/start") {
-    await reply(
-      env,
-      message.chatId,
-      "سلام ✨ دستیار مستقل MR_SIAVASH_EL_AI فعال است. برای نمایش منوی فرمان‌ها /menu را بفرست.",
-      deps,
-      message.isOwner ? OWNER_MENU_REPLY_MARKUP : undefined,
-    );
-    return { status: "replied" };
+    await reply(env, message.chatId, buildPublicDashboard(message), deps, PUBLIC_MENU_REPLY_MARKUP, "HTML");
+    return { status: "menu_shown" };
   }
   if (command === "/help") {
-    const publicHelp = "امکانات عمومی ربات:\n/start — شروع\n/help — راهنما\n/status — وضعیت سرویس\n\nیک پیام متنی معمولی بفرست تا با دستیار هوش مصنوعی گفت‌وگو کنی. پیام‌های حساب‌های عمومی در پایگاه دادهٔ ربات ذخیره نمی‌شوند و تاریخچهٔ خصوصی مالک برای آن‌ها قابل‌دسترسی نیست.\n\nاین نسخه فقط در گفت‌وگوی خصوصی فعال است؛ گروه‌ها پشتیبانی نمی‌شوند.";
-    const ownerHelp = "فرمان‌های مالک:\n/start — شروع\n/help — راهنما\n/menu — نمایش منوی دکمه‌ای\n/me یا /user — کارت اطلاعات حساب خودت\n/stats — آمار آرشیو خصوصی همین ربات\n/search QUERY — جست‌وجو فقط در گفت‌وگوی خصوصی ذخیره‌شده با EL_AI\n/gpinfo @GROUP — آمار گروه/کانال؛ نیازمند مدیر بودن ربات و مالک\n/uchk @GROUP — بررسی نام عمومی گروه/کانال، نه تاریخچه نام اشخاص\n/number +E164 — اعتبارسنجی قالب شماره، بدون شناسایی مالک\n/sticker — ارسال استیکر برای نمایش مشخصات بسته\n/clear — پاک‌کردن تاریخچه گفت‌وگوی مالک\n/task عنوان — ثبت وظیفه\n/tasks — فهرست وظایف باز\n/done شناسه — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget شناسه — حذف یادداشت\n/remind زمان | متن — ساخت یادآوری زمان‌دار\n/reminders — فهرست یادآوری‌ها\n/cancelremind شناسه — لغو یادآوری\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n\n/queue — وضعیت صف اتصال محلی\n/pair CODE — جفت‌سازی یک‌بارمصرف با HUB\n/hub — وضعیت اتصال HUB\n/tools — فهرست قابلیت‌های HUB\n/doctor — گزارش سلامت EL_AI\n/winstatus — وضعیت عامل محلی ویندوز\n/wintasks [1 تا 15] — وظایف زمان‌بندی‌شده ویندوز\n\nفرمان‌های HUB و EL_AGENT از صف رمزگذاری‌شده عبور می‌کنند. برای پاسخ آن‌ها باید مصرف‌کننده محلی EL_AI اجرا باشد؛ خاموشی رایانه هسته ابری ربات را متوقف نمی‌کند.\nزمان یادآوری باید ISO-8601 همراه منطقه زمانی باشد؛ مثال: /remind 2026-12-01T18:30:00+01:00 | مرور ریاضی\nگفت‌وگوی مالک با تاریخچهٔ رمزگذاری‌شدهٔ جداگانه ادامه می‌یابد.";
+    const publicHelp = [
+      "دستورهای عمومی:",
+      "/start و /menu — داشبورد ابزارها",
+      "/me و /user — کارت پروفایل خودت",
+      "/stats — آمار گفت‌وگوی ذخیره‌شده خودت",
+      "/history on|off|clear — کنترل آرشیو رمزگذاری‌شده خودت",
+      "/search QUERY — جست‌وجو در آرشیو شخصی خودت",
+      "/gpinfo @GROUP — آمار گروه با مدیر بودن ربات و درخواست‌دهنده",
+      "/uchk و /namechk @GROUP — بررسی اطلاعات عمومی گروه/کانال",
+      "/number +E164 — اعتبارسنجی قالب شماره",
+      "/sticker — ارسال استیکر برای دیدن مشخصات آن",
+      "/status — وضعیت سرویس",
+      "",
+      "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
+      "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
+    ].join("\n");
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -1081,26 +1227,26 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, ready ? "دستیار ابری آماده دریافت پیام است." : "بخشی از تنظیمات دستیار ابری هنوز آماده نیست.", deps);
     return { status: "replied" };
   }
-  if (command && !message.isOwner) {
-    await reply(env, message.chatId, "این دستور فقط برای مالک ربات فعال است. برای امکانات عمومی /help را ببین.", deps);
-    return { status: "owner_only" };
-  }
-
   if (command === "/menu") {
-    await reply(env, message.chatId, "منوی ابزارهای EL_AI:", deps, OWNER_MENU_REPLY_MARKUP);
+    await reply(env, message.chatId, buildPublicDashboard(message), deps, PUBLIC_MENU_REPLY_MARKUP, "HTML");
     return { status: "menu_shown" };
   }
   if (command === "/me" || command === "/user") return handleOwnProfile(env, message, deps, false);
   if (command === "/stats") return handleOwnProfile(env, message, deps, true);
+  if (command === "/history") return handlePublicHistoryCommand(env, message, deps, nowMs);
   if (command === "/search") return handleArchiveSearch(env, message, deps);
   if (command === "/gpinfo") return handleGroupLookup(env, message, deps, true);
-  if (command === "/uchk") return handleGroupLookup(env, message, deps, false);
+  if (command === "/uchk" || command === "/namechk") return handleGroupLookup(env, message, deps, false);
   if (command === "/number") return handlePhoneSyntaxCheck(env, message, deps);
-  if (message.sticker) {
-    if (!message.isOwner) return { status: "owner_only" };
-    return handleStickerInfo(env, message, deps);
-  }
+  if (message.sticker) return handleStickerInfo(env, message, deps);
   if (command === "/sticker") return handleStickerInfo(env, message, deps);
+  if (command === "/clear" && !message.isOwner) {
+    return handlePublicHistoryCommand(env, { ...message, text: "/history clear" }, deps, nowMs);
+  }
+  if (command && !message.isOwner) {
+    await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
+    return { status: "owner_only" };
+  }
   if (command === "/poll" || command === "/quiz") {
     return createNativePoll(env, message, deps, nowMs);
   }
@@ -1162,11 +1308,21 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 
 
   let history = [];
+  let publicHistoryEnabled = false;
+  const publicScope = message.isOwner ? null : publicUserScope(message);
   if (message.isOwner) {
     try {
       history = await readConversation(env);
     } catch {
       await reply(env, message.chatId, "خواندن تاریخچه امن گفت‌وگو ممکن نشد؛ برای جلوگیری از نشت یا تخریب داده، این درخواست متوقف شد.", deps);
+      return { status: "storage_unavailable" };
+    }
+  } else {
+    try {
+      publicHistoryEnabled = await isPublicHistoryEnabled(env, publicScope);
+      if (publicHistoryEnabled) history = await readPublicConversation(env, publicScope);
+    } catch {
+      await reply(env, message.chatId, "خواندن تاریخچه شخصی انجام نشد؛ پیام فعلی ذخیره نمی‌شود.", deps);
       return { status: "storage_unavailable" };
     }
   }
@@ -1189,17 +1345,24 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "ai_unavailable" };
   }
 
+  const nowSeconds = Math.floor(nowMs / 1000);
   if (message.isOwner) {
-    const nowSeconds = Math.floor(nowMs / 1000);
     try {
       await saveConversationTurn(env, message.updateId, message.text, answer, nowSeconds);
     } catch {
       await reply(env, message.chatId, "ذخیره امن پاسخ انجام نشد؛ پاسخ برای جلوگیری از ثبت ناقص ارسال نشد.", deps);
       return { status: "storage_unavailable" };
     }
+  } else if (publicHistoryEnabled) {
+    try {
+      await savePublicConversationTurn(env, publicScope, message.updateId, message.text, answer, nowSeconds);
+    } catch {
+      await reply(env, message.chatId, "ذخیره آرشیو شخصی انجام نشد؛ پاسخ بدون ثبت تاریخچه ارسال می‌شود.", deps);
+      return { status: "storage_unavailable" };
+    }
   }
 
-  // Public messages are intentionally processed without reading or persisting chat history.
+  // Public messages are stored only after the user explicitly enables /history on.
   await reply(env, message.chatId, answer, deps);
   return { status: "replied" };
 }
@@ -1213,6 +1376,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
     const oldRateWindow = Math.floor(nowMs / 60_000) - 24 * 60;
     await Promise.all([
       db.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
+      db.prepare("DELETE FROM native_public_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
       db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
       db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),

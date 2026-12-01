@@ -30,6 +30,8 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_memory_items",
             "native_reminders",
             "native_poll_deliveries",
+            "native_public_history_preferences",
+            "native_public_conversation_messages",
         }
 
         indexes = {
@@ -45,6 +47,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_memory_created",
             "idx_native_reminders_due",
             "idx_native_poll_deliveries_created",
+            "idx_native_public_conversation_scope_created",
         }
 
         database.execute(
@@ -78,6 +81,84 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
                 "(reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 ("reminder-invalid", "owner", "ciphertext", 200, "unknown", 0, 100, 100),
+            )
+
+
+
+
+def test_public_conversation_history_is_opt_in_user_scoped_and_ciphertext_only():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        preference_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_public_history_preferences)")
+        }
+        assert preference_columns == {"user_scope", "enabled", "updated_at"}
+
+        message_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_public_conversation_messages)")
+        }
+        assert message_columns == {
+            "message_id",
+            "user_scope",
+            "update_id",
+            "role",
+            "payload_ciphertext",
+            "created_at",
+        }
+        assert "message_text" not in message_columns
+        assert "plaintext" not in message_columns
+
+        # Public history is explicitly enabled per account, not globally.
+        database.execute(
+            "INSERT INTO native_public_history_preferences VALUES (?, 1, ?)",
+            ("user:123456789", 100),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_public_history_preferences VALUES (?, 0, ?)",
+                ("user:987654321", 100),
+            )
+
+        database.execute(
+            "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+            ("m1", "user:123456789", 7, "user", "aes-gcm-ciphertext-1", 101),
+        )
+        database.execute(
+            "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+            ("m2", "user:123456789", 7, "assistant", "aes-gcm-ciphertext-2", 102),
+        )
+        # Different users may have the same Telegram update ID without sharing rows.
+        database.execute(
+            "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+            ("m3", "user:987654321", 7, "user", "aes-gcm-ciphertext-3", 103),
+        )
+        assert database.execute(
+            "SELECT COUNT(*) FROM native_public_conversation_messages WHERE user_scope = ?",
+            ("user:123456789",),
+        ).fetchone() == (2,)
+        assert database.execute(
+            "SELECT COUNT(*) FROM native_public_history_preferences WHERE user_scope = ?",
+            ("user:987654321",),
+        ).fetchone() == (0,)
+
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+                ("m4", "owner", 8, "user", "ciphertext", 104),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+                ("m5", "user:0", 8, "user", "ciphertext", 104),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+                ("m6", "user:123456789", 7, "user", "ciphertext-duplicate", 105),
             )
 
 
