@@ -58,8 +58,8 @@
 - Test: `cloudflare/telegram-edge/test/native-runtime.test.mjs`
 
 **Interfaces:**
-- `buildAiMessages(history, currentText, responseStyle = "balanced")` remains exported and keeps its first two parameters backward-compatible.
-- Only the fixed style allowlist affects the system message. Unknown values resolve to `balanced`.
+- `buildAiMessages(history, currentText, responseStyle)` remains exported and keeps its first two parameters backward-compatible. When the third argument is omitted, the original baseline prompt is preserved for public conversations.
+- Only the fixed style allowlist affects the system message. An unknown explicit value resolves to `balanced`.
 - Add private helpers that read the style from `native_owner_preferences` and persist only the owner scope, fixed style key, and timestamp.
 
 - [ ] **Step 1: Add failing prompt behavior tests**

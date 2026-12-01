@@ -285,6 +285,30 @@ test("non-owners cannot inspect or change owner response preferences", async () 
 });
 
 
+test("invalid stored owner response style falls back to balanced", async () => {
+  const db = new MemoryD1();
+  db.ownerPreferences.set("owner", {
+    owner_scope: "owner",
+    response_style: "untrusted-system-prompt",
+    updated_at: 1_800_000_000,
+  });
+  const env = environment(db);
+  let modelMessages;
+  const result = await handleNativeTelegramUpdate(env, update("این را توضیح بده"), {
+    now: () => 1_800_000_000_000,
+    sendMessage: async () => {},
+    runAI: async (_env, _model, input) => {
+      modelMessages = input.messages;
+      return { response: "پاسخ" };
+    },
+  });
+
+  assert.equal(result.status, "replied");
+  assert.match(modelMessages[0].content, /natural, calm, and helpful tone/);
+  assert.doesNotMatch(modelMessages[0].content, /untrusted-system-prompt/);
+});
+
+
 test("processes an owner message with AI and persists only ciphertext", async () => {
   const db = new MemoryD1();
   const env = environment(db);
