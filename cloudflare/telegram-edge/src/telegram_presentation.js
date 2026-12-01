@@ -176,7 +176,7 @@ export function buildStickerRichHtml(sticker, stickerSet) {
 
 export function buildAssistantRichHtml(answer) {
   const normalized = String(answer ?? "").slice(0, 3500);
-  return "<p>" + escapeTelegramRichHtml(normalized).replace(/\r\n|\r|\n/g, "<br/>") + "</p>" + buildRichNavigationButtons();
+  return "<p>" + escapeTelegramRichHtml(normalized).replace(/\r\n|\r|\n/g, "<br/>") + "</p>";
 }
 
 function formatRichDate(value) {
