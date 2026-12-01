@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { Script } from "node:vm";
 
 import worker from "../src/index.js";
 
@@ -1193,6 +1194,9 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
     assert.match(pageText, /renderSpatial/);
     assert.match(pageText, /inspectSourceDuration/);
     assert.match(pageText, /X-Audio-Profile/);
+    const inlineScripts = [...pageText.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+    assert.equal(inlineScripts.length, 1);
+    assert.doesNotThrow(() => new Script(inlineScripts[0][1], { filename: "telegram-audio-workbench.js" }));
 
     const invalidSource = await worker.fetch(new Request("https://edge.test/audio-workbench/source", {
       method: "POST",
