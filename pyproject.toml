@@ -20,6 +20,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+audio = [
+  "numpy>=1.26,<3",
+  "soundfile>=0.12,<1",
+]
 keyring = ["keyring>=25,<26"]
 dev = [
   "pytest>=8,<10",
@@ -30,6 +34,7 @@ dev = [
 
 [project.scripts]
 el-ai = "el_ai.main:main"
+el-ai-spatial-audio = "el_ai.media.spatial_audio:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
