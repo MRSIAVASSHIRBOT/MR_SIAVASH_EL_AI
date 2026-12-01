@@ -276,11 +276,14 @@ export async function decryptConversationPayload(serialized, encodedKey) {
   }
 }
 
-export function buildAiMessages(history, currentText, responseStyle = DEFAULT_RESPONSE_STYLE) {
+export function buildAiMessages(history, currentText, responseStyle) {
+  const hasExplicitStyle = responseStyle !== undefined;
   const selectedStyle = Object.prototype.hasOwnProperty.call(RESPONSE_STYLE_INSTRUCTIONS, responseStyle)
     ? responseStyle
     : DEFAULT_RESPONSE_STYLE;
-  const systemPrompt = `${SYSTEM_PROMPT} ${RESPONSE_STYLE_INSTRUCTIONS[selectedStyle]}`;
+  const systemPrompt = hasExplicitStyle
+    ? `${SYSTEM_PROMPT} ${RESPONSE_STYLE_INSTRUCTIONS[selectedStyle]}`
+    : SYSTEM_PROMPT;
   const safeHistory = Array.isArray(history)
     ? history
       .filter((item) =>
@@ -630,14 +633,19 @@ async function handleOwnerPersonaCommand(env, message, deps, nowMs) {
 
   const args = parseNativeCommand(message.text).args;
   if (args.length === 0) {
-    const currentStyle = await readOwnerResponseStyle(env);
-    await reply(
-      env,
-      message.chatId,
-      `سبک پاسخ‌گویی فعلی: ${currentStyle}. گزینه‌ها: balanced، concise، technical. برای بازنشانی: /persona reset`,
-      deps,
-    );
-    return { status: "persona_shown", response_style: currentStyle };
+    try {
+      const currentStyle = await readOwnerResponseStyle(env);
+      await reply(
+        env,
+        message.chatId,
+        `سبک پاسخ‌گویی فعلی: ${currentStyle}. گزینه‌ها: balanced، concise، technical. برای بازنشانی: /persona reset`,
+        deps,
+      );
+      return { status: "persona_shown", response_style: currentStyle };
+    } catch {
+      await reply(env, message.chatId, "خواندن تنظیم سبک پاسخ‌گویی ممکن نشد؛ هیچ تغییری انجام نشد.", deps);
+      return { status: "persona_unavailable" };
+    }
   }
 
   if (args.length !== 1) {
@@ -969,7 +977,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     const result = await runModel(
       env,
       model,
-      { messages: buildAiMessages(history, message.text, responseStyle), max_tokens: 700, temperature: 0.6 },
+      { messages: buildAiMessages(history, message.text, message.isOwner ? responseStyle : undefined), max_tokens: 700, temperature: 0.6 },
       deps,
     );
     answer = extractAiText(result).slice(0, MAX_REPLY_CHARS);
