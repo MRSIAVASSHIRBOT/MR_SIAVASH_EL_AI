@@ -18,6 +18,7 @@ function makeTelegramWebAppInitData(userId, botToken = TEST_BOT_TOKEN) {
   const values = {
     auth_date: String(Math.floor(Date.now() / 1000)),
     query_id: "AAEAAAE-test-query",
+    signature: "test-signature-field",
     user: JSON.stringify({ id: userId, first_name: "Test Owner" }),
   };
   const check = Object.keys(values).sort().map(key => key + "=" + values[key]).join("\n");
@@ -259,7 +260,7 @@ class InMemoryD1 {
     }
 
     if (sql.startsWith("UPDATE telegram_audio_choices SET state='web_ready'")) {
-      const [profile, callbackUpdateId, ttlSeconds, requestId, chatId, userId] = values;
+      const [profile, callbackUpdateId, requestId, chatId, userId] = values;
       const choice = this.audioChoices.find((item) => item.request_id === requestId);
       if (
         !choice ||
@@ -272,7 +273,7 @@ class InMemoryD1 {
         state: "web_ready",
         selected_profile: profile,
         queued_update_id: callbackUpdateId,
-        expires_at: now + ttlSeconds,
+        expires_at: now + 900,
         updated_at: now,
       });
       return { meta: { changes: 1 } };
