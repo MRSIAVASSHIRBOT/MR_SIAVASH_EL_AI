@@ -53,7 +53,10 @@ from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodor
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
 from el_ai.telegram.router import MessageRouter
 from el_ai.telegram.task_plan import TaskPlanError, TaskPlanStore
-from el_ai.telegram.task_plan_orchestrator import advance_ready_plan_steps
+from el_ai.telegram.task_plan_orchestrator import (
+    advance_ready_plan_steps,
+    ensure_task_plan_binding,
+)
 from el_ai.telegram.task_plan_evaluation import evaluate_task_plan_evidence
 from el_ai.telegram.task_watch import (
     TERMINAL_TASK_STATUSES,
@@ -958,6 +961,8 @@ async def _owner_hub_command(
                     return "ارائه‌دهندهٔ انتخاب‌شده در Hub در دسترس یا پیکربندی نشده است."
                 if exc.status_code == 502:
                     return "مدل نتوانست یک طرح معتبر تولید کند؛ هدف را دقیق‌تر بنویس و دوباره تلاش کن."
+                if exc.status_code in {404, 405}:
+                    return "نسخهٔ فعلی Hub از طرح پایدار و پیوند شواهد پشتیبانی نمی‌کند؛ ابتدا ارتقای سازگار Hub لازم است."
                 raise
             steps = result.get("steps")
             if (
@@ -991,6 +996,8 @@ async def _owner_hub_command(
                         telegram_user_id,
                         task_type,
                         plan_contract,
+                        hub_plan_id=hub_plan_id if callable(persisted_plan_creator) else None,
+                        hub_plan_digest=hub_plan_digest if callable(persisted_plan_creator) else None,
                     )
                 except (TaskPlanError, ValueError):
                     return "قرارداد معیارهای پذیرش یا گراف مراحل نامعتبر است؛ هیچ طرحی ذخیره نشد."
@@ -1456,6 +1463,14 @@ async def _owner_hub_command(
                         "همان دستور را دوباره بفرست؛ ثبت تکراری انجام نخواهد شد."
                     )
                 submitted_ids[index] = task_id
+                binding_state = await ensure_task_plan_binding(
+                    hub, task_plans, telegram_user_id, plan, index, task_id
+                )
+                if binding_state not in {"bound", "not_required"}:
+                    return (
+                        f"مرحله {index + 1} در Hub ثبت شد، اما پیوند آن با طرح پایدار تأیید نشد.\\n"
+                        "همان دستور /taskplanrun را دوباره بفرست؛ کلید idempotency از ثبت تکراری جلوگیری می‌کند."
+                    )
             root_submitted = [
                 (index, submitted_ids[index])
                 for index in root_indices
