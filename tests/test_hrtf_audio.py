@@ -168,3 +168,53 @@ def test_render_hrtf_spatial_audio_resamples_hrir_to_source_rate(tmp_path, monke
     assert rendered.shape[1] == 2
     assert rendered.shape[0] > source.size
     assert np.isfinite(rendered).all()
+
+
+
+def test_process_hrtf_audio_file_writes_stereo_pcm16_wav(
+    tmp_path, monkeypatch
+):
+    import soundfile as sf
+
+    from el_ai.media.spatial_audio import process_hrtf_audio_file
+
+    sofa_path = tmp_path / "test.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    _install_fake_sofa(monkeypatch, _fake_sofa_module())
+
+    source_path = tmp_path / "input.wav"
+    destination = tmp_path / "output.wav"
+    samples = np.zeros(2048, dtype=np.float32)
+    samples[0] = 0.25
+    sf.write(source_path, samples, 16_000, format="WAV", subtype="PCM_16")
+
+    result = process_hrtf_audio_file(
+        source_path,
+        destination,
+        sofa_path,
+        HRTFConfig(rotation_seconds=4, block_size=256),
+    )
+
+    info = sf.info(str(destination))
+    assert result["rendering"] == "SOFA HRIR interpolation"
+    assert result["channels"] == 2
+    assert info.channels == 2
+    assert info.samplerate == 16_000
+    assert info.subtype == "PCM_16"
+
+
+def test_hrtf_config_rejects_excessive_memory_limit():
+    with pytest.raises(SpatialAudioError, match="hard maximum"):
+        HRTFConfig(max_hrir_memory_bytes=1024 * 1024 * 1024).validate()
+
+
+def test_load_sofa_hrtf_rejects_delay_that_exceeds_hrir_limit(
+    tmp_path, monkeypatch
+):
+    sofa_path = tmp_path / "test.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    delays = np.full((4, 2), 20.0)
+    _install_fake_sofa(monkeypatch, _fake_sofa_module(delays=delays))
+
+    with pytest.raises(SpatialAudioError, match="Data_Delay"):
+        load_sofa_hrtf(sofa_path, max_hrir_samples=40)
