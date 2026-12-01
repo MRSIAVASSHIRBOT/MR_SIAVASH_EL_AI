@@ -6,7 +6,7 @@ CREATE TABLE telegram_audio_choices (
     chat_id INTEGER NOT NULL,
     telegram_user_id INTEGER NOT NULL,
     payload_ciphertext TEXT NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('pending', 'queued', 'expired')),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'web_ready', 'processing', 'done', 'expired')),
     selected_profile TEXT CHECK (selected_profile IS NULL OR selected_profile IN ('3d', '8d')),
     queued_update_id INTEGER UNIQUE,
     expires_at INTEGER NOT NULL,
