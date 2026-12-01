@@ -2729,3 +2729,51 @@ def test_bridge_audio_and_voice_default_to_spatial_without_overriding_explicit_o
     assert _bridge_audio_processing_caption("  /spatial 6 0.18 ", "audio") == "  /spatial 6 0.18 "
     assert _bridge_audio_processing_caption("/spatial hrtf 8 10", "voice") == "/spatial hrtf 8 10"
     assert _bridge_audio_processing_caption("/gray", "document") == "/gray"
+
+
+@pytest.mark.parametrize("media_kind", ["document", "photo", "audio", "voice"])
+def test_bridge_file_jobs_accept_only_explicit_supported_media_kinds(media_kind):
+    from el_ai.main import _is_supported_bridge_media_kind
+
+    assert _is_supported_bridge_media_kind(media_kind) is True
+
+
+@pytest.mark.parametrize(
+    "media_kind",
+    [None, "", "video", "animation", "sticker", 1, True, [], {}],
+)
+def test_bridge_file_jobs_reject_unknown_or_malformed_media_kinds(media_kind):
+    from el_ai.main import _is_supported_bridge_media_kind
+
+    assert _is_supported_bridge_media_kind(media_kind) is False
+
+
+def test_cloudflare_bridge_consumer_can_run_without_agent_or_hub_for_audio_jobs(
+    tmp_path, monkeypatch
+):
+    settings = Settings(
+        telegram_bot_token=None,
+        owner_ids=frozenset({123}),
+        telegram_transport="cloudflare_bridge",
+        telegram_bridge_url="https://bridge.example.test",
+        telegram_bridge_shared_secret="x" * 40,
+        hub_integration_enabled=False,
+        local_agent_control_enabled=False,
+        state_dir=tmp_path,
+    )
+    started = []
+
+    class FakeBridgeWorker:
+        def __init__(self, _bridge, handler):
+            self.handler = handler
+
+        async def run(self, stop):
+            started.append(self.handler)
+            stop.set()
+
+    monkeypatch.setattr("el_ai.main.TelegramBridgeClient", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr("el_ai.main.TelegramBridgeWorker", FakeBridgeWorker)
+
+    asyncio.run(_run_cloudflare_bridge(settings))
+
+    assert len(started) == 1

@@ -2152,6 +2152,14 @@ def _bridge_update_id(job: BridgeJob) -> int:
     return UUID(job.job_id).int
 
 
+SUPPORTED_BRIDGE_MEDIA_KINDS = frozenset({"document", "photo", "audio", "voice"})
+
+
+def _is_supported_bridge_media_kind(value: object) -> bool:
+    """Accept only the four explicitly supported owner-private Telegram media fields."""
+    return isinstance(value, str) and value in SUPPORTED_BRIDGE_MEDIA_KINDS
+
+
 def _bridge_audio_processing_caption(caption: str, media_kind: str) -> str:
     """Apply the spatial effect by default to Telegram audio and voice bridge jobs."""
     if media_kind not in {"audio", "voice"}:
@@ -2211,7 +2219,9 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
     if settings.telegram_transport != "cloudflare_bridge":
         raise SystemExit("Cloudflare bridge runtime was selected without bridge mode")
     if not settings.hub_integration_enabled and not settings.local_agent_control_enabled:
-        raise SystemExit("Enable at least one scoped Hub or local Agent integration")
+        LOGGER.info(
+            "Hub and local Agent adapters are disabled; the signed file-processing bridge remains available"
+        )
 
     hub: HubClient | None = None
     task_plans: TaskPlanStore | None = None
@@ -2262,8 +2272,7 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                     or not 0 <= file_size <= 20_000_000
                 ))
                 or not isinstance(caption, str)
-                or not isinstance(media_kind, str)
-                or media_kind not in {"document", "photo"}
+                or not _is_supported_bridge_media_kind(media_kind)
             ):
                 return "درخواست فایل معتبر یا مجاز نیست؛ فایل پردازش نشد."
 

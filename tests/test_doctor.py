@@ -186,7 +186,7 @@ def test_doctor_blocks_cloudflare_bridge_with_missing_bridge_settings(
     assert _check(report, "telegram_bot_token")["status"] == "disabled"
     assert _check(report, "telegram_bridge_url")["status"] == "error"
     assert _check(report, "telegram_bridge_secret")["status"] == "error"
-    assert _check(report, "cloudflare_bridge_adapter_requirement")["status"] == "error"
+    assert _check(report, "cloudflare_bridge_file_processing")["status"] == "ok"
     assert _check(report, "local_agent_control")["status"] == "disabled"
     assert _check(report, "local_agent_api_url")["status"] == "disabled"
     assert _check(report, "local_agent_credential")["status"] == "disabled"
@@ -211,7 +211,7 @@ def test_doctor_accepts_local_agent_bridge_without_hub_and_redacts_credential(
     rendered = doctor.render_json(report)
 
     assert report["ready"] is True
-    assert _check(report, "cloudflare_bridge_adapter_requirement")["status"] == "ok"
+    assert _check(report, "cloudflare_bridge_file_processing")["status"] == "ok"
     assert _check(report, "local_agent_control")["status"] == "ok"
     assert _check(report, "local_agent_api_url")["status"] == "ok"
     assert _check(report, "local_agent_credential")["status"] == "ok"
@@ -298,5 +298,32 @@ def test_doctor_accepts_explicit_render_private_hub_binding_without_network(monk
 
     assert report["ready"] is True
     assert _check(report, "hub_api_url")["status"] == "ok"
+    assert report["network_requests"] == 0
+    assert report["filesystem_writes"] == 0
+
+
+def test_doctor_accepts_audio_only_cloudflare_bridge_without_agent_or_hub(
+    monkeypatch, tmp_path
+):
+    _base_environment(monkeypatch, tmp_path)
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
+    monkeypatch.setenv(
+        "TELEGRAM_BRIDGE_SHARED_SECRET",
+        "bridge-shared-secret-value-at-least-32",
+    )
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("HUB_INTEGRATION_ENABLED", "false")
+    monkeypatch.setenv("LOCAL_AGENT_CONTROL_ENABLED", "false")
+
+    report = doctor.collect_report()
+
+    assert report["ready"] is True
+    assert _check(report, "cloudflare_bridge_file_processing")["status"] == "ok"
+    assert _check(report, "local_agent_control")["status"] == "disabled"
+    assert _check(report, "local_agent_api_url")["status"] == "disabled"
+    assert _check(report, "local_agent_credential")["status"] == "disabled"
+    assert _check(report, "hub_integration")["status"] == "disabled"
     assert report["network_requests"] == 0
     assert report["filesystem_writes"] == 0

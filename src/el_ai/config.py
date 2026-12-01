@@ -302,11 +302,6 @@ class Settings:
                 raise ConfigurationError(
                     "TELEGRAM_OWNER_IDS is required for cloudflare_bridge transport"
                 )
-            if not (hub_enabled or local_agent_enabled):
-                raise ConfigurationError(
-                    "cloudflare_bridge requires HUB_INTEGRATION_ENABLED=true or "
-                    "LOCAL_AGENT_CONTROL_ENABLED=true"
-                )
         return cls(
             telegram_bot_token=token,
             owner_ids=owner_ids,
