@@ -132,3 +132,23 @@ def test_process_spatial_audio_bytes_rejects_invalid_duration_limit_type():
 
     with pytest.raises(SpatialAudioError, match="duration limit"):
         process_spatial_audio_bytes(source.getvalue(), max_duration_seconds=True)
+
+
+
+def test_process_telegram_voice_ogg_opus_when_decoder_supports_it():
+    available = sf.available_subtypes("OGG") or {}
+    if "OPUS" not in available:
+        pytest.skip("installed libsndfile build does not expose Ogg/Opus support")
+
+    sample_rate = 48_000
+    time_axis = np.arange(sample_rate // 2, dtype=np.float32) / sample_rate
+    samples = (0.1 * np.sin(2 * np.pi * 440 * time_axis)).astype(np.float32)
+    source = BytesIO()
+    sf.write(source, samples, sample_rate, format="OGG", subtype="OPUS")
+
+    rendered = process_spatial_audio_bytes(source.getvalue())
+
+    info = sf.info(BytesIO(rendered))
+    assert rendered.startswith(b"RIFF") and rendered[8:12] == b"WAVE"
+    assert info.channels == 2
+    assert info.samplerate == sample_rate
