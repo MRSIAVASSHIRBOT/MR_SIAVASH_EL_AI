@@ -223,7 +223,9 @@ def process_attachment_bytes(
         )
     if isinstance(update_id, bool) or not isinstance(update_id, int) or update_id < 0:
         return AttachmentProcessingResult(message="شناسهٔ درخواست معتبر نیست.")
-    if effect_profile is not None and effect_profile not in _SPATIAL_AUDIO_PRESETS:
+    if effect_profile is not None and (
+        not isinstance(effect_profile, str) or effect_profile not in _SPATIAL_AUDIO_PRESETS
+    ):
         return AttachmentProcessingResult(message="انتخاب افکت صوتی معتبر نیست؛ فقط 3D یا 8D پذیرفته می‌شود.")
 
     command, arguments = _caption_command(caption)
