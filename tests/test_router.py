@@ -135,9 +135,9 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
 
 
 def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
-    assert len(CATALOGUE) == 58
-    assert len({item.id for item in CATALOGUE}) == 58
-    assert len(list_capabilities(include_aliases=False)) == 56
+    assert len(CATALOGUE) == 59
+    assert len({item.id for item in CATALOGUE}) == 59
+    assert len(list_capabilities(include_aliases=False)) == 57
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
     assert sum(item.status == "implemented" for item in CATALOGUE) == 12
     assert next(item for item in CATALOGUE if item.id == 1).status == "configured"
@@ -162,15 +162,15 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 16).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 18).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 20).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48, 59})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
     router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
     owner_view = router.route(_message("/capabilities"))
     public_view = router.route(_message("/capabilities", user_id=456))
-    assert "تعداد موارد: 58" in owner_view
-    assert "تعداد موارد: 56" in public_view
+    assert "تعداد موارد: 59" in owner_view
+    assert "تعداد موارد: 57" in public_view
     assert "وضعیت هر مورد جداگانه مشخص شده" in owner_view
     assert "1. Telegram Inline Mode — نیازمند پیکربندی" in owner_view
     assert "7. نظرسنجی و آزمون تلگرامی — فعال" in owner_view
@@ -185,6 +185,7 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "35. جدول رتبه‌بندی — فعال" in owner_view
     assert "36. مسابقه اطلاعات عمومی روزانه — فعال" in owner_view
     assert "37. وردل فارسی — فعال" in owner_view
+    assert "59. گفت‌وگوهای چندنشستی و تاریخچهٔ خصوصی — نسخهٔ اولیه" in owner_view
     assert "23. فهرست کارها و یادآورها — نسخهٔ اولیه" in owner_view
     assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view
