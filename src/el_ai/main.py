@@ -946,12 +946,22 @@ async def _owner_hub_command(
             if len(goal) > 1_000:
                 return "هدف طرح حداکثر ۱۰۰۰ نویسه است؛ متن را کوتاه‌تر کن."
             task_type = options[0]
+            persisted_plan_creator = getattr(hub, "create_persisted_agent_plan", None)
             try:
-                result = await hub.preview_agent_plan(
-                    telegram_user_id,
-                    goal,
-                    provider_mode=provider_mode,
-                )
+                if callable(persisted_plan_creator):
+                    result = await persisted_plan_creator(
+                        telegram_user_id,
+                        goal,
+                        provider_mode=provider_mode,
+                        expires_in_seconds=900,
+                    )
+                else:
+                    # Compatibility for injected legacy Hub adapters and older test doubles.
+                    result = await hub.preview_agent_plan(
+                        telegram_user_id,
+                        goal,
+                        provider_mode=provider_mode,
+                    )
             except HubClientError as exc:
                 if exc.status_code == 403:
                     return "مجوز tasks:create برای این اتصال فعال نیست؛ مالک باید آن را در پنل Hub اعطا کند."
@@ -972,8 +982,18 @@ async def _owner_hub_command(
                 or result.get("tasks_created") != 0
                 or not isinstance(steps, list)
             ):
-                return "پاسخ Hub با قرارداد پیش‌نمایش امن سازگار نبود؛ هیچ طرحی ذخیره نشد."
+                return "پاسخ Hub با قرارداد طرح امن سازگار نبود؛ هیچ طرحی ذخیره نشد."
+            hub_plan_id = result.get("hub_plan_id")
+            hub_plan_digest = result.get("hub_plan_digest")
             plan_contract = result.get("plan_contract")
+            if callable(persisted_plan_creator) and (
+                result.get("contract_version") != "telegram_persisted_agent_plan.v1"
+                or not isinstance(hub_plan_id, str)
+                or not isinstance(hub_plan_digest, str)
+                or not isinstance(plan_contract, dict)
+                or plan_contract.get("contract_version") != "telegram_agent_plan.v1"
+            ):
+                return "شناسه، Digest یا قرارداد پایدار HUB معتبر نبود؛ هیچ طرح محلی ذخیره نشد."
             contract_note = ""
             if plan_contract is not None:
                 if (
@@ -1428,6 +1448,14 @@ async def _owner_hub_command(
             for index in root_indices:
                 step = plan.steps[index]
                 if step.task_id is not None:
+                    binding_state = await ensure_task_plan_binding(
+                        hub, task_plans, telegram_user_id, plan, index
+                    )
+                    if binding_state not in {"bound", "not_required"}:
+                        return (
+                            f"مرحله {index + 1} در Hub ثبت شده، اما پیوند آن با طرح پایدار تأیید نشده است.\\n"
+                            "همان دستور /taskplanrun را دوباره بفرست تا پیوند امن تطبیق داده شود."
+                        )
                     continue
                 idempotency_key = f"telegram-plan-{plan.plan_id}-{index + 1}"
                 try:
