@@ -51,6 +51,7 @@ from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfileStore, handle_preferences_command
 from el_ai.telegram.conversations import ConversationError, ConversationStore, handle_session_command
+from el_ai.telegram.intent import IntentPreviewError, render_intent_preview
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
 from el_ai.telegram.router import MessageRouter
@@ -75,7 +76,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
+    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -89,7 +90,7 @@ OWNER_HUB_COMMANDS = frozenset({
 BRIDGE_OWNER_COMMANDS = frozenset({
     "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
-    "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
+    "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
     "/taskcancel", "/taskhistory", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel", "/videodrafts",
@@ -970,6 +971,43 @@ async def _owner_hub_command(
                     idempotency_key=f"telegram-update-{update_id}",
                 )
             )
+        if command == "/intent":
+            if not argument:
+                return "روش استفاده: /intent [local|remote] هدفی که می‌خواهی تحلیل شود"
+            options = argument.split(maxsplit=1)
+            provider_mode = "local"
+            if options and options[0].lower() in {"local", "remote"}:
+                provider_mode = options[0].lower()
+                goal = options[1].strip() if len(options) > 1 else ""
+            else:
+                goal = argument
+            if not goal:
+                return "هدف خالی است؛ روش استفاده: /intent [local|remote] GOAL"
+            if len(goal) > 1_000:
+                return "هدف حداکثر ۱۰۰۰ نویسه است؛ متن را کوتاه‌تر کن."
+            try:
+                result = await hub.preview_agent_plan(
+                    telegram_user_id,
+                    goal,
+                    provider_mode=provider_mode,
+                )
+                return render_intent_preview(result, provider_mode=provider_mode)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز tasks:create برای پیش‌نمایش GPI/AWI فعال نیست؛ مالک باید آن را در پنل Hub اعطا کند."
+                if exc.status_code == 429:
+                    return "سهمیهٔ ارائه‌دهنده موقتاً پر شده است؛ بعداً دوباره تلاش کن."
+                if exc.status_code == 422:
+                    return "هدف با سیاست برنامه‌ریزی HUB سازگار نیست و پیش‌نمایش رد شد."
+                if exc.status_code == 503:
+                    return "ارائه‌دهندهٔ انتخاب‌شده در HUB در دسترس نیست؛ حالت local به مدل محلی فعال نیاز دارد."
+                if exc.status_code == 502:
+                    return "HUB نتوانست قرارداد معتبر GPI/AWI بسازد؛ هدف را دقیق‌تر کن."
+                if exc.status_code in {404, 405}:
+                    return "نسخهٔ HUB از قرارداد پیش‌نمایش ساختاریافته پشتیبانی نمی‌کند؛ هیچ برنامه‌ای ساخته نشد."
+                raise
+            except IntentPreviewError:
+                return "پاسخ تحلیل HUB با قرارداد امن GPI/AWI سازگار نبود؛ هیچ برنامه‌ای ذخیره یا اجرا نشد."
         if command == "/agentplan":
             if task_plans is None:
                 return "ذخیره‌سازی طرح وظایف در دسترس نیست."
