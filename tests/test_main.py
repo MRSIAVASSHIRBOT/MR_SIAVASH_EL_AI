@@ -2948,3 +2948,143 @@ def test_site_exchange_history_is_owner_only_and_store_opt_in_gated(tmp_path):
     state = store.get(123)
     assert len(state.sessions[0].turns) == 2
     assert state.sessions[0].turns[0].content == "owner message"
+
+
+def _valid_intent_preview_response(provider_mode="local"):
+    return {
+        "provider_mode": provider_mode,
+        "provider": "ollama",
+        "model": "local-model",
+        "steps": [
+            {"description": "ساخت ساختار ذخیره‌سازی"},
+            {"description": "آزمون بازیابی یادداشت"},
+        ],
+        "plan_contract": {
+            "contract_version": "telegram_agent_plan.v1",
+            "planning_status": "ready_for_review",
+            "evaluation_scope": "planning_only",
+            "goal_satisfaction": "not_evaluated",
+            "goal": "ساخت یک سامانهٔ مدیریت یادداشت",
+            "intent": "طراحی و پیاده‌سازی یک سامانهٔ ساده و قابل‌آزمایش",
+            "scope": "نسخهٔ محلی با ذخیره‌سازی محدود",
+            "assumptions": ["کاربر مالک داده‌ها است"],
+            "constraints": ["بدون سرویس پولی"],
+            "dependencies": ["Python"],
+            "required_capabilities": ["file.read", "file.write"],
+            "capability_availability": "not_assessed",
+            "authorization_checked": False,
+            "estimated_complexity": "moderate",
+            "missing_information": [],
+            "clarification_questions": [],
+            "research_required": False,
+            "research_questions": [],
+            "risk_class": "low",
+            "risk_class_is_authoritative": False,
+            "acceptance_criteria": [
+                {"criterion_id": "ac_001", "statement": "یادداشت‌ها ذخیره شوند"},
+                {"criterion_id": "ac_002", "statement": "آزمون بازیابی موفق باشد"},
+            ],
+            "verification_steps": ["ذخیره و بازیابی یک یادداشت"],
+            "steps": [
+                {
+                    "step_id": "prepare",
+                    "description": "ساخت ساختار ذخیره‌سازی",
+                    "depends_on": [],
+                    "required_capabilities": ["file.write"],
+                    "verifies_criteria": ["ac_001"],
+                    "verification": "بررسی فایل ذخیره‌شده",
+                },
+                {
+                    "step_id": "verify",
+                    "description": "آزمون بازیابی یادداشت",
+                    "depends_on": ["prepare"],
+                    "required_capabilities": ["file.read"],
+                    "verifies_criteria": ["ac_002"],
+                    "verification": "مقایسهٔ متن بازیابی‌شده",
+                },
+            ],
+            "execution_ready": False,
+            "execution_started": False,
+            "tools_executed": False,
+            "tasks_created": 0,
+        },
+        "execution_started": False,
+        "tasks_created": 0,
+    }
+
+
+def test_intent_command_uses_owner_hub_preview_without_persisting_or_executing(tmp_path):
+    store = TaskPlanStore(tmp_path / "agent-plans.json")
+    calls = []
+
+    class FakeHub:
+        async def preview_agent_plan(self, telegram_user_id, goal, *, provider_mode):
+            calls.append((telegram_user_id, goal, provider_mode))
+            return _valid_intent_preview_response(provider_mode)
+
+        async def create_task(self, *_args, **_kwargs):
+            raise AssertionError("Intent preview must never create Hub tasks")
+
+        async def create_persisted_agent_plan(self, *_args, **_kwargs):
+            raise AssertionError("Intent preview must remain ephemeral")
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/intent هدفم ساخت یک ابزار مدیریت یادداشت است",
+        telegram_user_id=123,
+        update_id=140,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+
+    assert calls == [(123, "هدفم ساخت یک ابزار مدیریت یادداشت است", "local")]
+    assert "قصد درک‌شده:" in rendered
+    assert "محدودیت‌ها:" in rendered
+    assert "هیچ Task یا ابزاری اجرا نشده است" in rendered
+    assert store.list_for_user(123) == ()
+    assert "/intent" in OWNER_HUB_COMMANDS
+    assert any(item["command"] == "intent" for item in OWNER_BOT_COMMANDS)
+    assert "/intent" not in BRIDGE_OWNER_COMMANDS
+
+
+def test_intent_command_requires_explicit_remote_mode_and_warns_about_cost(tmp_path):
+    calls = []
+
+    class FakeHub:
+        async def preview_agent_plan(self, telegram_user_id, goal, *, provider_mode):
+            calls.append((telegram_user_id, goal, provider_mode))
+            return _valid_intent_preview_response(provider_mode)
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/intent remote ساخت یک ابزار",
+        telegram_user_id=123,
+        update_id=141,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=TaskPlanStore(tmp_path / "agent-plans.json"),
+    ))
+
+    assert calls == [(123, "ساخت یک ابزار", "remote")]
+    assert "حالت remote انتخاب شده است" in rendered
+    assert "ممکن است هزینهٔ ارائه‌دهنده اعمال شود" in rendered
+
+
+def test_intent_command_rejects_oversized_goal_before_provider_call(tmp_path):
+    calls = []
+
+    class FakeHub:
+        async def preview_agent_plan(self, *_args, **_kwargs):
+            calls.append(True)
+            raise AssertionError("Oversized intent must be rejected before provider use")
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/intent " + ("x" * 1_001),
+        telegram_user_id=123,
+        update_id=142,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=TaskPlanStore(tmp_path / "agent-plans.json"),
+    ))
+
+    assert "حداکثر ۱۰۰۰ نویسه" in rendered
+    assert calls == []
