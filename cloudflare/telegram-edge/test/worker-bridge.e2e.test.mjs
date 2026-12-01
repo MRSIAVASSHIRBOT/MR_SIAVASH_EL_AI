@@ -1191,6 +1191,8 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
     assert.match(pageText, /Telegram\.WebApp/);
     assert.match(pageText, /decodeAudioData/);
     assert.match(pageText, /renderSpatial/);
+    assert.match(pageText, /inspectSourceDuration/);
+    assert.match(pageText, /X-Audio-Profile/);
 
     const invalidSource = await worker.fetch(new Request("https://edge.test/audio-workbench/source", {
       method: "POST",
@@ -1207,6 +1209,7 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
       body: JSON.stringify({ request_id: requestId, init_data: initData }),
     }), env);
     assert.equal(source.status, 200);
+    assert.equal(source.headers.get("X-Audio-Profile"), "3d");
     assert.deepEqual(Buffer.from(await source.arrayBuffer()), sourceBytes);
     assert.equal(telegramCalls.filter(call => call.method === "getFile").length, 1);
     assert.equal(telegramCalls.filter(call => call.method === "downloadFile").length, 1);
