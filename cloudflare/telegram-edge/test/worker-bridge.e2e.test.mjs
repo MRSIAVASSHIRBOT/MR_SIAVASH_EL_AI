@@ -1045,6 +1045,7 @@ test("bridge output accepts signature-checked WAV and sends it as audio/wav", as
       body: JSON.stringify({
         update_id: 9024,
         message: {
+          message_id: 48,
           from: { id: OWNER_ID },
           chat: { id: OWNER_ID, type: "private" },
           document: { file_id: "telegram-file-id-private", file_size: 10 },
