@@ -46,7 +46,7 @@ This document separates the public API surface from EL_AI implementation status.
 | Ephemeral replies to callbacks from any supported chat | Partial / implemented for Rich navigation | The new branch sends Rich-navigation responses with `ephemeral_message_parameters.callback_query_id`. Media-specific ephemeral responses are not yet wired. |
 | Rich message quotes | Not integrated | Needs quote-preserving parse/render and reply-context tests. |
 | TON wallet card / NFT and transfer message fields | Not integrated | No wallet or asset transaction action is exposed. Displaying data requires source attribution and privacy handling. |
-| `getUniqueGift` | Not integrated | Read-only gift metadata lookup can be added after a bounded command/UI and tests. |
+| `getUniqueGift` | Implemented on branch | Owner-only `/giftinfo UNIQUE_GIFT_NAME` shows descriptive metadata only; no resale pricing, transfer, upgrade, delete or transaction action. |
 | `deleteBusinessAccountGift` | Not integrated | Destructive managed-account operation; requires a separate preview, reauthorization and explicit confirmation. |
 | Chat-share themes and backdrops | Not integrated | Cosmetic enhancement; no effect on core bot runtime. |
 | Bank-card-number rich entity | Not integrated | Formatting support only; never request or persist full card numbers. |
@@ -129,6 +129,8 @@ The branch contains these source changes:
 3. Guest update validation and a stateless Guest Mode answer path via `answerGuestQuery`.
 4. Owner-only `/guest on|off|status`, with webhook URL read-back and additive `guest_message` subscription. Existing updates are preserved with `drop_pending_updates: false`.
 5. Per-user and global rate limits for Guest Mode. Guest prompts are not persisted; the private owner archive is not read.
+6. Owner-only `/botsettings` reads Bot API 10.5 `BotFullInfo` through `getMe` and reports the bot's active settings without mutating them.
+7. Owner-only `/giftinfo UNIQUE_GIFT_NAME` calls `getUniqueGift` and displays bounded public metadata, excluding resale-price and transfer actions.
 
 The Guest implementation deliberately does not inherit owner commands, owner memory, tasks, local-agent controls, HUB access or private sessions. It does not change group privacy mode or membership settings.
 
