@@ -103,6 +103,7 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/pair CODE`: exchange a five-minute, one-time Hub pairing code and store credentials in the OS credential vault.
 - `/owner`: confirm that the sender is the configured owner.
 - `/preferences`: manage the owner's local consent-based profile (language, response style, explanation level, learning mode, goals, timezone, export and deletion). Available in local polling mode; profile data is not sent to Hub or the public Gateway by this feature.
+- `/session`: manage owner-private multi-session history in local Python polling mode. Explicitly enable with `/session enable`; list, create, title, switch, inspect, pause, resume, or delete local sessions. This command does not control the separate Cloudflare-native encrypted owner context.
 - `/me` and `/user`: show the invoking owner's own Telegram fields plus counts from the private EL_AI conversation archive; account creation date and whole-Telegram statistics are not exposed by the Bot API.
 - `/stats`: show counts and first/last timestamps for the same EL_AI archive.
 - `/search QUERY`: search up to 500 recent encrypted owner-private messages stored by this bot; this is not a search across Telegram groups or other users' histories.
@@ -152,6 +153,14 @@ When TELEGRAM_PUBLIC_ENABLED=true, public users can send normal text in a privat
 Pairing is owner-initiated from the local Hub. The bot must run in a private Telegram chat. Never send the Hub owner password or access/refresh tokens to Telegram.
 
 For the Cloudflare bridge runtime, configure the bridge variables in the trusted Windows host environment and run `python -m el_ai`. The Worker forwards only allowlisted owner commands as encrypted dispatch jobs. Python independently validates private owner identity, exact payload shape, command allowlist, and text bounds. Native `/task`, `/tasks`, and `/memory` commands stay on the existing Cloudflare assistant and are not shadowed by the Hub adapter. `/pair` is a separate one-time-code payload; `/winstatus` and `/wintasks` call only the local Agent's read-only endpoints. Background-notification commands (`/taskwatch`, `/taskunwatch`, `/taskwatches`, `/taskplanwatch`) and binary `/videorenderdownload` remain unavailable in bridge mode because periodic notification delivery and file upload are not implemented. See the [resilient bridge runbook](docs/operations/cloudflare-local-agent-bridge-runbook.md).
+
+## Conversation sessions in local polling mode
+
+The local Python polling runtime stores no conversation content until the configured owner sends `/session enable`. It then records only successful owner `/site` exchanges in `EL_AI_STATE_DIR/conversation-sessions.json`. Ordinary owner messages, public-user messages, attachments, and failed Gateway requests are not captured. The file remains local to EL_AI and is not sent to HUB or the public Website Gateway. It is plaintext at rest, not encrypted, with POSIX mode 0600; up to 10 sessions and 40 messages per session are retained, and inactive sessions expire after 30 days. `/session delete ALL CONFIRM` removes local state and withdraws consent, but is not a forensic secure-erase guarantee.
+
+The Cloudflare-native Worker has a separate owner-only encrypted rolling conversation context used by its model path and governed by its own D1 retention policy. The two runtime histories are not synchronized. The local `/session` commands manage only the local Python store. See [the privacy-aware native toolkit](docs/telegram/privacy-aware-toolkit.md) and [local session contract](docs/telegram/conversation-sessions.md).
+
+The bounded `ConversationStore.recent_context()` API provides a local context-window contract (up to eight messages / 6,000 characters) for future approved consumers. This E3 slice does not inject E2 profile settings or local session history into a model prompt. The Cloudflare-native Worker already has its separate model-history path; this local feature does not alter it.
 
 ## Safety
 

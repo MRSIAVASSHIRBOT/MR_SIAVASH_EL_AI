@@ -79,13 +79,14 @@ _ROWS = (
     (56, "daily_quotas", "سهمیه روزانه کاربر", "platform"),
     (57, "public_api", "رابط برنامه‌نویسی عمومی", "platform"),
     (58, "web_dashboard", "داشبورد تحت وب", "platform"),
+    (59, "conversation_sessions", "گفت‌وگوهای چندنشستی و تاریخچهٔ خصوصی", "agent"),
 )
 
 ALIASES = {46: 13, 50: 14}
 CATALOGUE = tuple(
     Capability(
         *row,
-        status="configured" if row[0] in {1, 2} else ("partial" if row[0] in {4, 5, 8, 16, 18, 20, 21, 23} else ("implemented" if row[0] in {7, 22, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48} else "planned")),
+        status="configured" if row[0] in {1, 2} else ("partial" if row[0] in {4, 5, 8, 16, 18, 20, 21, 23, 59} else ("implemented" if row[0] in {7, 22, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48} else "planned")),
         alias_of=ALIASES.get(row[0]),
     ) for row in _ROWS
 )

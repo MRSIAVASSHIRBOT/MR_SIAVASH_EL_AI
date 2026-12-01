@@ -31,6 +31,8 @@ from el_ai.main import (
     _process_business_update,
     _send_response,
     _telegram_retry_delay,
+    _owner_session_command,
+    _record_site_exchange,
 )
 from el_ai.observability import RuntimeMetrics
 from el_ai.telegram.task_watch import TaskWatchStore
@@ -40,6 +42,8 @@ from el_ai.telegram.api import TelegramAPIError
 from el_ai.telegram.delivery import DeliveryStore
 from el_ai.telegram.pomodoro import PomodoroStore
 from el_ai.telegram.reminders import ReminderStore
+from el_ai.telegram.access import AccessController
+from el_ai.telegram.conversations import ConversationStore
 
 
 def _settings(
@@ -2893,3 +2897,54 @@ def test_cloudflare_bridge_rejects_malformed_audio_profile_before_download(tmp_p
     assert processing == []
     assert len(results) == 1
     assert "معتبر" in results[0]
+
+
+def test_owner_session_command_is_private_and_requires_explicit_consent(tmp_path):
+    access = AccessController(frozenset({123}), public_enabled=True, rate_limit=20)
+    store = ConversationStore(tmp_path / "sessions.json")
+
+    denied = _owner_session_command(store, access, 456, "/session enable")
+    assert "فقط برای مالک" in denied
+    assert store.get(456) is None
+
+    enabled = _owner_session_command(store, access, 123, "/session enable")
+    assert "فعال شد" in enabled
+    assert store.get(123) is not None
+
+
+def test_site_exchange_history_is_owner_only_and_store_opt_in_gated(tmp_path):
+    access = AccessController(frozenset({123}), public_enabled=True, rate_limit=20)
+    store = ConversationStore(tmp_path / "sessions.json")
+
+    _record_site_exchange(
+        store,
+        access,
+        telegram_user_id=456,
+        update_id=1,
+        user_text="public message",
+        assistant_text="public answer",
+    )
+    assert store.get(456) is None
+
+    _record_site_exchange(
+        store,
+        access,
+        telegram_user_id=123,
+        update_id=2,
+        user_text="owner message",
+        assistant_text="owner answer",
+    )
+    assert store.get(123) is None
+
+    store.enable(123)
+    _record_site_exchange(
+        store,
+        access,
+        telegram_user_id=123,
+        update_id=3,
+        user_text="owner message",
+        assistant_text="owner answer",
+    )
+    state = store.get(123)
+    assert len(state.sessions[0].turns) == 2
+    assert state.sessions[0].turns[0].content == "owner message"

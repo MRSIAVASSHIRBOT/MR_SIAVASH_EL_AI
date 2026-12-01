@@ -185,6 +185,7 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "35. جدول رتبه‌بندی — فعال" in owner_view
     assert "36. مسابقه اطلاعات عمومی روزانه — فعال" in owner_view
     assert "37. وردل فارسی — فعال" in owner_view
+    assert "59. گفت‌وگوهای چندنشستی و تاریخچهٔ خصوصی — نسخهٔ اولیه" in owner_view
     assert "23. فهرست کارها و یادآورها — نسخهٔ اولیه" in owner_view
     assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view

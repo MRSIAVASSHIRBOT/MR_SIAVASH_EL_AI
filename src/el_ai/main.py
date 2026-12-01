@@ -50,6 +50,7 @@ from el_ai.telegram.file_processing import process_attachment_bytes, process_tel
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfileStore, handle_preferences_command
+from el_ai.telegram.conversations import ConversationError, ConversationStore, handle_session_command
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
 from el_ai.telegram.router import MessageRouter
@@ -189,6 +190,43 @@ async def _send_response(api: TelegramBotAPI, chat_id: int, response: str) -> No
     """Deliver the complete response in chunks accepted by the Telegram Bot API."""
     for chunk in split_telegram_message(response):
         await api.send_message(chat_id, chunk)
+
+def _owner_session_command(
+    store: ConversationStore,
+    access: AccessController,
+    telegram_user_id: int,
+    text: str,
+) -> str:
+    """Run the local session command only for the configured owner."""
+    if not access.is_owner(telegram_user_id):
+        return "مدیریت نشست‌ها فقط برای مالک ربات فعال است."
+    try:
+        return handle_session_command(store, telegram_user_id, text)
+    except (ConversationError, ValueError):
+        return "عملیات نشست انجام نشد؛ وضعیت یا ورودی را بررسی کن و دوباره تلاش کن."
+
+
+def _record_site_exchange(
+    store: ConversationStore,
+    access: AccessController,
+    *,
+    telegram_user_id: int,
+    update_id: int,
+    user_text: str,
+    assistant_text: str,
+) -> None:
+    """Store a successful owner /site exchange only after local opt-in."""
+    if not access.is_owner(telegram_user_id):
+        return
+    try:
+        store.append_exchange(
+            telegram_user_id,
+            update_id,
+            user_text,
+            assistant_text,
+        )
+    except (ConversationError, ValueError):
+        LOGGER.warning("Owner conversation history could not be updated")
 
 
 def _build_hub_client(settings: Settings, client_id: str) -> HubClient | None:
@@ -2122,6 +2160,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "bookmark", "description": "مدیریت نشانک‌های شخصی"},
     {"command": "habit", "description": "پیگیری عادت‌های روزانه"},
     {"command": "preferences", "description": "تنظیمات پروفایل شخصی با رضایت صریح"},
+    {"command": "session", "description": "تاریخچه و نشست‌های گفت‌وگوی خصوصی با رضایت صریح"},
     {"command": "remind", "description": "ساخت یادآور شخصی"},
     {"command": "reminders", "description": "فهرست یادآورهای فعال"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},
@@ -2499,6 +2538,12 @@ async def run(settings: Settings) -> None:
     except PersonalProfileError as exc:
         raise SystemExit("Stored personal profile state is invalid or inaccessible") from exc
 
+    conversation_store = ConversationStore(settings.state_dir / "conversation-sessions.json")
+    try:
+        conversation_store.load()
+    except ConversationError as exc:
+        raise SystemExit("Stored conversation-session state is invalid or inaccessible") from exc
+
     reminder_store = ReminderStore(settings.state_dir / "reminders.json")
     try:
         reminder_store.load()
@@ -2846,6 +2891,16 @@ async def run(settings: Settings) -> None:
                                     user_id,
                                     normalized_text,
                                 )
+                        elif command_name == "/session":
+                            if user_id is None:
+                                response = "شناسه کاربر معتبر نیست."
+                            else:
+                                response = _owner_session_command(
+                                    conversation_store,
+                                    access,
+                                    user_id,
+                                    normalized_text,
+                                )
                         elif command_name in {"/remind", "/reminders"}:
                             response = handle_reminder_command(
                                 reminder_store,
@@ -2861,6 +2916,15 @@ async def run(settings: Settings) -> None:
                                 try:
                                     result = await site.ask(query)
                                     response = site.format_answer(result)
+                                    if user_id is not None:
+                                        _record_site_exchange(
+                                            conversation_store,
+                                            access,
+                                            telegram_user_id=user_id,
+                                            update_id=update_id,
+                                            user_text=query,
+                                            assistant_text=response,
+                                        )
                                 except ValueError:
                                     response = "پرسش عمومی باید بین ۱ تا ۱۲۰۰ نویسه باشد."
                                 except SiteGatewayError:

@@ -67,6 +67,7 @@ class MessageRouter:
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/preferences — پروفایل شخصی، زبان، سبک پاسخ، اهداف و خروجی گرفتن"
+                "\n/session — نشست‌های خصوصی: enable, list, history, new, pause, resume, delete"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"
                 "\n/pairinfo — شناسه اتصال Hub"
                 "\n/pair CODE — اتصال امن به Hub"
