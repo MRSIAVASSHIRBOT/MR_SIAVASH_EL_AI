@@ -277,7 +277,7 @@ export function authorizeNativeGuestMessage(update) {
     typeof text !== "string" ||
     text.trim().length < 1 ||
     text.length > MAX_MESSAGE_CHARS ||
-    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)
   ) return null;
   return {
     queryId,
