@@ -1176,6 +1176,52 @@ test("native runtime asks the owner to choose 3D or 8D before audio processing",
   }
 });
 
+test("native runtime offers the 3D/8D choice for audio files sent as documents", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+    NATIVE_DB: db,
+    AI: { run: async () => ({ response: "unused" }) },
+    TELEGRAM_RUNTIME_MODE: "native",
+  };
+  await withTelegramFetchMock(async (sentMessages) => {
+    const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9029,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          document: {
+            file_id: "owner-music-document",
+            file_size: 4096,
+            file_name: "track.mp3",
+            mime_type: "audio/mpeg",
+          },
+        },
+      }),
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal(db.jobs.length, 0);
+    assert.equal(db.audioChoices.length, 1);
+    assert.deepEqual(
+      sentMessages[0].reply_markup.inline_keyboard.flat().map(button => button.text),
+      ["3D", "8D"],
+    );
+  });
+});
+
+
 
 test("bridge output accepts signature-checked WAV and sends it as audio/wav", async () => {
   const db = new InMemoryD1();
