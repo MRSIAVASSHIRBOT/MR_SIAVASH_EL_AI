@@ -252,3 +252,34 @@ def test_process_hrtf_audio_bytes_generates_bounded_stereo_wav(tmp_path, monkeyp
     assert info.channels == 2
     assert info.samplerate == 16_000
     assert info.subtype == "PCM_16"
+
+
+
+def test_load_sofa_hrtf_rejects_hrir_bank_memory_before_float_conversion(
+    tmp_path, monkeypatch
+):
+    sofa_path = tmp_path / "large-bank.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    fake = _fake_sofa_module()
+    sofa = fake.read_sofa()
+    sofa.Data_IR = np.zeros((4, 2, 32), dtype=np.float64)
+    fake.read_sofa = lambda *_args, **_kwargs: sofa
+    _install_fake_sofa(monkeypatch, fake)
+
+    with pytest.raises(SpatialAudioError, match="memory limit"):
+        load_sofa_hrtf(sofa_path, max_hrir_memory_bytes=1000)
+
+
+def test_load_sofa_hrtf_rejects_excessive_measurement_shape_before_copy(
+    tmp_path, monkeypatch
+):
+    sofa_path = tmp_path / "many-measurements.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    fake = _fake_sofa_module()
+    sofa = fake.read_sofa()
+    sofa.Data_IR = np.zeros((5, 2, 32), dtype=np.float32)
+    fake.read_sofa = lambda *_args, **_kwargs: sofa
+    _install_fake_sofa(monkeypatch, fake)
+
+    with pytest.raises(SpatialAudioError, match="dimensions"):
+        load_sofa_hrtf(sofa_path, max_measurements=4)
