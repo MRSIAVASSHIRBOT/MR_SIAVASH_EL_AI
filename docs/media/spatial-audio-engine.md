@@ -1,6 +1,6 @@
 # EL Spatial Audio Engine
 
-The first EL_AI spatial-audio module is an offline, bounded audio processor. It turns a mono or stereo source into a moving stereo WAV using time-varying equal-power panning, interaural level differences (ILD), a small interaural time difference (ITD), and restrained cross-channel reflections.
+The first EL_AI spatial-audio module is an offline, bounded audio processor. It turns a mono or stereo source into a moving stereo WAV using time-varying equal-power panning, interaural level differences (ILD), a small interaural time difference (ITD), and restrained cross-channel reflections. The local Telegram polling runtime can process an audio/voice upload automatically, or a supported audio document with the `/spatial` caption command.
 
 ## Important acoustic limitation
 
@@ -35,9 +35,9 @@ el-ai-spatial-audio input.wav output_spatial.wav --rotation 8 --wet 0.12
 
 - `--rotation`: duration of one full orbit, 0.5–120 seconds.
 - `--wet`: reflection amount, 0–0.35.
-- Input is limited to 100 MiB, mono/stereo, 8–96 kHz and 10 minutes by default.
-- Input and output paths must differ. The processor does not upload audio or contact a remote service.
+- File-path CLI input uses the configured processor bounds. Telegram audio is stricter: 20 MB input, mono/stereo, 8–48 kHz, at most 90 seconds, and 20 MB WAV output.
+- Input and output paths must differ. The core processor does not upload audio or contact a remote service. When invoked through Telegram, EL_AI downloads the user-submitted file from Telegram and sends the generated WAV back to the same authorized private chat. Audio/voice message fields are processed automatically; generic document uploads require the `/spatial` caption. The initial Telegram integration is available only in the local polling runtime, not the Cloudflare bridge worker.
 
 ## Integration status
 
-This is a reusable local processing core. It is not yet exposed as a Telegram command or Cloudflare endpoint. Telegram media intake, owner authorization, file delivery, job persistence and deployment need a separate bounded integration slice.
+This is a reusable local processing core. Telegram local-polling intake, private-chat authorization, bounded download and idempotent document delivery are now connected. Cloudflare bridge audio processing is not included in this release.
