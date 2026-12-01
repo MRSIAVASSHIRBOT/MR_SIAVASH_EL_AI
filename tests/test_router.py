@@ -188,3 +188,14 @@ def test_owner_can_be_authorized_for_private_media():
         "chat": {"id": 123, "type": "private"},
         "photo": {"file_id": "opaque"},
     }) is True
+
+
+
+def test_owner_identity_is_checked_without_accepting_boolean_ids():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
+    assert router.is_owner_message(_message("/start")) is True
+    assert router.is_owner_message(_message("/start", user_id=456)) is False
+    assert router.is_owner_message({
+        "from": {"id": True},
+        "chat": {"id": True, "type": "private"},
+    }) is False
