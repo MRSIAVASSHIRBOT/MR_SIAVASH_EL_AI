@@ -364,7 +364,7 @@ async def process_telegram_attachment(
     chat_id: int,
     message: dict[str, Any],
 ) -> str:
-    """Download, classify and process one bounded Telegram document or photo."""
+    """Download and process one bounded Telegram document, photo or audio attachment."""
     document_meta = message.get("document")
     photo_meta = message.get("photo")
     audio_meta = message.get("audio")
@@ -380,8 +380,10 @@ async def process_telegram_attachment(
                 response="فقط یک فایل صوتی یا یک فایل/تصویر را در هر پیام ارسال کن.",
             )
         media = audio_fields[0]
-        if not isinstance(processing_caption, str) or not processing_caption.strip():
+        audio_command, _audio_arguments = _caption_command(processing_caption)
+        if audio_command is None:
             # Telegram audio and voice fields are explicit requests for this effect.
+            # Ordinary descriptive captions do not disable the audio processing path.
             processing_caption = "/spatial"
     else:
         if len(non_audio_fields) != 1:
