@@ -777,7 +777,6 @@ def process_hrtf_audio_bytes(
     import io
 
     try:
-        import numpy as np
         import soundfile as sf
     except ImportError as exc:  # pragma: no cover
         raise SpatialAudioError("Install the HRTF extra: pip install 'mr-siavash-el-ai[hrtf]'") from exc
