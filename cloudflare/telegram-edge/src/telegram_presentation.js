@@ -13,7 +13,7 @@ function safeNumber(value) {
 
 export function buildDashboardWidgetHtml() {
   // Keep this document self-contained: Telegram Widgets have no network access.
-  return String.raw\`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+  return String.raw`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{color-scheme:dark;--bg:var(--tg-theme-bg-color,#111820);--card:var(--tg-theme-secondary-bg-color,#1b2630);--text:var(--tg-theme-text-color,#f3f6fa);--muted:var(--tg-theme-hint-color,#9ba9b7);--accent:#69d5d0;--accent2:#70aef7;--line:rgba(255,255,255,.1)}
 *{box-sizing:border-box}body{margin:0;padding:12px;background:radial-gradient(ellipse at 10% 0%,rgba(54,159,153,.22),transparent 42%),radial-gradient(ellipse at 95% 100%,rgba(66,125,190,.18),transparent 45%),var(--bg);color:var(--text);font:14px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
 .shell{border:1px solid var(--line);border-radius:23px;padding:15px;background:linear-gradient(145deg,rgba(40,58,66,.96),rgba(22,31,40,.96));box-shadow:0 12px 32px rgba(0,0,0,.24)}
@@ -71,7 +71,7 @@ if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.onEvent==="functio
 }
 if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function")TelegramWidget.ready();
 })();
-</script></body></html>\`;
+</script></body></html>`;
 }
 
 export function buildDashboardFallbackHtml() {
