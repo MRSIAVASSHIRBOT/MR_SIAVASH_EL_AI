@@ -16,6 +16,7 @@ class InMemoryD1 {
   constructor() {
     this.processedUpdates = new Map();
     this.jobs = [];
+    this.audioChoices = [];
     this.nonces = new Set();
   }
 
@@ -53,6 +54,27 @@ class InMemoryD1 {
     if (sql.startsWith("SELECT job_id FROM telegram_jobs")) {
       const job = this.jobs.find((item) => item.update_id === values[0]);
       return job ? { job_id: job.job_id } : null;
+    }
+
+    if (sql.startsWith("SELECT request_id, state, expires_at FROM telegram_audio_choices WHERE original_update_id")) {
+      const choice = this.audioChoices.find((item) => item.original_update_id === values[0]);
+      return choice ? {
+        request_id: choice.request_id,
+        state: choice.state,
+        expires_at: choice.expires_at,
+      } : null;
+    }
+
+    if (sql.startsWith("SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, expires_at FROM telegram_audio_choices WHERE request_id")) {
+      const choice = this.audioChoices.find((item) => item.request_id === values[0]);
+      return choice ? {
+        request_id: choice.request_id,
+        chat_id: choice.chat_id,
+        telegram_user_id: choice.telegram_user_id,
+        payload_ciphertext: choice.payload_ciphertext,
+        state: choice.state,
+        expires_at: choice.expires_at,
+      } : null;
     }
 
     if (sql.startsWith("SELECT chat_id, telegram_user_id, payload_ciphertext, output_delivered_at")) {
@@ -158,6 +180,64 @@ class InMemoryD1 {
         output_delivered_at: null,
         output_sha256: null,
         created_at: now,
+        updated_at: now,
+      });
+      return { meta: { changes: 1 } };
+    }
+
+    if (sql.startsWith("INSERT OR IGNORE INTO telegram_audio_choices")) {
+      const [requestId, updateId, chatId, userId, ciphertext, ttlSeconds] = values;
+      const duplicate = this.audioChoices.some((item) =>
+        item.request_id === requestId || item.original_update_id === updateId
+      );
+      if (duplicate) return { meta: { changes: 0 } };
+      this.audioChoices.push({
+        request_id: requestId,
+        original_update_id: updateId,
+        chat_id: chatId,
+        telegram_user_id: userId,
+        payload_ciphertext: ciphertext,
+        state: "pending",
+        selected_profile: null,
+        queued_update_id: null,
+        expires_at: now + ttlSeconds,
+        created_at: now,
+        updated_at: now,
+      });
+      return { meta: { changes: 1 } };
+    }
+
+    if (sql.startsWith("UPDATE telegram_audio_choices SET state='queued'")) {
+      const [profile, callbackUpdateId, requestId, chatId, userId] = values;
+      const choice = this.audioChoices.find((item) => item.request_id === requestId);
+      if (
+        !choice ||
+        choice.state !== "pending" ||
+        choice.expires_at <= now ||
+        choice.chat_id !== chatId ||
+        choice.telegram_user_id !== userId
+      ) return { meta: { changes: 0 } };
+      Object.assign(choice, {
+        state: "queued",
+        selected_profile: profile,
+        queued_update_id: callbackUpdateId,
+        updated_at: now,
+      });
+      return { meta: { changes: 1 } };
+    }
+
+    if (sql.startsWith("UPDATE telegram_audio_choices SET state='pending'")) {
+      const [requestId, callbackUpdateId] = values;
+      const choice = this.audioChoices.find((item) =>
+        item.request_id === requestId &&
+        item.queued_update_id === callbackUpdateId &&
+        item.state === "queued"
+      );
+      if (!choice) return { meta: { changes: 0 } };
+      Object.assign(choice, {
+        state: "pending",
+        selected_profile: null,
+        queued_update_id: null,
         updated_at: now,
       });
       return { meta: { changes: 1 } };
@@ -937,7 +1017,7 @@ test("Worker refuses an oversized attachment before queueing or downloading it",
 });
 
 
-test("native runtime queues owner audio and voice attachments for spatial processing", async () => {
+test("native runtime asks the owner to choose 3D or 8D before audio processing", async () => {
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
@@ -951,48 +1031,127 @@ test("native runtime queues owner audio and voice attachments for spatial proces
     AI: { run: async () => ({ response: "unused" }) },
     TELEGRAM_RUNTIME_MODE: "native",
   };
-  await withTelegramFetchMock(async (sentMessages) => {
-    const makeRequest = (updateId, media) => new Request("https://edge.test/telegram/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
-      },
-      body: JSON.stringify({
-        update_id: updateId,
-        message: {
-          from: { id: OWNER_ID },
-          chat: { id: OWNER_ID, type: "private" },
-          ...media,
-        },
-      }),
+  const telegramCalls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = url.pathname.split("/").pop();
+    const payload = JSON.parse(init.body || "{}");
+    telegramCalls.push({ method, payload });
+    return Response.json({
+      ok: true,
+      result: method === "answerCallbackQuery" ? true : { message_id: 991 },
     });
-    const audio = await worker.fetch(makeRequest(9021, {
-      audio: { file_id: "owner-audio-id", file_size: 1024 },
-    }), env);
-    const voice = await worker.fetch(makeRequest(9022, {
-      voice: { file_id: "owner-voice-id", file_size: 2048 },
-    }), env);
-    const stranger = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+  };
+
+  const makeRequest = (body) => new Request("https://edge.test/telegram/webhook", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+    },
+    body: JSON.stringify(body),
+  });
+
+  try {
+    const audio = await worker.fetch(makeRequest({
+      update_id: 9021,
+      message: {
+        from: { id: OWNER_ID },
+        chat: { id: OWNER_ID, type: "private" },
+        audio: { file_id: "owner-audio-id", file_size: 1024 },
       },
-      body: JSON.stringify({
-        update_id: 9023,
-        message: {
-          from: { id: OWNER_ID + 1 },
-          chat: { id: OWNER_ID + 1, type: "private" },
-          voice: { file_id: "stranger-voice-id", file_size: 100 },
-        },
-      }),
+    }), env);
+    const voice = await worker.fetch(makeRequest({
+      update_id: 9022,
+      message: {
+        from: { id: OWNER_ID },
+        chat: { id: OWNER_ID, type: "private" },
+        voice: { file_id: "owner-voice-id", file_size: 2048 },
+      },
     }), env);
     assert.equal(audio.status, 200);
     assert.equal(voice.status, 200);
+    assert.equal(db.jobs.length, 0);
+    assert.equal(db.audioChoices.length, 2);
+
+    const choiceMessages = telegramCalls.filter(call =>
+      call.method === "sendMessage" && call.payload.reply_markup?.inline_keyboard
+    );
+    assert.equal(choiceMessages.length, 2);
+    for (const call of choiceMessages) {
+      const buttons = call.payload.reply_markup.inline_keyboard.flat();
+      assert.deepEqual(buttons.map(button => button.text), ["3D", "8D"]);
+      assert.ok(buttons.every(button => /^aud1:[0-9a-f-]{36}:(3d|8d)$/.test(button.callback_data)));
+    }
+    const audioButtons = choiceMessages[0].payload.reply_markup.inline_keyboard.flat();
+    const voiceButtons = choiceMessages[1].payload.reply_markup.inline_keyboard.flat();
+    const audio3d = audioButtons.find(button => button.text === "3D").callback_data;
+    const voice8d = voiceButtons.find(button => button.text === "8D").callback_data;
+
+    const callbackRequest = (updateId, callbackId, fromId, data) => makeRequest({
+      update_id: updateId,
+      callback_query: {
+        id: callbackId,
+        from: { id: fromId },
+        message: {
+          message_id: 991,
+          chat: { id: OWNER_ID, type: "private" },
+        },
+        data,
+      },
+    });
+
+    const stranger = await worker.fetch(
+      callbackRequest(9023, "stranger-click", OWNER_ID + 1, voice8d),
+      env,
+    );
     assert.equal(stranger.status, 200);
+    assert.equal(db.jobs.length, 0);
+    assert.equal(db.audioChoices[1].state, "pending");
+
+    const selected3d = await worker.fetch(
+      callbackRequest(9024, "owner-select-3d", OWNER_ID, audio3d),
+      env,
+    );
+    assert.equal(selected3d.status, 200);
+    assert.equal(db.jobs.length, 1);
+
+    const selected8d = await worker.fetch(
+      callbackRequest(9025, "owner-select-8d", OWNER_ID, voice8d),
+      env,
+    );
+    assert.equal(selected8d.status, 200);
     assert.equal(db.jobs.length, 2);
-    assert.equal(sentMessages.length, 2);
+
+    const replay = await worker.fetch(
+      callbackRequest(9026, "owner-replay-3d", OWNER_ID, audio3d),
+      env,
+    );
+    assert.equal(replay.status, 200);
+    assert.equal(db.jobs.length, 2);
+
+    const expiredResponse = await worker.fetch(makeRequest({
+      update_id: 9027,
+      message: {
+        from: { id: OWNER_ID },
+        chat: { id: OWNER_ID, type: "private" },
+        audio: { file_id: "expired-audio-id", file_size: 512 },
+      },
+    }), env);
+    assert.equal(expiredResponse.status, 200);
+    const expiredChoice = db.audioChoices.find(item => item.original_update_id === 9027);
+    assert.ok(expiredChoice);
+    expiredChoice.expires_at = Math.floor(Date.now() / 1000) - 1;
+    const expiredButton = telegramCalls
+      .filter(call => call.method === "sendMessage" && call.payload.reply_markup?.inline_keyboard)
+      .at(-1).payload.reply_markup.inline_keyboard.flat()[0];
+    const expired = await worker.fetch(
+      callbackRequest(9028, "owner-expired", OWNER_ID, expiredButton.callback_data),
+      env,
+    );
+    assert.equal(expired.status, 200);
+    assert.equal(db.jobs.length, 2);
 
     const first = await worker.fetch(
       await signedBridgeRequest("/bridge/pull", {}, "audio-pull-nonce-9021"),
@@ -1005,16 +1164,16 @@ test("native runtime queues owner audio and voice attachments for spatial proces
     const firstJob = (await first.json()).job;
     const secondJob = (await second.json()).job;
     assert.deepEqual(
+      [firstJob.payload.effect_profile, secondJob.payload.effect_profile].sort(),
+      ["3d", "8d"],
+    );
+    assert.deepEqual(
       [firstJob.payload.media_kind, secondJob.payload.media_kind].sort(),
       ["audio", "voice"],
     );
-    assert.deepEqual(
-      [firstJob.payload.file_id, secondJob.payload.file_id].sort(),
-      ["owner-audio-id", "owner-voice-id"],
-    );
-    assert.equal(firstJob.payload.command, "file");
-    assert.equal(secondJob.payload.command, "file");
-  });
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
 
