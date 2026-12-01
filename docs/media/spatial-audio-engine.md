@@ -104,3 +104,21 @@ The first parameter is the orbit duration in seconds; the second is the reflecti
 ## Validation
 
 Tests cover SOFA convention and metadata validation, receiver ordering, SOFA additional delays, HRTF resampling, measured-filter convolution, and existing Telegram cue-based processing.
+
+
+## Owner-only Telegram HRTF mode
+
+To enable measured HRTF processing in the local polling runtime:
+
+1. Install the optional HRTF dependencies with `python -m pip install -e ".[hrtf]`.
+2. Set `EL_AI_HRTF_SOFA_PATH` to an existing local `.sofa` file.
+3. Configure `TELEGRAM_OWNER_IDS` with the owner's numeric Telegram ID.
+4. Restart the local polling process.
+
+Send an audio file as a Telegram audio/voice message or as a document with this caption:
+
+```text
+/spatial hrtf [rotation_seconds] [elevation_degrees]
+```
+
+For example: `/spatial hrtf 8 10`. This is owner-only and requires a private chat. The file path is loaded from local configuration; Telegram users cannot supply or override a filesystem path. The HRTF profile is rejected for Cloudflare bridge transport. When no SOFA path is configured, the existing cue-based renderer remains available.
