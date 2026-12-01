@@ -313,7 +313,7 @@ async def test_document_audio_requires_explicit_spatial_caption():
         chat_id=900,
         message={
             "document": {"file_id": "audio-document", "file_size": len(payload)},
-            "caption": "/spatial",
+            "caption": "/spatial 4 0.2",
         },
     )
     assert result == "delivered"
@@ -325,3 +325,24 @@ def test_spatial_command_rejects_non_audio_attachment():
     result = process_attachment_bytes(_png_payload(), update_id=110, caption="/spatial")
     assert result.document is None
     assert "/spatial" in (result.message or "")
+
+
+
+def test_spatial_command_rejects_out_of_range_parameters():
+    result = process_attachment_bytes(
+        _wav_payload(),
+        update_id=111,
+        caption="/spatial 4 0.8",
+    )
+    assert result.document is None
+    assert "پارامترها معتبر نیستند" in (result.message or "")
+
+
+def test_spatial_command_rejects_non_numeric_parameters():
+    result = process_attachment_bytes(
+        _wav_payload(),
+        update_id=112,
+        caption="/spatial fast",
+    )
+    assert result.document is None
+    assert "پارامترها معتبر نیستند" in (result.message or "")
