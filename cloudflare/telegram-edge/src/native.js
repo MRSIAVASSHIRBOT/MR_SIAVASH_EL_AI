@@ -6,7 +6,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -257,6 +257,34 @@ export function authorizeNativeWidgetQuery(update) {
         ? value.from.language_code
         : null,
     },
+  };
+}
+
+export function authorizeNativeGuestMessage(update) {
+  const message = update?.guest_message;
+  const queryId = message?.guest_query_id;
+  const userId = message?.from?.id;
+  const text = message?.text;
+  if (
+    !message ||
+    typeof queryId !== "string" ||
+    queryId.length < 1 ||
+    queryId.length > 256 ||
+    /\\s/.test(queryId) ||
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    message.from?.is_bot === true ||
+    typeof text !== "string" ||
+    text.trim().length < 1 ||
+    text.length > MAX_MESSAGE_CHARS ||
+    /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(text)
+  ) return null;
+  return {
+    queryId,
+    userId,
+    text: text.trim(),
+    chatId: Number.isSafeInteger(message.chat?.id) ? message.chat.id : null,
+    chatType: typeof message.chat?.type === "string" ? message.chat.type : null,
   };
 }
 
@@ -520,6 +548,35 @@ async function ensureWidgetWebhookUpdates(env, deps) {
     }, deps);
   } catch {
     // Older Bot API configurations may still require an explicit BotFather inline-mode setting.
+  }
+  return true;
+}
+
+async function ensureGuestWebhookUpdates(env, deps) {
+  const configuredUrl = typeof env.TELEGRAM_WEBHOOK_URL === "string" ? env.TELEGRAM_WEBHOOK_URL : "";
+  if (!/^https:\\/\\/[^/?#]+\\/telegram\\/webhook$/.test(configuredUrl)) {
+    throw new Error("telegram_guest_webhook_not_configured");
+  }
+  const info = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
+  if (info?.url !== configuredUrl) throw new Error("telegram_webhook_url_mismatch");
+  const current = Array.isArray(info.allowed_updates) ? info.allowed_updates : [];
+  if (!current.includes("guest_message")) {
+    const allowed = current.length
+      ? [...new Set([...current, "guest_message"])]
+      : ["message", "inline_query", "callback_query", "widget_query", "guest_message"];
+    const registered = await callTelegramLookupApi(env, "setWebhook", {
+      url: configuredUrl,
+      secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+      allowed_updates: allowed,
+      drop_pending_updates: false,
+    }, deps);
+    if (registered !== true) throw new Error("telegram_guest_webhook_update_failed");
+    const verified = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
+    if (verified?.url !== configuredUrl ||
+        !Array.isArray(verified.allowed_updates) ||
+        !verified.allowed_updates.includes("guest_message")) {
+      throw new Error("telegram_guest_webhook_readback_failed");
+    }
   }
   return true;
 }
@@ -1501,7 +1558,94 @@ async function runModelWithStreaming(env, model, input, onPartial, deps) {
     : extractAiText(stream);
 }
 
+async function handleNativeGuestMessage(env, update, deps = {}) {
+  const guest = authorizeNativeGuestMessage(update);
+  if (!guest) return { status: "guest_rejected" };
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    throw new Error("guest_rate_limit_storage_unavailable");
+  }
+
+  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+  const userCount = await incrementRateLimit(env, nowMs, "user:" + guest.userId);
+  if (userCount > MAX_AI_REQUESTS_PER_MINUTE) {
+    await callTelegramLookupApi(env, "answerGuestQuery", {
+      guest_query_id: guest.queryId,
+      result: { type: "article", id: "guest-rate-limit", title: "محدودیت موقت",
+        input_message_content: { message_text: "محدودیت درخواست Guest برای این حساب فعال شده است؛ کمی بعد دوباره تلاش کن." } },
+    }, deps);
+    return { status: "guest_rate_limited" };
+  }
+  const globalCount = await incrementRateLimit(env, nowMs, "global");
+  if (globalCount > MAX_GLOBAL_AI_REQUESTS_PER_MINUTE) {
+    await callTelegramLookupApi(env, "answerGuestQuery", {
+      guest_query_id: guest.queryId,
+      result: { type: "article", id: "guest-global-limit", title: "ظرفیت موقت",
+        input_message_content: { message_text: "ظرفیت موقت سرویس تکمیل شده است؛ بعداً دوباره تلاش کن." } },
+    }, deps);
+    return { status: "guest_global_rate_limited" };
+  }
+
+  let answer;
+  if (guest.text.startsWith("/")) {
+    answer = "در حالت Guest فقط پرسش متنی پشتیبانی می‌شود. برای فرمان‌ها، در گفت‌وگوی خصوصی با ربات از /start استفاده کن.";
+  } else {
+    const model = typeof env.AI_MODEL === "string" && env.AI_MODEL.length <= 120
+      ? env.AI_MODEL
+      : "@cf/meta/llama-3.2-3b-instruct";
+    const result = await runModel(env, model, {
+      messages: buildAiMessages([], guest.text),
+      max_tokens: 500,
+      temperature: 0.6,
+    }, deps);
+    answer = extractAiText(result).slice(0, MAX_REPLY_CHARS);
+    if (!answer) answer = "پاسخ قابل تولید نبود؛ لطفاً پرسش را دوباره و کوتاه‌تر بنویس.";
+  }
+
+  await callTelegramLookupApi(env, "answerGuestQuery", {
+    guest_query_id: guest.queryId,
+    result: {
+      type: "article",
+      id: "guest-" + String(Number.isSafeInteger(update.update_id) ? update.update_id : guest.userId),
+      title: "پاسخ MR_SIAVASH_EL_AI",
+      description: answer.slice(0, 180),
+      input_message_content: { message_text: answer },
+    },
+  }, deps);
+  return { status: "guest_answered", stored: false, private_context_used: false };
+}
+
+async function handleNativeGuestSettings(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "این تنظیم فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+  const setting = commandArgumentText(message.text).toLowerCase();
+  if (!setting || setting === "status") {
+    const info = await callTelegramLookupApi(env, "getMe", {}, deps);
+    const enabled = info?.supports_guest_queries === true;
+    await reply(env, message.chatId, "وضعیت Guest Mode: " + (enabled ? "فعال" : "خاموش"), deps);
+    return { status: "guest_status_shown", enabled };
+  }
+  if (setting !== "on" && setting !== "off") {
+    await reply(env, message.chatId, "روش استفاده: /guest on | off | status", deps);
+    return { status: "invalid_guest_setting" };
+  }
+  if (setting === "on") await ensureGuestWebhookUpdates(env, deps);
+  await callTelegramLookupApi(env, "setMySettings", { supports_guest_queries: setting === "on" }, deps);
+  const info = await callTelegramLookupApi(env, "getMe", {}, deps);
+  const enabled = info?.supports_guest_queries === true;
+  if (enabled !== (setting === "on")) {
+    await reply(env, message.chatId, "تنظیم Guest Mode تأیید نشد؛ نتیجه نامشخص است.", deps);
+    return { status: "guest_setting_unverified", enabled };
+  }
+  await reply(env, message.chatId, enabled
+    ? "Guest Mode فعال شد. درخواست مهمان فقط پاسخ stateless می‌گیرد و به حافظه، وظایف یا ابزارهای خصوصی دسترسی ندارد."
+    : "Guest Mode خاموش شد.", deps);
+  return { status: "guest_setting_updated", enabled };
+}
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
+  if (update?.guest_message) return handleNativeGuestMessage(env, update, deps);
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
   if (inlineQuery) {
@@ -1538,6 +1682,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "replied" };
   }
 
+  if (command === "/guest") return handleNativeGuestSettings(env, message, deps);
   if (command === "/status") {
     const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function" && env.QUEUE_ENCRYPTION_KEY);
     await reply(env, message.chatId, ready ? "دستیار ابری آماده دریافت پیام است." : "بخشی از تنظیمات دستیار ابری هنوز آماده نیست.", deps);
