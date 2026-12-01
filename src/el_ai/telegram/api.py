@@ -555,7 +555,7 @@ class TelegramBotAPI:
         ):
             raise ValueError("Telegram document must be non-empty and within the upload limit")
         if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:csv|txt|zip|pdf|png|jpe?g|webp)",
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:csv|txt|zip|pdf|png|jpe?g|webp|wav)",
             filename,
             re.IGNORECASE,
         ):
@@ -570,6 +570,7 @@ class TelegramBotAPI:
             "jpg": "image/jpeg",
             "jpeg": "image/jpeg",
             "webp": "image/webp",
+            "wav": "audio/wav",
         }
         signatures = {
             "zip": document.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")),
@@ -578,6 +579,7 @@ class TelegramBotAPI:
             "jpg": document.startswith(b"\xff\xd8\xff"),
             "jpeg": document.startswith(b"\xff\xd8\xff"),
             "webp": len(document) >= 12 and document[:4] == b"RIFF" and document[8:12] == b"WEBP",
+            "wav": len(document) >= 12 and document[:4] == b"RIFF" and document[8:12] == b"WAVE",
         }
         if suffix in signatures and not signatures[suffix]:
             raise ValueError("Telegram document signature does not match its filename")
