@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   authorizeNativeInlineQuery,
+  authorizeNativeWidgetQuery,
   authorizeNativeMessage,
   buildAiMessages,
   decryptConversationPayload,
@@ -10,6 +11,7 @@ import {
   handleNativeTelegramUpdate,
   parseNativeCommand,
 } from "../src/native.js";
+import { buildDashboardWidgetHtml, buildProfileRichHtml, buildStatsRichHtml } from "../src/telegram_presentation.js";
 
 const OWNER_ID = 123456789;
 const CHAT_ID = 123456789;
@@ -169,6 +171,194 @@ function environment(db = new MemoryD1()) {
   };
 }
 
+
+
+test("widget query authorization is limited to the invoking user's own private chat and known actions", () => {
+  const base = {
+    id: "widget-query-1",
+    from: { id: 987654321, first_name: "Guest", username: "guest_user", language_code: "fa" },
+    chat: { id: 987654321, type: "private" },
+    message_id: 44,
+    data: "profile",
+  };
+  const accepted = authorizeNativeWidgetQuery({ widget_query: base });
+  assert.equal(accepted.userId, 987654321);
+  assert.equal(accepted.chatId, 987654321);
+  assert.equal(accepted.action, "profile");
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: -1001, type: "supergroup" } } }), null);
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: 987654322, type: "private" } } }), null);
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "/clear" } }), null);
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "x".repeat(65) } }), null);
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, message_id: 0 } }), null);
+});
+
+test("widget query answers profile data only for its authenticated viewer", async () => {
+  const replies = [];
+  const update = {
+    update_id: 880,
+    widget_query: {
+      id: "widget-query-2",
+      from: { id: 987654321, first_name: "Guest", username: "guest_user" },
+      chat: { id: 987654321, type: "private" },
+      message_id: 45,
+      data: "profile",
+    },
+  };
+  const result = await handleNativeTelegramUpdate(environment(), update, {
+    telegramMethod: async (_env, method, params) => {
+      replies.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "widget_answered");
+  assert.equal(result.action, "profile");
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].method, "answerWidgetQuery");
+  const payload = JSON.parse(replies[0].params.data);
+  assert.equal(payload.title, "👤 پروفایل کاربری");
+  assert.ok(payload.lines.some(line => line.includes("Guest")));
+  assert.ok(payload.lines.some(line => line.includes("987654321")));
+  assert.ok(!payload.lines.some(line => line.includes(String(OWNER_ID))));
+  assert.ok(Buffer.byteLength(replies[0].params.data, "utf8") <= 1024);
+});
+
+test("widget stats never read owner archive for public user with history disabled", async () => {
+  const db = new MemoryD1();
+  const replies = [];
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 881,
+    widget_query: {
+      id: "widget-query-3",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+      message_id: 46,
+      data: "stats",
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      replies.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "widget_answered");
+  assert.equal(result.action, "stats");
+  assert.equal(db.conversationReads, 0);
+  const answer = JSON.parse(replies[0].params.data);
+  assert.ok(answer.lines.some(line => line.includes("/history on")));
+});
+
+test("dashboard widget HTML fits Telegram's source and compressed size limits", async () => {
+  const html = buildDashboardWidgetHtml();
+  const rawBytes = Buffer.byteLength(html, "utf8");
+  const stream = new Blob([html]).stream().pipeThrough(new CompressionStream("deflate"));
+  const compressedBytes = Buffer.byteLength(await new Response(stream).arrayBuffer());
+  assert.ok(rawBytes > 0 && rawBytes <= 32768, "Widget HTML must be at most 32 KB");
+  assert.ok(compressedBytes <= 4096, "Widget HTML must be at most 4 KB after zlib compression");
+  assert.doesNotMatch(html, /<script[^>]+src=/i);
+  assert.doesNotMatch(html, /fetch\s*\(|XMLHttpRequest|WebSocket/i);
+  assert.match(html, /TelegramWidget\.request/);
+  assert.match(html, /typeof TelegramWidget/);
+  assert.match(html, /MR_SIAVASH_EL_AI/);
+});
+
+test("Rich profile and stats renderers use native tables and expandable details", () => {
+  const profile = buildProfileRichHtml(
+    { id: 987654321, firstName: "Guest", username: "guest_user", languageCode: "fa" },
+    { total_messages: 12, user_messages: 6, assistant_messages: 6, first_message_at: 1800000000, last_message_at: 1800000100 },
+    true,
+  );
+  const stats = buildStatsRichHtml(
+    { total_messages: 12, user_messages: 6, assistant_messages: 6, first_message_at: 1800000000, last_message_at: 1800000100 },
+    true,
+  );
+  assert.match(profile, /<table bordered striped>/);
+  assert.match(profile, /<details>/);
+  assert.match(profile, /Guest/);
+  assert.match(stats, /<table bordered striped>/);
+  assert.match(stats, /<details>/);
+  assert.match(stats, /12/);
+});
+
+test("/start sends a private interactive widget and preserves existing webhook settings", async () => {
+  const calls = [];
+  const env = {
+    ...environment(),
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_WEBHOOK_SECRET: "x".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://example.workers.dev/telegram/webhook",
+  };
+  const result = await handleNativeTelegramUpdate(env, update("/start"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getWebhookInfo") {
+        return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
+      }
+      if (method === "sendWidget") return { message_id: 100 };
+      throw new Error("unexpected method " + method);
+    },
+  });
+  assert.equal(result.status, "menu_shown");
+  assert.equal(result.presentation, "widget");
+  assert.ok(calls.some(call => call.method === "sendWidget"));
+  const send = calls.find(call => call.method === "sendWidget");
+  assert.equal(send.params.chat_id, CHAT_ID);
+  assert.equal(send.params.allow_queries, true);
+  assert.equal(send.params.height, 600);
+  assert.equal(typeof send.params.html, "string");
+  assert.equal(calls.some(call => call.method === "setWebhook"), false);
+});
+
+test("dashboard widget adds widget_query without dropping pending webhook updates", async () => {
+  const calls = [];
+  const env = {
+    ...environment(),
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_WEBHOOK_SECRET: "x".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://example.workers.dev/telegram/webhook",
+  };
+  const result = await handleNativeTelegramUpdate(env, update("/menu"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getWebhookInfo") return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "callback_query"] };
+      if (method === "setWebhook") return true;
+      if (method === "sendWidget") return { message_id: 101 };
+      throw new Error("unexpected method " + method);
+    },
+  });
+  assert.equal(result.presentation, "widget");
+  const setWebhook = calls.find(call => call.method === "setWebhook");
+  assert.ok(setWebhook.params.allowed_updates.includes("widget_query"));
+  assert.ok(setWebhook.params.allowed_updates.includes("message"));
+  assert.equal(setWebhook.params.drop_pending_updates, false);
+});
+
+test("AI streaming sends short-lived rich drafts and persists a final rich message", async () => {
+  const calls = [];
+  const db = new MemoryD1();
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('data: {"response":"سلام "}\n\n'));
+      controller.enqueue(new TextEncoder().encode('data: {"response":"جهان"}\n\n'));
+      controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+  const result = await handleNativeTelegramUpdate(environment(db), update("سلام"), {
+    runAIStream: async () => stream,
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "replied");
+  assert.equal(result.presentation, "rich_message");
+  const draft = calls.find(call => call.method === "sendRichMessageDraft");
+  const finalMessage = calls.find(call => call.method === "sendRichMessage");
+  assert.ok(draft);
+  assert.ok(finalMessage);
+  assert.match(finalMessage.params.rich_message.html, /سلام جهان/);
+  assert.ok(Number.isInteger(draft.params.draft_id) && draft.params.draft_id > 0);
+});
 
 test("owner /me shows only the current sender profile and this bot's stored conversation counts", async () => {
   const db = new MemoryD1();
