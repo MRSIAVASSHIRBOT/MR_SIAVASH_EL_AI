@@ -1,0 +1,195 @@
+"""Bounded offline stereo spatial-audio processing.
+
+This is a lightweight binaural-cue effect, not a measured HRTF renderer.
+It adds time-varying interaural level/time cues and short cross-channel echoes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+class SpatialAudioError(ValueError):
+    """Raised when an audio file or processing configuration is invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class SpatialAudioConfig:
+    rotation_seconds: float = 8.0
+    wet: float = 0.12
+    max_duration_seconds: float = 600.0
+    max_input_bytes: int = 100 * 1024 * 1024
+
+    def validate(self) -> None:
+        if not math.isfinite(self.rotation_seconds) or not 0.5 <= self.rotation_seconds <= 120:
+            raise SpatialAudioError("rotation_seconds must be between 0.5 and 120")
+        if not math.isfinite(self.wet) or not 0 <= self.wet <= 0.35:
+            raise SpatialAudioError("wet must be between 0 and 0.35")
+        if not math.isfinite(self.max_duration_seconds) or not 1 <= self.max_duration_seconds <= 600:
+            raise SpatialAudioError("max_duration_seconds must be between 1 and 600")
+        if self.max_input_bytes < 1:
+            raise SpatialAudioError("max_input_bytes must be positive")
+
+
+def _fractional_delay(signal: Any, delay_samples: Any, numpy: Any) -> Any:
+    """Apply a bounded, vectorized fractional delay with zero-filled history."""
+    indexes = numpy.arange(signal.shape[0], dtype=numpy.float64) - delay_samples
+    lower = numpy.floor(indexes).astype(numpy.int64)
+    fraction = indexes - lower
+    lower_valid = lower >= 0
+    upper_valid = lower + 1 < signal.shape[0]
+    lower_values = numpy.zeros(signal.shape[0], dtype=numpy.float32)
+    upper_values = numpy.zeros(signal.shape[0], dtype=numpy.float32)
+    lower_values[lower_valid] = signal[lower[lower_valid]]
+    upper_values[upper_valid] = signal[(lower + 1)[upper_valid]]
+    return lower_values * (1.0 - fraction) + upper_values * fraction
+
+
+def render_spatial_audio(samples: Any, sample_rate: int, config: SpatialAudioConfig | None = None) -> Any:
+    """Render mono/stereo float samples into a moving stereo binaural-cue effect."""
+    try:
+        import numpy as np
+    except ImportError as exc:  # pragma: no cover - depends on optional installation
+        raise SpatialAudioError("Install the audio extra: pip install 'mr-siavash-el-ai[audio]'") from exc
+
+    settings = config or SpatialAudioConfig()
+    settings.validate()
+    audio = np.asarray(samples, dtype=np.float32)
+    if audio.ndim == 1:
+        audio = audio[:, np.newaxis]
+    if audio.ndim != 2 or audio.shape[1] not in (1, 2):
+        raise SpatialAudioError("audio must contain one or two channels")
+    if audio.shape[0] == 0:
+        raise SpatialAudioError("audio is empty")
+    if isinstance(sample_rate, bool) or not isinstance(sample_rate, int) or not 8000 <= sample_rate <= 96000:
+        raise SpatialAudioError("sample_rate must be an integer between 8000 and 96000")
+    if audio.shape[0] / sample_rate > settings.max_duration_seconds:
+        raise SpatialAudioError("audio exceeds the configured duration limit")
+    if not np.isfinite(audio).all():
+        raise SpatialAudioError("audio contains NaN or infinite samples")
+
+    # The orbit effect is intentionally centered around a mono source. Stereo input
+    # is safely downmixed rather than applying conflicting left/right trajectories.
+    mono = audio.mean(axis=1, dtype=np.float32)
+    mono = np.clip(mono, -1.0, 1.0)
+    time_axis = np.arange(mono.shape[0], dtype=np.float64) / sample_rate
+    azimuth = 2.0 * np.pi * time_axis / settings.rotation_seconds
+    pan = np.sin(azimuth)
+    magnitude = np.abs(pan)
+
+    left_gain = np.sqrt((1.0 - pan) * 0.5)
+    right_gain = np.sqrt((1.0 + pan) * 0.5)
+    max_itd_samples = 0.00065 * sample_rate
+    far_delay = magnitude * max_itd_samples
+    left = mono * left_gain
+    right = mono * right_gain
+
+    # A positive pan places the source on the right, making the left ear farther.
+    left = _fractional_delay(left, np.maximum(pan, 0.0) * max_itd_samples, np)
+    right = _fractional_delay(right, np.maximum(-pan, 0.0) * max_itd_samples, np)
+    far_attenuation = 1.0 - 0.30 * magnitude
+    left *= np.where(pan > 0, far_attenuation, 1.0)
+    right *= np.where(pan < 0, far_attenuation, 1.0)
+
+    # Two short, bounded cross-channel reflections provide a restrained room cue.
+    wet = settings.wet
+    if wet:
+        delay_a = max(1, int(sample_rate * 0.037))
+        delay_b = max(1, int(sample_rate * 0.061))
+        reflected_left = np.zeros_like(left)
+        reflected_right = np.zeros_like(right)
+        reflected_left[delay_a:] += right[:-delay_a] * (wet * 0.55)
+        reflected_right[delay_a:] += left[:-delay_a] * (wet * 0.55)
+        reflected_left[delay_b:] += left[:-delay_b] * (wet * 0.25)
+        reflected_right[delay_b:] += right[:-delay_b] * (wet * 0.25)
+        left = left + reflected_left
+        right = right + reflected_right
+
+    stereo = np.column_stack((left, right)).astype(np.float32, copy=False)
+    peak = float(np.max(np.abs(stereo)))
+    if peak > 0.98:
+        stereo *= 0.98 / peak
+    return np.clip(stereo, -1.0, 1.0)
+
+
+def process_audio_file(
+    input_path: str | Path,
+    output_path: str | Path,
+    config: SpatialAudioConfig | None = None,
+) -> dict[str, object]:
+    """Read a supported audio file and write a PCM-16 stereo WAV result."""
+    try:
+        import soundfile as sf
+    except ImportError as exc:  # pragma: no cover - depends on optional installation
+        raise SpatialAudioError("Install the audio extra: pip install 'mr-siavash-el-ai[audio]'") from exc
+
+    settings = config or SpatialAudioConfig()
+    settings.validate()
+    source = Path(input_path)
+    destination = Path(output_path)
+    if not source.is_file():
+        raise SpatialAudioError("input file does not exist")
+    if source.stat().st_size > settings.max_input_bytes:
+        raise SpatialAudioError("input file exceeds the configured size limit")
+    if source.resolve() == destination.resolve():
+        raise SpatialAudioError("input and output paths must be different")
+
+    try:
+        info = sf.info(str(source))
+    except Exception as exc:
+        raise SpatialAudioError("input format is not supported by the installed audio decoder") from exc
+    if info.channels not in (1, 2):
+        raise SpatialAudioError("only mono and stereo input files are supported")
+    if info.samplerate < 8000 or info.samplerate > 96000:
+        raise SpatialAudioError("sample rate must be between 8000 and 96000 Hz")
+    if info.duration > settings.max_duration_seconds:
+        raise SpatialAudioError("audio exceeds the configured duration limit")
+
+    try:
+        samples, sample_rate = sf.read(str(source), dtype="float32", always_2d=True)
+        rendered = render_spatial_audio(samples, int(sample_rate), settings)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(destination), rendered, int(sample_rate), format="WAV", subtype="PCM_16")
+    except SpatialAudioError:
+        raise
+    except Exception as exc:
+        raise SpatialAudioError("audio processing or WAV output failed") from exc
+
+    return {
+        "input": source.name,
+        "output": destination.name,
+        "sample_rate": int(sample_rate),
+        "duration_seconds": round(rendered.shape[0] / sample_rate, 3),
+        "channels": 2,
+        "format": "WAV/PCM_16",
+        "rotation_seconds": settings.rotation_seconds,
+        "wet": settings.wet,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Create a moving stereo spatial-audio WAV file.")
+    parser.add_argument("input", help="Input audio file supported by libsndfile")
+    parser.add_argument("output", help="Output WAV path")
+    parser.add_argument("--rotation", type=float, default=8.0, help="Seconds per full orbit (0.5–120)")
+    parser.add_argument("--wet", type=float, default=0.12, help="Reflection amount (0–0.35)")
+    args = parser.parse_args()
+    try:
+        result = process_audio_file(
+            args.input,
+            args.output,
+            SpatialAudioConfig(rotation_seconds=args.rotation, wet=args.wet),
+        )
+    except SpatialAudioError as exc:
+        parser.error(str(exc))
+    for key, value in result.items():
+        print(f"{key}: {value}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
