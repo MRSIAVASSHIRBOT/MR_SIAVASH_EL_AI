@@ -11,6 +11,16 @@ function safeNumber(value) {
   return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
 }
 
+function buildRichNavigationButtons() {
+  return [
+    '<tg-button-row align="center">',
+    '<tg-button type="callback_data" style="primary" data="elai:menu">🏠 داشبورد</tg-button>',
+    '<tg-button type="callback_data" data="elai:stats">📊 آمار</tg-button>',
+    '<tg-button type="callback_data" data="elai:tools">✦ ابزارها</tg-button>',
+    '</tg-button-row>',
+  ].join('');
+}
+
 export function buildDashboardWidgetHtml() {
   // Keep this document self-contained: Telegram Widgets have no network access.
   return String.raw`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
@@ -87,6 +97,7 @@ export function buildDashboardFallbackHtml() {
     "<p>/history on — فعال‌سازی اختیاری تاریخچه</p><p>/history off — خاموش‌سازی و پاک‌سازی تاریخچه</p>",
     "<details><summary>قابلیت‌های تعاملی جدید</summary><p>گزارش‌های Rich، جدول‌ها، جزئیات بازشونده و داشبورد تعاملی داخل پیام.</p></details>",
     "<footer>نسخهٔ جدید رابط تلگرام · MR_SIAVASH_EL_AI</footer>",
+    buildRichNavigationButtons(),
   ].join("");
 }
 
@@ -112,6 +123,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
     "<details><summary>جزئیات زمان‌بندی</summary><p>اولین رکورد: " + first + "</p><p>آخرین رکورد: " + last + "</p></details>",
     "<blockquote>این گزارش فقط پیام‌های گفت‌وگوی همین حساب با EL_AI را پوشش می‌دهد؛ نه پیام‌های کل تلگرام یا گروه‌ها.</blockquote>",
     "<footer>وضعیت تاریخچه: " + (historyEnabled ? "فعال" : "خاموش") + "</footer>",
+    buildRichNavigationButtons(),
   ].join("");
 }
 
@@ -127,6 +139,7 @@ export function buildStatsRichHtml(stats, historyEnabled = true) {
     "<table bordered striped><tr><td>مجموع پیام‌ها</td><td><b>" + total + "</b></td></tr><tr><td>پیام‌های شما</td><td>" + user + "</td></tr><tr><td>پاسخ‌های دستیار</td><td>" + assistant + "</td></tr></table>",
     "<details><summary>بازه زمانی فعالیت</summary><p>اولین پیام: " + first + "</p><p>آخرین پیام: " + last + "</p></details>",
     "<footer>تاریخچه: " + (historyEnabled ? "فعال" : "خاموش") + " · داده‌ها فقط متعلق به حساب فعلی هستند.</footer>",
+    buildRichNavigationButtons(),
   ].join("");
 }
 
@@ -135,7 +148,7 @@ export function buildSearchRichHtml(query, matches) {
   const body = rows.length
     ? rows.map((item, index) => "<details><summary>نتیجه " + (index + 1) + " · " + escapeTelegramRichHtml(item.role === "user" ? "پیام شما" : "پاسخ EL_AI") + "</summary><p>" + escapeTelegramRichHtml(item.excerpt) + "</p><footer>" + escapeTelegramRichHtml(item.timestamp) + "</footer></details>").join("")
     : "<p>در پیام‌های آرشیو شخصی موردی پیدا نشد.</p>";
-  return "<h1>⌕ نتایج جست‌وجو</h1><p>عبارت جست‌وجو: <b>" + escapeTelegramRichHtml(query) + "</b></p>" + body + "<footer>فقط آرشیو خصوصی همین حساب جست‌وجو شده است.</footer>";
+  return "<h1>⌕ نتایج جست‌وجو</h1><p>عبارت جست‌وجو: <b>" + escapeTelegramRichHtml(query) + "</b></p>" + body + "<footer>فقط آرشیو خصوصی همین حساب جست‌وجو شده است.</footer>" + buildRichNavigationButtons();
 }
 
 export function buildGroupRichHtml(chat, memberCount, adminCount) {
@@ -147,6 +160,7 @@ export function buildGroupRichHtml(chat, memberCount, adminCount) {
     "<table bordered striped><tr><td>نوع</td><td>" + escapeTelegramRichHtml(chat?.type || "نامشخص") + "</td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr><tr><td>تعداد اعضا:</td><td>" + safeNumber(memberCount) + "</td></tr><tr><td>تعداد مدیران:</td><td>" + safeNumber(adminCount) + "</td></tr></table>",
     chat?.description ? "<details><summary>توضیحات</summary><p>" + escapeTelegramRichHtml(chat.description) + "</p></details>" : "",
     "<footer>فقط اطلاعات عمومی فعلی گروه/کانال نشان داده می‌شود. حساب‌های شخصی و تاریخچه نام‌های قبلی افراد جست‌وجو نمی‌شوند؛ فهرست اعضا یا اطلاعات خصوصی آن‌ها نمایش داده نمی‌شود.</footer>",
+    buildRichNavigationButtons(),
   ].join("");
 }
 
@@ -156,12 +170,13 @@ export function buildStickerRichHtml(sticker, stickerSet) {
     "<table bordered striped><tr><td>ایموجی</td><td>" + escapeTelegramRichHtml(sticker?.emoji || "ثبت نشده") + "</td></tr><tr><td>ابعاد</td><td>" + (sticker?.width && sticker?.height ? safeNumber(sticker.width) + " × " + safeNumber(sticker.height) : "نامشخص") + "</td></tr><tr><td>قالب</td><td>" + (sticker?.isVideo ? "ویدئویی" : sticker?.isAnimated ? "متحرک" : "ثابت") + "</td></tr><tr><td>بسته</td><td>" + escapeTelegramRichHtml(sticker?.setName || "بدون بسته") + "</td></tr></table>",
     stickerSet ? "<details><summary>جزئیات بسته</summary><p>عنوان: " + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</p><p>تعداد استیکرهای بسته: " + safeNumber(stickerSet.count) + "</p></details>" : "",
     "<footer>شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود.</footer>",
+    buildRichNavigationButtons(),
   ].join("");
 }
 
 export function buildAssistantRichHtml(answer) {
   const normalized = String(answer ?? "").slice(0, 3500);
-  return "<p>" + escapeTelegramRichHtml(normalized).replace(/\r\n|\r|\n/g, "<br/>") + "</p>";
+  return "<p>" + escapeTelegramRichHtml(normalized).replace(/\r\n|\r|\n/g, "<br/>") + "</p>" + buildRichNavigationButtons();
 }
 
 function formatRichDate(value) {
