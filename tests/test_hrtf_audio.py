@@ -283,3 +283,36 @@ def test_load_sofa_hrtf_rejects_excessive_measurement_shape_before_copy(
 
     with pytest.raises(SpatialAudioError, match="dimensions"):
         load_sofa_hrtf(sofa_path, max_measurements=4)
+
+
+
+def test_loads_real_sofar_simple_free_field_hrir_file(tmp_path):
+    import sofar
+
+    sofa_path = tmp_path / "roundtrip.sofa"
+    measurements = 4
+    sample_count = 64
+    directions = np.asarray(
+        [[0, 0, 1], [90, 0, 1], [180, 0, 1], [-90, 0, 1]],
+        dtype=np.float64,
+    )
+    impulse_responses = np.zeros((measurements, 2, sample_count), dtype=np.float64)
+    impulse_responses[:, 0, 0] = 1.0
+    impulse_responses[:, 1, 0] = 0.75
+    impulse_responses[:, 0, 1] = 0.1
+    impulse_responses[:, 1, 1] = 0.08
+
+    sofa = sofar.Sofa("SimpleFreeFieldHRIR")
+    sofa.Data_IR = impulse_responses
+    sofa.SourcePosition = directions
+    sofa.Data_SamplingRate = 16_000
+    sofa.Data_Delay = np.zeros((measurements, 2), dtype=np.float64)
+    sofar.write_sofa(str(sofa_path), sofa)
+
+    loaded = load_sofa_hrtf(sofa_path)
+
+    assert loaded.impulse_responses.shape == (measurements, 2, sample_count)
+    assert loaded.source_positions.shape == (measurements, 3)
+    assert loaded.sampling_rate == 16_000
+    assert np.allclose(loaded.impulse_responses[:, 0, 0], 1.0)
+    assert np.allclose(loaded.impulse_responses[:, 1, 0], 0.75)
