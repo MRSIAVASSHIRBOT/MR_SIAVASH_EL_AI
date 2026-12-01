@@ -192,3 +192,30 @@ def test_session_command_consent_rejects_extra_text(tmp_path):
     rendered = handle_session_command(store, 123, "/session enable please")
     assert "بدون متن اضافی" in rendered
     assert store.get(123) is None
+
+
+def test_delete_last_active_session_keeps_capture_ready(tmp_path):
+    store = ConversationStore(tmp_path / "sessions.json")
+    original = store.enable(123).sessions[0]
+    assert store.delete_session(123) is True
+    state = store.get(123)
+    assert state.capture_enabled is True
+    assert state.active_session_id is not None
+    assert state.active_session_id != original.session_id
+    assert len(state.sessions) == 1
+    assert state.sessions[0].turns == ()
+    assert store.append_exchange(123, 2, "پرسش جدید", "پاسخ جدید") is True
+
+
+def test_malformed_nested_role_value_fails_closed(tmp_path):
+    path = tmp_path / "sessions.json"
+    store = ConversationStore(path)
+    store.enable(123)
+    store.append_exchange(123, 1, "پرسش", "پاسخ")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["users"][0]["sessions"][0]["turns"][0]["role"] = []
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    if os.name == "posix":
+        path.chmod(0o600)
+    with pytest.raises(ConversationError, match="user state"):
+        ConversationStore(path).load()

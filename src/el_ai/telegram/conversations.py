@@ -111,7 +111,12 @@ class ConversationStore:
 
         users: dict[int, ConversationUserState] = {}
         for item in payload["users"]:
-            state = self._state_from_payload(item)
+            try:
+                state = self._state_from_payload(item)
+            except ConversationError:
+                raise
+            except (TypeError, ValueError) as exc:
+                raise ConversationError("Stored conversation user state is invalid") from exc
             if state.telegram_user_id in users:
                 raise ConversationError("Stored conversation user is duplicated")
             users[state.telegram_user_id] = state
@@ -255,10 +260,14 @@ class ConversationStore:
             return False
         new_active = current.active_session_id
         if new_active == target_id:
-            new_active = (
-                max(sessions, key=lambda item: item.updated_at).session_id
-                if sessions else None
-            )
+            if sessions:
+                new_active = max(sessions, key=lambda item: item.updated_at).session_id
+            elif current.capture_enabled:
+                replacement = self._new_session(int(time.time()))
+                sessions.append(replacement)
+                new_active = replacement.session_id
+            else:
+                new_active = None
         self._replace_sessions(current, sessions, new_active)
         return True
 
