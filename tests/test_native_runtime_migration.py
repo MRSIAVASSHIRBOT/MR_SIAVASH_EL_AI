@@ -29,6 +29,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_tasks",
             "native_memory_items",
             "native_reminders",
+            "native_poll_deliveries",
         }
 
         indexes = {
@@ -43,6 +44,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_tasks_status_created",
             "idx_native_memory_created",
             "idx_native_reminders_due",
+            "idx_native_poll_deliveries_created",
         }
 
         database.execute(
@@ -100,3 +102,63 @@ def test_public_rate_limit_migration_preserves_owner_counter_and_allows_scoped_u
                     "INSERT INTO native_rate_limits VALUES (?, ?, ?)",
                     (invalid_scope, 123, 1),
                 )
+
+
+
+def test_native_poll_delivery_outbox_is_digest_only_owner_scoped_and_constrained():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_poll_deliveries)")
+        }
+        assert columns == {
+            "update_id",
+            "owner_scope",
+            "payload_digest",
+            "status",
+            "message_id",
+            "failure_reason",
+            "created_at",
+            "updated_at",
+        }
+        assert "question" not in columns
+        assert "options" not in columns
+
+        digest = "a" * 64
+        database.execute(
+            "INSERT INTO native_poll_deliveries "
+            "(update_id, owner_scope, payload_digest, status, created_at, updated_at) "
+            "VALUES (?, ?, ?, 'pending', ?, ?)",
+            (1, "owner", digest, 100, 100),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_poll_deliveries "
+                "(update_id, owner_scope, payload_digest, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, 'pending', ?, ?)",
+                (2, "other", digest, 100, 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_poll_deliveries "
+                "(update_id, owner_scope, payload_digest, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, 'pending', ?, ?)",
+                (3, "owner", "not-a-digest", 100, 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_poll_deliveries "
+                "(update_id, owner_scope, payload_digest, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, 'sent', ?, ?)",
+                (4, "owner", digest, 100, 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_poll_deliveries "
+                "(update_id, owner_scope, payload_digest, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, 'unknown', ?, ?)",
+                (5, "owner", digest, 100, 100),
+            )

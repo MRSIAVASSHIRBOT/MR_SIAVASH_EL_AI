@@ -24,6 +24,8 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 - `/task`, `/tasks`, and `/done` for owner tasks.
 - `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes.
 - `/remind`, `/reminders`, and `/cancelremind` for scheduled reminders. Reminder times must be ISO-8601 with an explicit timezone.
+- `/poll پرسش | گزینه ۱ ; گزینه ۲` and `/quiz پرسش | پاسخ درست ; گزینه دیگر` for owner-only private native Telegram polls and quizzes. Questions are limited to 300 UTF-16 code units; each of 2–12 options is limited to 100.
+- Poll delivery uses a digest-only D1 outbox keyed by Telegram update ID. Question text and options are not stored in the outbox; an ambiguous Bot API result is quarantined and never automatically replayed.
 - AES-GCM encrypted conversation, task, note, and reminder content in the dedicated D1 database.
 - Eight-request-per-minute AI limit, bounded input/context/output, and 30-day conversation retention.
 - Reminder delivery runs on a one-minute Cron Trigger and uses a lease plus a no-automatic-retry failure state to avoid duplicate notifications after ambiguous network failures. Daily maintenance remains on the existing 03:17 UTC trigger.
@@ -47,10 +49,10 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql` and `0002_productivity.sql` must be applied to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
+The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_public_user_rate_limits.sql`, and `0003_native_poll_deliveries.sql` must be applied in order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
 
 1. Verify the exact production Worker name and current deployment version.
-2. Create a dedicated D1 database for native conversations and apply `native-migrations/0001_native_runtime.sql` to that database only.
+2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
 3. Add `NATIVE_DB` and `AI` bindings plus non-secret runtime/webhook vars while preserving all current secret bindings by inheritance.
 4. Deploy the exact CI-verified commit with `TELEGRAM_RUNTIME_MODE=legacy_bridge` first.
 5. Verify `/health`, `/ready`, the current webhook URL, and legacy bridge routes before switching modes.
