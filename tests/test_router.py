@@ -66,6 +66,11 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/poll پرسش" in owner_help
     assert "/quiz پرسش" in owner_help
     assert "/irnid کد ملی" in owner_help
+    assert "/wordle" in owner_help
+    assert "/trivia" in owner_help
+    assert "/profile" in owner_help
+    assert "/achievements" in owner_help
+    assert "/leaderboard" in owner_help
     assert "/note TAGS | CONTENT" in owner_help
     assert "/notes [LIMIT]" in owner_help
     assert "/todo add [priority]" in owner_help
@@ -99,6 +104,11 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/poll پرسش" in public_help
     assert "/quiz پرسش" in public_help
     assert "/irnid کد ملی" in public_help
+    assert "/wordle" in public_help
+    assert "/trivia" in public_help
+    assert "/profile" in public_help
+    assert "/achievements" in public_help
+    assert "/leaderboard" in public_help
     assert "/note TAGS" not in public_help
     assert "/notes" not in public_help
     assert "/todo" not in public_help
@@ -115,7 +125,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert len({item.id for item in CATALOGUE}) == 58
     assert len(list_capabilities(include_aliases=False)) == 56
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
-    assert sum(item.status == "implemented" for item in CATALOGUE) == 6
+    assert sum(item.status == "implemented" for item in CATALOGUE) == 12
     assert next(item for item in CATALOGUE if item.id == 1).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 2).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
@@ -124,6 +134,12 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 24).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 25).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 26).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 32).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 33).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 34).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 35).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 36).status == "implemented"
+    assert next(item for item in CATALOGUE if item.id == 37).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 21).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 23).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 4).status == "partial"
@@ -132,7 +148,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 16).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 18).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 20).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 48})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():
@@ -149,6 +165,12 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "24. تایمر پومودورو — فعال" in owner_view
     assert "25. پیگیری عادت‌ها — فعال" in owner_view
     assert "26. مدیریت نشانک‌ها — فعال" in owner_view
+    assert "32. امتیاز و سطح — فعال" in owner_view
+    assert "33. دستاوردها — فعال" in owner_view
+    assert "34. زنجیره فعالیت روزانه — فعال" in owner_view
+    assert "35. جدول رتبه‌بندی — فعال" in owner_view
+    assert "36. مسابقه اطلاعات عمومی روزانه — فعال" in owner_view
+    assert "37. وردل فارسی — فعال" in owner_view
     assert "23. فهرست کارها و یادآورها — نسخهٔ اولیه" in owner_view
     assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view
