@@ -38,6 +38,7 @@ from el_ai.telegram.business_processor import BusinessEventProcessor, BusinessEv
 from el_ai.telegram.api import TelegramAPIError, TelegramBotAPI, split_telegram_message
 from el_ai.telegram.bookmarks import BookmarkError, BookmarkStore, handle_bookmark_command
 from el_ai.telegram.habits import HabitError, HabitStore, handle_habit_command
+from el_ai.telegram.inline import build_inline_results
 from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient, TelegramBridgeError
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
@@ -2477,6 +2478,7 @@ async def run(settings: Settings) -> None:
                     timeout=settings.poll_timeout_seconds,
                     include_business_updates=settings.telegram_business_updates_enabled,
                     include_callback_queries=True,
+                    include_inline_queries=True,
                 )
                 metrics.record_poll(len(updates))
                 backoff = 1
@@ -2517,6 +2519,36 @@ async def run(settings: Settings) -> None:
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
 
+
+                    inline_query = parsed_update.inline_query
+                    if inline_query is not None:
+                        inline_user_id = inline_query["from"]["id"]
+                        permitted = access.allow_inline_query(
+                            inline_user_id if isinstance(inline_user_id, int) else None
+                        )
+                        results = (
+                            build_inline_results(str(inline_query["query"]))
+                            if permitted else []
+                        )
+                        try:
+                            await api.answer_inline_query(
+                                str(inline_query["id"]),
+                                results,
+                                cache_time=0,
+                                is_personal=True,
+                            )
+                        except TelegramAPIError as exc:
+                            # Telegram's explicit 429 rejection is retryable. Other outcomes
+                            # are ambiguous and this read-only result may safely be abandoned.
+                            if exc.retry_after_seconds is not None:
+                                raise
+                            LOGGER.info("Telegram inline answer was unavailable")
+                        if results:
+                            metrics.record_reply()
+                        else:
+                            metrics.record_ignored_update()
+                        offset = _advance_update_cursor(cursor, offset, update_id)
+                        continue
 
                     callback_query = parsed_update.callback_query
                     if callback_query is not None:
