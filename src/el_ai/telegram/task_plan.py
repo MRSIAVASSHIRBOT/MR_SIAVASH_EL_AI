@@ -55,6 +55,7 @@ class TaskPlanStep:
     verification: str | None = None
     dispatch_attempts: int = 0
     next_dispatch_at: int | None = None
+    binding_synced: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,7 @@ class TaskPlanStore:
             or set(payload) != {"version", "plans"}
             or isinstance(payload.get("version"), bool)
             or not isinstance(payload.get("version"), int)
-            or payload.get("version") not in {1, 2, 3, 4, 5}
+            or payload.get("version") not in {1, 2, 3, 4, 5, 6}
             or not isinstance(payload.get("plans"), list)
         ):
             raise TaskPlanError("Stored Telegram task-plan state is unsupported")
@@ -155,6 +156,11 @@ class TaskPlanStore:
                 goal_satisfaction = item.get("goal_satisfaction", "not_evaluated")
                 capability_availability = item.get("capability_availability", "not_assessed")
                 authorization_checked = item.get("authorization_checked", False)
+                hub_plan_id = item.get("hub_plan_id")
+                hub_plan_digest = item.get("hub_plan_digest")
+                self._validate_hub_plan_link(hub_plan_id, hub_plan_digest)
+                if hub_plan_id is not None and contract_version is None:
+                    raise TaskPlanError("A HUB plan link requires a versioned planning contract")
                 if not isinstance(paused, bool):
                     raise TaskPlanError("Stored Telegram task-plan pause state is invalid")
                 self._validate_user_id(user_id)
@@ -184,8 +190,13 @@ class TaskPlanStore:
                     step_id = raw_step.get("step_id") if payload["version"] >= 4 else None
                     verifies_criteria = raw_step.get("verifies_criteria", []) if payload["version"] >= 4 else []
                     verification = raw_step.get("verification") if payload["version"] >= 4 else None
-                    dispatch_attempts = raw_step.get("dispatch_attempts", 0) if payload["version"] == 5 else 0
-                    next_dispatch_at = raw_step.get("next_dispatch_at") if payload["version"] == 5 else None
+                    dispatch_attempts = raw_step.get("dispatch_attempts", 0) if payload["version"] >= 5 else 0
+                    next_dispatch_at = raw_step.get("next_dispatch_at") if payload["version"] >= 5 else None
+                    binding_synced = raw_step.get("binding_synced", False) if payload["version"] >= 6 else False
+                    if not isinstance(binding_synced, bool):
+                        raise TaskPlanError("Stored task-plan binding checkpoint is invalid")
+                    if binding_synced and (task_id is None or hub_plan_id is None):
+                        raise TaskPlanError("Stored task-plan binding checkpoint has no HUB task link")
                     if (
                         type(dispatch_attempts) is not int
                         or not 0 <= dispatch_attempts <= MAX_TASK_PLAN_STEP_DISPATCH_ATTEMPTS
@@ -263,13 +274,15 @@ class TaskPlanStore:
                 goal_satisfaction=goal_satisfaction,
                 capability_availability=capability_availability,
                 authorization_checked=authorization_checked,
+                hub_plan_id=hub_plan_id,
+                hub_plan_digest=hub_plan_digest,
             ))
 
         if len(plans) > MAX_TASK_PLANS:
             raise TaskPlanError("Stored Telegram task-plan collection exceeds its limit")
         self._plans = plans
-        if payload["version"] < 5:
-            # One-way migration: older stores gain explicit bounded-dispatch defaults.
+        if payload["version"] < 6:
+            # Additive migration preserves existing local TaskPlan and dispatch state.
             self._replace(plans)
         return tuple(plans)
 
@@ -294,6 +307,9 @@ class TaskPlanStore:
         normalized_descriptions = tuple(
             self._validate_description(item) for item in descriptions
         )
+        self._validate_hub_plan_link(hub_plan_id, hub_plan_digest)
+        if hub_plan_id is not None and plan_contract is None:
+            raise TaskPlanError("A durable HUB plan link requires a validated planning contract")
         if plan_contract is None:
             normalized_dependencies = self._normalize_dependencies(
                 dependencies, len(normalized_descriptions)
@@ -345,8 +361,11 @@ class TaskPlanStore:
         plan_contract: object,
         *,
         now: int | None = None,
+        hub_plan_id: str | None = None,
+        hub_plan_digest: str | None = None,
     ) -> TaskPlan:
-        """Persist only a validated telegram_agent_plan.v1 preview; never executes it."""
+        """Persist a validated planning contract and its optional durable HUB identity."""
+
         if not isinstance(plan_contract, dict) or not isinstance(plan_contract.get("steps"), list):
             raise TaskPlanError("Hub plan contract is missing its step list")
         descriptions: list[str] = []
@@ -570,6 +589,48 @@ class TaskPlanStore:
             self._replace(updated)
         return changed
 
+    def mark_binding_synced(
+        self,
+        plan_id: str,
+        telegram_user_id: int,
+        step_index: int,
+        task_id: str,
+    ) -> bool:
+        """Checkpoint a confirmed HUB step binding without inferring task success."""
+        canonical_plan_id = self._canonical_uuid(plan_id, "plan ID")
+        canonical_task_id = self._canonical_uuid(task_id, "task ID")
+        self._validate_user_id(telegram_user_id)
+        if isinstance(step_index, bool) or not isinstance(step_index, int):
+            raise ValueError("Task-plan step index is invalid")
+        plans = self._ensure_loaded()
+        updated: list[TaskPlan] = []
+        changed = False
+        found = False
+        for plan in plans:
+            if plan.plan_id != canonical_plan_id or plan.telegram_user_id != telegram_user_id:
+                updated.append(plan)
+                continue
+            found = True
+            if plan.hub_plan_id is None:
+                raise TaskPlanError("Task plan is not linked to a durable HUB plan")
+            if not 0 <= step_index < len(plan.steps):
+                raise ValueError("Task-plan step index is out of range")
+            steps = list(plan.steps)
+            step = steps[step_index]
+            if step.task_id != canonical_task_id:
+                raise TaskPlanError("Binding task ID does not match the submitted plan step")
+            if step.binding_synced:
+                updated.append(plan)
+                continue
+            steps[step_index] = replace(step, binding_synced=True)
+            updated.append(replace(plan, steps=tuple(steps)))
+            changed = True
+        if not found:
+            raise TaskPlanError("Task plan is unavailable")
+        if changed:
+            self._replace(updated)
+        return changed
+
     def mark_blocked(
         self,
         plan_id: str,
@@ -727,6 +788,13 @@ class TaskPlanStore:
                         "goal_satisfaction": plan.goal_satisfaction,
                         "capability_availability": plan.capability_availability,
                         "authorization_checked": plan.authorization_checked,
+                        **(
+                            {
+                                "hub_plan_id": plan.hub_plan_id,
+                                "hub_plan_digest": plan.hub_plan_digest,
+                            }
+                            if schema_version >= 6 else {}
+                        ),
                         "steps": [
                             {
                                 "description": step.description,
@@ -994,6 +1062,27 @@ class TaskPlanStore:
             "authorization_checked": False,
         }
         return normalized_dependencies, tuple(step_metadata), metadata
+
+    @classmethod
+    def _validate_hub_plan_link(
+        cls,
+        hub_plan_id: object,
+        hub_plan_digest: object,
+    ) -> tuple[str | None, str | None]:
+        """Validate the opaque HUB plan identity and its immutable content digest."""
+        if hub_plan_id is None and hub_plan_digest is None:
+            return None, None
+        try:
+            canonical_id = cls._canonical_uuid(hub_plan_id, "HUB plan ID")
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise TaskPlanError("HUB plan identifier is invalid") from exc
+        if (
+            not isinstance(hub_plan_digest, str)
+            or len(hub_plan_digest) != 64
+            or any(character not in "0123456789abcdef" for character in hub_plan_digest)
+        ):
+            raise TaskPlanError("HUB plan digest is invalid")
+        return canonical_id, hub_plan_digest
 
     @classmethod
     def _validate_stored_plan_contract(
