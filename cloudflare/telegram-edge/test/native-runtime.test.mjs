@@ -274,9 +274,13 @@ test("Rich profile and stats renderers use native tables and expandable details"
   );
   assert.match(profile, /<table bordered striped>/);
   assert.match(profile, /<details>/);
+  assert.match(profile, /<tg-button-row/);
+  assert.match(profile, /type="callback_data"/);
+  assert.match(profile, /data="elai:menu"/);
   assert.match(profile, /Guest/);
   assert.match(stats, /<table bordered striped>/);
   assert.match(stats, /<details>/);
+  assert.match(stats, /<tg-button-row/);
   assert.match(stats, /12/);
 });
 
@@ -391,7 +395,9 @@ test("Rich Message navigation callback is authenticated and routes to the reques
   assert.ok(calls.some(call => call.method === "sendRichMessage"));
   const rendered = calls.find(call => call.method === "sendRichMessage");
   assert.match(rendered.params.rich_message.html, /Guest/);
+  assert.match(rendered.params.rich_message.html, /<tg-button-row/);
   assert.ok(rendered.params.reply_markup.inline_keyboard.flat().some(button => button.callback_data === "elai:menu"));
+  assert.deepEqual(rendered.params.ephemeral_message_parameters, { callback_query_id: "callback-1" });
 });
 
 test("Rich Message navigation rejects callback queries outside the viewer's own private chat", async () => {
@@ -413,6 +419,33 @@ test("Rich Message navigation rejects callback queries outside the viewer's own 
   assert.equal(result.status, "callback_rejected");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "answerCallbackQuery");
+});
+
+
+test("rich callback responses use ephemeral sendMessage fallback when Rich Messages are unavailable", async () => {
+  const calls = [];
+  const result = await handleNativeTelegramCallback(environment(), {
+    update_id: 892,
+    callback_query: {
+      id: "callback-ephemeral-fallback",
+      data: "elai:tools",
+      from: { id: 987654321 },
+      message: { message_id: 90, chat: { id: 987654321, type: "private" } },
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "sendRichMessage") throw new Error("rich_message_not_supported");
+      return true;
+    },
+  });
+
+  assert.equal(result.status, "replied");
+  const fallback = calls.find(call => call.method === "sendMessage");
+  assert.ok(fallback);
+  assert.deepEqual(fallback.params.ephemeral_message_parameters, {
+    callback_query_id: "callback-ephemeral-fallback",
+  });
 });
 
 test("owner /me shows only the current sender profile and this bot's stored conversation counts", async () => {
