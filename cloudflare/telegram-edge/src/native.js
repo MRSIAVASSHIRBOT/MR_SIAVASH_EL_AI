@@ -6,7 +6,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -1558,6 +1558,43 @@ async function runModelWithStreaming(env, model, input, onPartial, deps) {
     : extractAiText(stream);
 }
 
+async function handleUniqueGiftInfo(env, message, deps = {}) {
+  const name = commandArgumentText(message.text);
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(name)) {
+    await reply(env, message.chatId, "روش استفاده: /giftinfo UNIQUE_GIFT_NAME", deps);
+    return { status: "invalid_gift_name" };
+  }
+  const gift = await callTelegramLookupApi(env, "getUniqueGift", { name }, deps);
+  if (!gift || typeof gift !== "object" || typeof gift.name !== "string") {
+    await reply(env, message.chatId, "اطلاعات این هدیه از Telegram Bot API دریافت نشد.", deps);
+    return { status: "gift_not_found" };
+  }
+  const label = value => safeTelegramLabel(value, 80) || "اعلام نشده";
+  const rarity = value => Number.isSafeInteger(value) && value >= 0
+    ? String(value) + " از ۱۰۰۰"
+    : "اعلام نشده";
+  const lines = [
+    "مشخصات عمومی Unique Gift",
+    "نام: " + label(gift.name),
+    "شماره یکتا: " + (Number.isSafeInteger(gift.number) && gift.number > 0 ? String(gift.number) : "اعلام نشده"),
+    "هدیه پایه: " + label(gift.base_name),
+    "مدل: " + label(gift.model?.name),
+    "کمیابی مدل: " + (label(gift.model?.rarity) !== "اعلام نشده" ? label(gift.model?.rarity) : rarity(gift.model?.rarity_per_mille)),
+    "نماد: " + label(gift.symbol?.name),
+    "کمیابی نماد: " + rarity(gift.symbol?.rarity_per_mille),
+    "پس‌زمینه: " + label(gift.backdrop?.name),
+    "کمیابی پس‌زمینه: " + rarity(gift.backdrop?.rarity_per_mille),
+    "ویژه کاربران Premium: " + (gift.is_premium === true ? "بله" : gift.is_premium === false ? "خیر" : "اعلام نشده"),
+    "سوخته‌شده: " + (gift.is_burned === true ? "بله" : gift.is_burned === false ? "خیر" : "اعلام نشده"),
+    "از بلاک‌چین: " + (gift.is_from_blockchain === true ? "بله" : gift.is_from_blockchain === false ? "خیر" : "اعلام نشده"),
+    "ناشر: " + label(gift.publisher_chat?.title),
+    "",
+    "این گزارش فقط اطلاعات عمومی متادیتا را نشان می‌دهد و درباره قیمت یا امکان معامله ارزیابی ارائه نمی‌کند.",
+  ];
+  await reply(env, message.chatId, lines.join("\\n"), deps);
+  return { status: "gift_info_shown", name: gift.name };
+}
+
 async function handleNativeBotSettings(env, message, deps = {}) {
   if (!message.isOwner) {
     await reply(env, message.chatId, "این گزارش فقط در اختیار مالک ربات است.", deps);
@@ -1712,11 +1749,18 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
 
+  if (command === "/giftinfo") {
+    if (!message.isOwner) {
+      await reply(env, message.chatId, "این ابزار فعلاً فقط برای مالک ربات فعال است.", deps);
+      return { status: "owner_only" };
+    }
+    return handleUniqueGiftInfo(env, message, deps);
+  }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
   if (command === "/guest") return handleNativeGuestSettings(env, message, deps);
   if (command === "/status") {
