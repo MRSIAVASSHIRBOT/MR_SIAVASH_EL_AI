@@ -177,6 +177,38 @@ function environment(db = new MemoryD1()) {
 
 
 
+
+test("owner /giftinfo reads bounded unique-gift metadata without transaction methods", async () => {
+  const calls = [];
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), update("/giftinfo sample_gift_42"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return {
+        name: "sample_gift_42",
+        number: 42,
+        base_name: "Sample Gift",
+        model: { name: "Aurora", rarity: "rare", rarity_per_mille: 120 },
+        symbol: { name: "Star", rarity_per_mille: 80 },
+        backdrop: { name: "Midnight", rarity_per_mille: 50 },
+        is_premium: true,
+        is_burned: false,
+        is_from_blockchain: false,
+        publisher_chat: { title: "Telegram" },
+      };
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "gift_info_shown");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "getUniqueGift");
+  assert.deepEqual(calls[0].params, { name: "sample_gift_42" });
+  assert.match(sent[0], /Aurora/);
+  assert.match(sent[0], /شماره یکتا: 42/);
+  assert.match(sent[0], /کمیابی نماد: 80 از ۱۰۰۰/);
+  assert.doesNotMatch(sent[0], /last_resale_amount|transfer|buy|sell/i);
+});
+
 test("owner /botsettings reports BotFullInfo without changing bot permissions", async () => {
   const calls = [];
   const sent = [];
