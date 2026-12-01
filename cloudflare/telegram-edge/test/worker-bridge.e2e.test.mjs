@@ -1029,35 +1029,52 @@ test("bridge output accepts signature-checked WAV and sends it as audio/wav", as
     QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
     DB: db,
   };
+  const inputDocument = Buffer.from("%PDF-1.7\\ninbound-pdf");
   const wav = new Uint8Array([
     0x52,0x49,0x46,0x46, 0x24,0x00,0x00,0x00, 0x57,0x41,0x56,0x45,
     0x66,0x6d,0x74,0x20, 0x10,0x00,0x00,0x00, 0x01,0x00,0x02,0x00,
     0x80,0x3e,0x00,0x00, 0x00,0x7d,0x00,0x00, 0x04,0x00,0x10,0x00,
     0x64,0x61,0x74,0x61, 0x00,0x00,0x00,0x00,
   ]);
-  await withTelegramFileFetchMock(Buffer.from("%PDF-1.7"), async (telegramCalls) => {
+  await withTelegramFileFetchMock(inputDocument, async (telegramCalls) => {
+    const update = {
+      update_id: 9024,
+      message: {
+        message_id: 48,
+        from: { id: OWNER_ID },
+        chat: { id: OWNER_ID, type: "private" },
+        caption: "/pdfcompress",
+        document: {
+          file_id: "telegram-file-id-private",
+          file_unique_id: "must-not-be-persisted",
+          file_size: inputDocument.byteLength,
+          file_name: "input.pdf",
+          mime_type: "application/pdf",
+        },
+      },
+    };
     const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
       },
-      body: JSON.stringify({
-        update_id: 9024,
-        message: {
-          message_id: 48,
-          from: { id: OWNER_ID },
-          chat: { id: OWNER_ID, type: "private" },
-          document: { file_id: "telegram-file-id-private", file_size: 10 },
-        },
-      }),
+      body: JSON.stringify(update),
     }), env);
     assert.equal(ingress.status, 200);
+    assert.equal(db.jobs.length, 1);
+    assert.equal(telegramCalls[0].method, "sendMessage");
+    assert.match(telegramCalls[0].payload.text, /صف امن ثبت شد/);
+
     const pulled = await worker.fetch(
       await signedBridgeRequest("/bridge/pull", {}, "wav-pull-nonce-9024"),
       env,
     );
+    assert.equal(pulled.status, 200);
     const job = (await pulled.json()).job;
+    assert.ok(job);
+    assert.equal(job.telegram_user_id, OWNER_ID);
+    assert.equal(job.payload.command, "file");
     const digest = createHash("sha256").update(wav).digest("hex");
     const frame = makeFileFrame({
       caption: "نسخهٔ Stereo فضایی · WAV",
