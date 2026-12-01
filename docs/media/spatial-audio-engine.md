@@ -35,7 +35,7 @@ el-ai-spatial-audio input.wav output_spatial.wav --rotation 8 --wet 0.12
 
 - `--rotation`: duration of one full orbit, 0.5–120 seconds.
 - `--wet`: reflection amount, 0–0.35.
-- File-path CLI input uses the configured processor bounds. Telegram audio is stricter: 20 MB input, mono/stereo, 8–48 kHz, at most 90 seconds, and 20 MB WAV output.
+- File-path CLI input is limited to 100 MiB, mono/stereo, 8–48 kHz and at most 180 seconds. Telegram audio is stricter: 20 MB input, mono/stereo, 8–48 kHz, at most 90 seconds, and 20 MB WAV output.
 - Input and output paths must differ. The core processor does not upload audio or contact a remote service. When invoked through Telegram, EL_AI downloads the user-submitted file from Telegram and sends the generated WAV back to the same authorized private chat. Audio/voice message fields are processed automatically; generic document uploads require the `/spatial` caption. The initial Telegram integration is available only in the local polling runtime, not the Cloudflare bridge worker.
 
 ## Integration status
