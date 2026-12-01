@@ -1308,7 +1308,6 @@ test("audio Mini App rejects expired choices and WebApp data belonging to anothe
         voice: { file_id: "voice-id", file_size: 8 },
       },
     }), env);
-    const first = telegramCalls;
     const firstChoice = db.audioChoices[0];
     const callbackData = "aud1:" + firstChoice.request_id + ":8d";
     await worker.fetch(makeRequest({
