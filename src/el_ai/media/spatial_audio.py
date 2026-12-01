@@ -87,10 +87,17 @@ def render_spatial_audio(samples: Any, sample_rate: int, config: SpatialAudioCon
     if not np.isfinite(audio).all():
         raise SpatialAudioError("audio contains NaN or infinite samples")
 
-    # The orbit effect is intentionally centered around a mono source. Stereo input
-    # is safely downmixed rather than applying conflicting left/right trajectories.
-    mono = audio.mean(axis=1, dtype=np.float32)
+    # Rotate the stereo mid signal as one source while retaining a restrained
+    # side signal. This avoids collapsing ordinary stereo music to mono and keeps
+    # anti-phase side information from disappearing during the downmix.
+    if audio.shape[1] == 1:
+        mono = audio[:, 0]
+        side = np.zeros_like(mono)
+    else:
+        mono = (audio[:, 0] + audio[:, 1]) * 0.5
+        side = (audio[:, 0] - audio[:, 1]) * 0.5
     mono = np.clip(mono, -1.0, 1.0)
+    side = np.clip(side, -1.0, 1.0)
     time_axis = np.arange(mono.shape[0], dtype=np.float64) / sample_rate
     azimuth = 2.0 * np.pi * time_axis / settings.rotation_seconds
     pan = np.sin(azimuth)
@@ -99,8 +106,8 @@ def render_spatial_audio(samples: Any, sample_rate: int, config: SpatialAudioCon
     left_gain = np.sqrt((1.0 - pan) * 0.5)
     right_gain = np.sqrt((1.0 + pan) * 0.5)
     max_itd_samples = 0.00065 * sample_rate
-    left = mono * left_gain
-    right = mono * right_gain
+    left = mono * left_gain + side * 0.5
+    right = mono * right_gain - side * 0.5
 
     # A positive pan places the source on the right, making the left ear farther.
     left = _fractional_delay(left, np.maximum(pan, 0.0) * max_itd_samples, np)
