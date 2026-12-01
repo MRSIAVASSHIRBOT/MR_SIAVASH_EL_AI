@@ -3088,3 +3088,10 @@ def test_intent_command_rejects_oversized_goal_before_provider_call(tmp_path):
 
     assert "حداکثر ۱۰۰۰ نویسه" in rendered
     assert calls == []
+
+
+def test_owner_context_command_uses_private_hub_and_never_bridge_allowlist():
+    from el_ai.main import BRIDGE_OWNER_COMMANDS, OWNER_HUB_COMMANDS
+
+    assert "/context" in OWNER_HUB_COMMANDS
+    assert "/context" not in BRIDGE_OWNER_COMMANDS

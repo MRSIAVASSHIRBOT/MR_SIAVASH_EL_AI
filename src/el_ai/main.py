@@ -50,6 +50,7 @@ from el_ai.telegram.file_processing import process_attachment_bytes, process_tel
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfileStore, handle_preferences_command
+from el_ai.telegram.context import ContextPreviewError, render_context_preview
 from el_ai.telegram.conversations import ConversationError, ConversationStore, handle_session_command
 from el_ai.telegram.intent import IntentPreviewError, render_intent_preview
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
@@ -76,7 +77,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
+    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -912,6 +913,22 @@ async def _owner_hub_command(
             if not argument:
                 return "روش استفاده: /memory عبارت جست‌وجو"
             return _format_result(await hub.search_memory(telegram_user_id, argument[:200]))
+        if command == "/context":
+            if not argument:
+                return "روش استفاده: /context پرسش یا موضوع برای بازیابی حافظه و دانش خصوصی"
+            if len(argument) > 200:
+                return "عبارت جست‌وجو باید حداکثر ۲۰۰ نویسه باشد."
+            try:
+                result = await hub.assemble_context(telegram_user_id, argument)
+                return render_context_preview(result)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز مستقل context:assemble برای این اتصال فعال نیست؛ مالک باید آن را در پنل HUB اعطا کند."
+                if exc.status_code == 422:
+                    return "عبارت یا فیلترهای بازیابی معتبر نیستند."
+                raise
+            except ContextPreviewError:
+                return "پاسخ بازیابی HUB با قرارداد امنیتی مورد انتظار سازگار نبود؛ محتوا نمایش داده نشد."
         if command == "/memoryentry":
             if not argument:
                 return "روش استفاده: /memoryentry MEMORY_ID"
@@ -2199,6 +2216,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "habit", "description": "پیگیری عادت‌های روزانه"},
     {"command": "preferences", "description": "تنظیمات پروفایل شخصی با رضایت صریح"},
     {"command": "session", "description": "تاریخچه و نشست‌های گفت‌وگوی خصوصی با رضایت صریح"},
+    {"command": "context", "description": "بازیابی شواهد حافظه و دانش خصوصی با مجوز مستقل"},
     {"command": "remind", "description": "ساخت یادآور شخصی"},
     {"command": "reminders", "description": "فهرست یادآورهای فعال"},
     {"command": "memory", "description": "جست‌وجوی حافظه"},

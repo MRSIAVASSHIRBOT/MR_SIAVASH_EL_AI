@@ -38,6 +38,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/todos",
     "/integrations/telegram/memory",
     "/integrations/telegram/memory/search",
+    "/integrations/telegram/context/assemble",
     "/integrations/telegram/memory/dream/preview",
     "/integrations/telegram/memory/validate/preview",
     "/integrations/telegram/video/providers",
@@ -1138,6 +1139,44 @@ class HubClient:
             "/integrations/telegram/memory/search",
             telegram_user_id,
             {"query": query, "limit": 5},
+        )
+
+    async def assemble_context(
+        self,
+        telegram_user_id: int,
+        query: str,
+        *,
+        include_memory: bool = True,
+        include_knowledge: bool = True,
+        knowledge_freshness_policy: str = "include_all",
+        memory_types: list[str] | None = None,
+    ) -> dict[str, object]:
+        """Retrieve bounded owner-private memory and knowledge evidence through HUB."""
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 200:
+            raise ValueError("Context query must contain 1 to 200 characters")
+        if type(include_memory) is not bool or type(include_knowledge) is not bool:
+            raise ValueError("Context inclusion flags must be booleans")
+        if knowledge_freshness_policy not in {"include_all", "owner_reviewed_current_only"}:
+            raise ValueError("Knowledge freshness policy is invalid")
+        allowed_types = {"unspecified", "episodic", "semantic", "procedural"}
+        if memory_types is not None and (
+            type(memory_types) is not list
+            or len(memory_types) > 4
+            or any(item not in allowed_types for item in memory_types)
+            or len(set(memory_types)) != len(memory_types)
+        ):
+            raise ValueError("Memory type filters are invalid")
+        return await self._authorized(
+            "POST",
+            "/integrations/telegram/context/assemble",
+            telegram_user_id,
+            {
+                "query": query.strip(),
+                "include_memory": include_memory,
+                "include_knowledge": include_knowledge,
+                "knowledge_freshness_policy": knowledge_freshness_policy,
+                "memory_types": memory_types,
+            },
         )
 
     async def get_memory_entry(
