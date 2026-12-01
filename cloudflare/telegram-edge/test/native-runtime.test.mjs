@@ -176,6 +176,56 @@ function environment(db = new MemoryD1()) {
 
 
 
+
+test("owner /botsettings reports BotFullInfo without changing bot permissions", async () => {
+  const calls = [];
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), update("/botsettings"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      assert.equal(method, "getMe");
+      return {
+        id: 123456789,
+        first_name: "EL_AI",
+        active_usernames: ["MR_SIAVASH_EL_AI"],
+        supports_inline_queries: true,
+        inline_query_placeholder: "جست‌وجو در ابزارها",
+        needs_inline_query_location: false,
+        supports_guest_queries: true,
+        can_join_groups: false,
+        can_read_all_group_messages: false,
+        can_connect_to_business: false,
+        can_manage_bots: false,
+        has_topics_enabled: false,
+        allows_users_to_create_topics: false,
+        has_topic_sidebar: false,
+        callback_query_mode: "default",
+      };
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "bot_settings_reported");
+  assert.equal(calls.length, 1);
+  assert.match(sent[0], /BotFullInfo/);
+  assert.match(sent[0], /Guest Mode: فعال/);
+  assert.match(sent[0], /Topic Sidebar: غیرفعال/);
+  assert.match(sent[0], /Inline placeholder: جست‌وجو در ابزارها/);
+  assert.doesNotMatch(sent[0], /token|secret/i);
+});
+
+test("non-owner cannot read BotFullInfo settings report", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 8892,
+    message: { text: "/botsettings", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, {
+    telegramMethod: async () => { throw new Error("BotFullInfo must remain owner-only"); },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "owner_only");
+  assert.equal(sent.length, 1);
+});
+
 test("guest message authorization validates query id, user and bounded text", () => {
   const guest = {
     guest_query_id: "guest-query-1",
