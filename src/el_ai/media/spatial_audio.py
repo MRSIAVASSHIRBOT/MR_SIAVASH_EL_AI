@@ -233,6 +233,7 @@ class HRTFConfig:
     max_output_bytes: int = 200 * 1024 * 1024
     max_measurements: int = 100_000
     max_hrir_samples: int = 16_384
+    max_hrir_memory_bytes: int = 512 * 1024 * 1024
 
     def validate(self) -> None:
         numeric_values = (
@@ -269,9 +270,19 @@ class HRTFConfig:
             self.max_output_bytes,
             self.max_measurements,
             self.max_hrir_samples,
+            self.max_hrir_memory_bytes,
         )
         if any(isinstance(value, bool) or not isinstance(value, int) or value < 1 for value in integer_limits):
             raise SpatialAudioError("HRTF resource limits must be positive integers")
+        if (
+            self.max_input_bytes > 1024 * 1024 * 1024
+            or self.max_sofa_bytes > 512 * 1024 * 1024
+            or self.max_output_bytes > 1024 * 1024 * 1024
+            or self.max_measurements > 100_000
+            or self.max_hrir_samples > 16_384
+            or self.max_hrir_memory_bytes > 512 * 1024 * 1024
+        ):
+            raise SpatialAudioError("HRTF resource limits exceed the hard maximum")
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +335,9 @@ def load_sofa_hrtf(
         or isinstance(max_hrir_samples, bool)
         or not isinstance(max_hrir_samples, int)
         or max_hrir_samples < 1
+        or max_file_bytes > 512 * 1024 * 1024
+        or max_measurements > 100_000
+        or max_hrir_samples > 16_384
     ):
         raise SpatialAudioError("SOFA resource limits are invalid")
     if path.stat().st_size > max_file_bytes:
@@ -423,6 +437,8 @@ def load_sofa_hrtf(
             if max_delay > max_hrir_samples:
                 raise SpatialAudioError("SOFA Data_Delay exceeds the configured HRIR limit")
             output_length = sample_count + int(math.ceil(max_delay))
+            if output_length > max_hrir_samples:
+                raise SpatialAudioError("SOFA HRIR plus Data_Delay exceeds the configured HRIR limit")
             aligned = np.zeros((measurements, 2, output_length), dtype=np.float32)
             sample_axis = np.arange(sample_count, dtype=np.float64)
             output_axis = np.arange(output_length, dtype=np.float64)
@@ -530,6 +546,10 @@ def _render_with_sofa_data(
         side = (audio[:, 0] - audio[:, 1]) * 0.5
 
     hrirs = sofa_data.impulse_responses
+    resampled_length = int(math.ceil(hrirs.shape[-1] * sample_rate / sofa_data.sampling_rate))
+    estimated_hrir_memory = int(hrirs.shape[0]) * 2 * resampled_length * 4
+    if estimated_hrir_memory > config.max_hrir_memory_bytes:
+        raise SpatialAudioError("Resampled SOFA HRIR bank exceeds the configured memory limit")
     if sofa_data.sampling_rate != sample_rate:
         divisor = math.gcd(sofa_data.sampling_rate, sample_rate)
         hrirs = resample_poly(
@@ -654,7 +674,13 @@ def process_hrtf_audio_file(
         max_measurements=settings.max_measurements,
         max_hrir_samples=settings.max_hrir_samples,
     )
-    estimated_hrir_length = sofa_data.impulse_responses.shape[-1]
+    estimated_hrir_length = int(
+        math.ceil(
+            sofa_data.impulse_responses.shape[-1]
+            * info.samplerate
+            / sofa_data.sampling_rate
+        )
+    )
     estimated_output_bytes = (info.frames + estimated_hrir_length) * 4 + 44
     if estimated_output_bytes > settings.max_output_bytes:
         raise SpatialAudioError("HRTF output would exceed the configured size limit")
