@@ -1189,6 +1189,9 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
     const page = await worker.fetch(new Request("https://edge.test/audio-workbench"), env);
     assert.equal(page.status, 200);
     const pageText = await page.text();
+    const csp = page.headers.get("content-security-policy") || "";
+    assert.match(csp, /media-src blob:/);
+    assert.match(csp, /connect-src 'self'/);
     assert.match(pageText, /Telegram\.WebApp/);
     assert.match(pageText, /decodeAudioData/);
     assert.match(pageText, /renderSpatial/);
