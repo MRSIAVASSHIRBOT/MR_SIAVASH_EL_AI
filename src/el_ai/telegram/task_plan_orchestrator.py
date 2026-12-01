@@ -51,6 +51,67 @@ class PlanAdvanceEvent:
     reason: str | None = None
 
 
+async def ensure_task_plan_binding(
+    hub: HubClient,
+    plans: TaskPlanStore,
+    telegram_user_id: int,
+    plan,
+    step_index: int,
+    task_id: str | None = None,
+) -> str:
+    """Reconcile one submitted step with HUB; never infer task success from a binding."""
+    if plan.hub_plan_id is None:
+        return "not_required"
+    if not 0 <= step_index < len(plan.steps):
+        return "unknown"
+    step = plan.steps[step_index]
+    normalized_task_id = task_id or step.task_id
+    if normalized_task_id is None or step.step_id is None:
+        return "unknown"
+    # Local sync flags are checkpoints, not remote evidence. Verify with HUB on
+    # every scheduler cycle so deletion, expiry, or revocation cannot be hidden.
+    try:
+        await hub.bind_agent_plan_task(
+            telegram_user_id,
+            hub_plan_id=plan.hub_plan_id,
+            el_ai_plan_id=plan.plan_id,
+            step_id=step.step_id,
+            task_id=normalized_task_id,
+        )
+    except HubClientError as exc:
+        if exc.status_code in {404, 409, 410, 422}:
+            LOGGER.error(
+                "HUB rejected the task-plan binding for plan %s step %s status=%s",
+                plan.plan_id,
+                step_index + 1,
+                exc.status_code,
+            )
+            return "unknown"
+        LOGGER.warning(
+            "HUB binding remains unconfirmed for plan %s step %s status=%s request_id=%s",
+            plan.plan_id,
+            step_index + 1,
+            exc.status_code,
+            exc.request_id,
+        )
+        return "unknown"
+    try:
+        plans.mark_binding_synced(
+            plan.plan_id,
+            telegram_user_id,
+            step_index,
+            normalized_task_id,
+        )
+    except (TaskPlanError, ValueError):
+        LOGGER.error(
+            "HUB confirmed binding but local checkpoint failed for plan %s step %s",
+            plan.plan_id,
+            step_index + 1,
+        )
+        return "unknown"
+    return "bound"
+
+
 async def advance_ready_plan_steps(
     hub: HubClient,
     plans: TaskPlanStore,
@@ -405,6 +466,9 @@ async def advance_ready_plan_steps(
                             )
                     continue
 
+                binding_state = await ensure_task_plan_binding(
+                    hub, plans, owner_id, plan, index, task_id
+                )
                 status = result.get("status") if isinstance(result, dict) else None
                 if not isinstance(status, str) or status not in _ACTIVE_WATCH_STATUSES:
                     status = "queued"
