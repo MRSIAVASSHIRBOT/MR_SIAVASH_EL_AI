@@ -948,7 +948,7 @@ async function verifyTelegramWebAppInitData(initData, env) {
 
   const dataCheckString = [...params.entries()]
     .filter(([key]) => key !== "hash")
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([key, value]) => key + "=" + value)
     .join("\n");
   const baseKey = await crypto.subtle.importKey(
