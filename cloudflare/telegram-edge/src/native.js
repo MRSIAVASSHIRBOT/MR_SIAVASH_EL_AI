@@ -1063,7 +1063,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(
       env,
       message.chatId,
-      "سلام ✨ دستیار MR_SIAVASH_EL_AI فعال است. برای نمایش منوی فرمان‌ها /menu را بفرست.",
+      "سلام ✨ دستیار مستقل MR_SIAVASH_EL_AI فعال است. برای نمایش منوی فرمان‌ها /menu را بفرست.",
       deps,
       message.isOwner ? OWNER_MENU_REPLY_MARKUP : undefined,
     );
@@ -1096,7 +1096,11 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/gpinfo") return handleGroupLookup(env, message, deps, true);
   if (command === "/uchk") return handleGroupLookup(env, message, deps, false);
   if (command === "/number") return handlePhoneSyntaxCheck(env, message, deps);
-  if (command === "/sticker" || message.sticker) return handleStickerInfo(env, message, deps);
+  if (message.sticker) {
+    if (!message.isOwner) return { status: "owner_only" };
+    return handleStickerInfo(env, message, deps);
+  }
+  if (command === "/sticker") return handleStickerInfo(env, message, deps);
   if (command === "/poll" || command === "/quiz") {
     return createNativePoll(env, message, deps, nowMs);
   }

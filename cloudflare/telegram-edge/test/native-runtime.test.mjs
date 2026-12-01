@@ -206,7 +206,7 @@ test("username check resolves public groups/channels only, not person accounts o
   assert.match(sent[0], /Public Room/);
   assert.match(sent[0], /@public_room/);
   assert.match(sent[0], /فقط اطلاعات عمومی فعلی/);
-  assert.doesNotMatch(sent[0], /تاریخچه نام/);
+  assert.match(sent[0], /تاریخچه نام‌های قبلی افراد/);
 });
 
 test("group stats require both the bot and owner to be administrators and expose counts only", async () => {
@@ -284,6 +284,21 @@ test("sticker updates return pack metadata without file identifiers or creator i
   assert.match(sent[0], /تعداد استیکرهای بسته: 1/);
   assert.match(sent[0], /شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود/);
   assert.doesNotMatch(sent[0], /secret-file-id|must-not-be-shown|creator_private/);
+});
+
+
+test("public users cannot trigger owner sticker inspection", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 523,
+    message: {
+      sticker: { set_name: "PublicPack", emoji: "⭐", width: 512, height: 512 },
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, { sendMessage: async (_env, _chatId, text) => sent.push(text) });
+  assert.equal(result.status, "owner_only");
+  assert.equal(sent.length, 0);
 });
 
 test("owner menu uses a persistent command keyboard without exposing it to public users", async () => {
