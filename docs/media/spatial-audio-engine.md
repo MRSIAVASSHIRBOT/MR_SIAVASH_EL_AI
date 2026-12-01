@@ -84,7 +84,7 @@ el-ai-spatial-audio input.wav output_hrtf.wav --sofa my-listener.sofa --rotation
 
 ## Cloudflare bridge audio/voice
 
-When the bot runs through the Cloudflare Native webhook runtime, owner-private Telegram audio and voice attachments enter the encrypted bridge queue. The Worker does not decode audio itself. A connected EL_AI consumer in `cloudflare_bridge` mode downloads the leased file, applies the spatial effect locally, and returns a signed WAV document for Telegram delivery. The consumer must install the `[audio]` extra; PyAV is used as a fallback decoder for OGG/Opus and M4A when the installed SoundFile build lacks the required codec.
+When the bot runs through the Cloudflare Native webhook runtime, an owner-private Telegram audio or voice upload is stored as encrypted metadata in a short-lived D1 choice record. The Worker presents two inline buttons, 3D and 8D. The selection expires after 10 minutes and can be used once; only the configured owner in the same private chat can select it. The Worker then creates an encrypted Bridge job carrying the selected profile. A connected EL_AI consumer in `cloudflare_bridge` mode downloads the leased file, applies the selected spatial preset locally, and returns a signed WAV document for Telegram delivery. The consumer must install the `[audio]` extra; PyAV is used as a fallback decoder for OGG/Opus and M4A when the installed SoundFile build lacks the required codec.
 
 ## Resource limits
 
@@ -97,7 +97,7 @@ When the bot runs through the Cloudflare Native webhook runtime, owner-private T
 
 ## Telegram
 
-Send an audio or voice message in a private chat for the default spatial effect. For an audio file sent as a document, use a caption:
+Send an audio or voice message in the owner-private chat. The bot asks you to choose 3D or 8D before processing. The current preset values are 3D (12-second rotation, wet reflection 0.08) and 8D (6-second rotation, wet reflection 0.22). These names are product presets for the cue-based renderer, not standardized audio formats. For an audio file sent as a document, the manual command remains available with a caption:
 
 ```text
 /spatial 6 0.18
