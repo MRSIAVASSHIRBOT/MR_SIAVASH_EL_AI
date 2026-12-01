@@ -901,3 +901,37 @@ async def test_answer_inline_query_rejects_invalid_values_before_network_io(quer
         await api.answer_inline_query(query_id, results, **kwargs)
     assert calls == []
     await api.close()
+
+
+@pytest.mark.asyncio
+async def test_send_document_accepts_signature_checked_wav():
+    calls = []
+    document = (
+        b"RIFF" + (36).to_bytes(4, "little") + b"WAVEfmt "
+        + b"\x10\x00\x00\x00\x01\x00\x01\x00"
+        + (8000).to_bytes(4, "little") + (16000).to_bytes(4, "little")
+        + b"\x02\x00\x10\x00data\x00\x00\x00\x00"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read()
+        calls.append((request, body))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 93}})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await api.send_document(
+        900,
+        document,
+        filename="spatial-93.wav",
+        caption="Spatial audio",
+    )
+    assert result["message_id"] == 93
+    request, body = calls[0]
+    assert request.url.path.endswith("/sendDocument")
+    assert b'filename="spatial-93.wav"' in body
+    assert b"Content-Type: audio/wav" in body
+    assert document in body
+    await api.close()

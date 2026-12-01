@@ -210,3 +210,22 @@ def test_owner_can_be_authorized_for_private_media():
         "chat": {"id": 123, "type": "private"},
         "photo": {"file_id": "opaque"},
     }) is True
+
+
+
+def test_spatial_audio_media_authorization_and_owner_identity():
+    router = MessageRouter(AccessController(frozenset({123}), public_enabled=True, rate_limit=20))
+    private_owner = {
+        "from": {"id": 123},
+        "chat": {"id": 123, "type": "private"},
+    }
+    assert router.allow_media({**private_owner, "audio": {"file_id": "audio"}}) is True
+    assert router.allow_media({**private_owner, "voice": {"file_id": "voice"}}) is True
+    assert router.is_owner_message(private_owner) is True
+    assert router.is_owner_message({**private_owner, "from": {"id": 456}}) is False
+    assert router.is_owner_message({**private_owner, "from": {"id": True}}) is False
+    assert router.allow_media({
+        **private_owner,
+        "audio": {"file_id": "audio"},
+        "chat": {"id": -100, "type": "group"},
+    }) is False

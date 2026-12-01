@@ -4,10 +4,13 @@ from io import BytesIO
 import zipfile
 
 from PIL import Image
+import numpy as np
 import pytest
+import soundfile as sf
 
 from el_ai.telegram.file_processing import (
     identify_attachment,
+    process_attachment_bytes,
     process_telegram_attachment,
 )
 
@@ -101,6 +104,15 @@ def _zip_payload() -> bytes:
     output = BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("reports/summary.txt", "safe content")
+    return output.getvalue()
+
+
+def _wav_payload(duration_seconds: float = 1.0) -> bytes:
+    sample_rate = 16_000
+    time_axis = np.arange(int(sample_rate * duration_seconds), dtype=np.float32) / sample_rate
+    samples = (0.15 * np.sin(2 * np.pi * 440 * time_axis)).astype(np.float32)
+    output = BytesIO()
+    sf.write(output, samples, sample_rate, format="WAV", subtype="PCM_16")
     return output.getvalue()
 
 
@@ -258,3 +270,151 @@ async def test_zip_inspection_rejects_path_traversal_archive():
     assert result == "delivered"
     assert "ساختار ZIP معتبر نیست" in api.messages[0][1]
     assert not api.documents
+
+
+
+def test_identify_wav_attachment_by_riff_wave_signature():
+    assert identify_attachment(_wav_payload()) == "wav"
+
+
+@pytest.mark.asyncio
+async def test_audio_field_is_spatialized_and_returned_as_wav_document():
+    payload = _wav_payload()
+    api = FakeTelegramAPI(payload)
+    store = MemoryDeliveryStore()
+    result = await process_telegram_attachment(
+        api,
+        store,
+        update_id=108,
+        chat_id=900,
+        message={
+            "audio": {"file_id": "audio-1", "file_size": len(payload)},
+            "caption": "my recording",
+        },
+    )
+    assert result == "delivered"
+    assert len(api.documents) == 1
+    chat_id, output, filename, caption = api.documents[0]
+    assert chat_id == 900
+    assert output.startswith(b"RIFF") and output[8:12] == b"WAVE"
+    assert filename == "spatial-108.wav"
+    assert caption == "نسخهٔ Stereo فضایی · WAV"
+
+
+@pytest.mark.asyncio
+async def test_document_audio_requires_explicit_spatial_caption():
+    payload = _wav_payload()
+    api = FakeTelegramAPI(payload)
+    store = MemoryDeliveryStore()
+    result = await process_telegram_attachment(
+        api,
+        store,
+        update_id=109,
+        chat_id=900,
+        message={
+            "document": {"file_id": "audio-document", "file_size": len(payload)},
+            "caption": "/spatial 4 0.2",
+        },
+    )
+    assert result == "delivered"
+    assert len(api.documents) == 1
+    assert api.documents[0][2] == "spatial-109.wav"
+
+
+def test_spatial_command_rejects_non_audio_attachment():
+    result = process_attachment_bytes(_png_payload(), update_id=110, caption="/spatial")
+    assert result.document is None
+    assert "/spatial" in (result.message or "")
+
+
+
+def test_spatial_command_rejects_out_of_range_parameters():
+    result = process_attachment_bytes(
+        _wav_payload(),
+        update_id=111,
+        caption="/spatial 4 0.8",
+    )
+    assert result.document is None
+    assert "پارامترها معتبر نیستند" in (result.message or "")
+
+
+def test_spatial_command_rejects_non_numeric_parameters():
+    result = process_attachment_bytes(
+        _wav_payload(),
+        update_id=112,
+        caption="/spatial fast",
+    )
+    assert result.document is None
+    assert "پارامترها معتبر نیستند" in (result.message or "")
+
+
+
+@pytest.mark.asyncio
+async def test_voice_field_is_spatialized_and_returned_as_wav_document():
+    payload = _wav_payload()
+    api = FakeTelegramAPI(payload)
+    store = MemoryDeliveryStore()
+    result = await process_telegram_attachment(
+        api,
+        store,
+        update_id=113,
+        chat_id=900,
+        message={"voice": {"file_id": "voice-1", "file_size": len(payload)}},
+    )
+    assert result == "delivered"
+    assert len(api.documents) == 1
+    assert api.documents[0][2] == "spatial-113.wav"
+
+
+
+def test_hrtf_attachment_is_owner_only_and_uses_configured_sofa(
+    monkeypatch, tmp_path
+):
+    from el_ai.telegram import file_processing
+
+    sofa_path = tmp_path / "owner-listener.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    calls = []
+
+    def fake_hrtf(payload, configured_path, config):
+        calls.append((payload, configured_path, config))
+        return b"RIFF" + b"\x00" * 8 + b"WAVE"
+
+    monkeypatch.setattr(file_processing, "process_hrtf_audio_bytes", fake_hrtf)
+    payload = _wav_payload()
+
+    public_result = process_attachment_bytes(
+        payload,
+        update_id=114,
+        caption="/spatial hrtf",
+        hrtf_sofa_path=sofa_path,
+        is_owner=False,
+    )
+    assert public_result.document is None
+    assert "فقط برای مالک" in (public_result.message or "")
+    assert not calls
+
+    owner_result = process_attachment_bytes(
+        payload,
+        update_id=115,
+        caption="/spatial hrtf 6 10",
+        hrtf_sofa_path=sofa_path,
+        is_owner=True,
+    )
+    assert owner_result.document == b"RIFF" + b"\x00" * 8 + b"WAVE"
+    assert owner_result.filename == "hrtf-115.wav"
+    assert calls[0][1] == sofa_path
+    assert calls[0][2].rotation_seconds == 6.0
+    assert calls[0][2].elevation_degrees == 10.0
+
+
+def test_hrtf_attachment_rejects_missing_preconfigured_sofa(tmp_path):
+    result = process_attachment_bytes(
+        _wav_payload(),
+        update_id=116,
+        caption="/spatial hrtf",
+        hrtf_sofa_path=None,
+        is_owner=True,
+    )
+    assert result.document is None
+    assert "EL_AI_HRTF_SOFA_PATH" in (result.message or "")
