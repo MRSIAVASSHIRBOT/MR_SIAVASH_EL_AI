@@ -218,6 +218,474 @@ def process_spatial_audio_bytes(
     return result
 
 
+
+@dataclass(frozen=True, slots=True)
+class HRTFConfig:
+    """Configuration for measured-HRIR rendering from a SOFA file."""
+
+    rotation_seconds: float = 8.0
+    start_azimuth_degrees: float = 0.0
+    elevation_degrees: float = 0.0
+    block_size: int = 1024
+    max_duration_seconds: float = 180.0
+    max_input_bytes: int = 100 * 1024 * 1024
+    max_sofa_bytes: int = 256 * 1024 * 1024
+    max_output_bytes: int = 200 * 1024 * 1024
+    max_measurements: int = 100_000
+    max_hrir_samples: int = 16_384
+
+    def validate(self) -> None:
+        numeric_values = (
+            self.rotation_seconds,
+            self.start_azimuth_degrees,
+            self.elevation_degrees,
+            self.max_duration_seconds,
+        )
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in numeric_values
+        ):
+            raise SpatialAudioError("HRTF configuration values must be finite numbers")
+        if not 0.5 <= self.rotation_seconds <= 120:
+            raise SpatialAudioError("HRTF rotation must be between 0.5 and 120 seconds")
+        if not -180 <= self.start_azimuth_degrees <= 180:
+            raise SpatialAudioError("HRTF start azimuth must be between -180 and 180 degrees")
+        if not -90 <= self.elevation_degrees <= 90:
+            raise SpatialAudioError("HRTF elevation must be between -90 and 90 degrees")
+        if not 1 <= self.max_duration_seconds <= 180:
+            raise SpatialAudioError("HRTF duration must be between 1 and 180 seconds")
+        if (
+            isinstance(self.block_size, bool)
+            or not isinstance(self.block_size, int)
+            or not 64 <= self.block_size <= 4096
+            or self.block_size & (self.block_size - 1)
+        ):
+            raise SpatialAudioError("HRTF block size must be a power of two from 64 to 4096")
+        integer_limits = (
+            self.max_input_bytes,
+            self.max_sofa_bytes,
+            self.max_output_bytes,
+            self.max_measurements,
+            self.max_hrir_samples,
+        )
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 1 for value in integer_limits):
+            raise SpatialAudioError("HRTF resource limits must be positive integers")
+
+
+@dataclass(frozen=True, slots=True)
+class _SofaHrtfData:
+    """Validated HRIR measurements in SOFA spherical coordinates."""
+
+    impulse_responses: Any  # (measurements, ears, samples), left ear then right ear
+    source_positions: Any  # (measurements, 3): azimuth, elevation, radius
+    sampling_rate: int
+
+
+def _sofa_text(value: Any) -> str:
+    """Normalize scalar string attributes exposed by sofar."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace").strip()
+    if hasattr(value, "item"):
+        try:
+            value = value.item()
+        except (ValueError, TypeError):
+            pass
+    return str(value).strip()
+
+
+def load_sofa_hrtf(
+    sofa_path: str | Path,
+    *,
+    max_file_bytes: int = 256 * 1024 * 1024,
+    max_measurements: int = 100_000,
+    max_hrir_samples: int = 16_384,
+) -> _SofaHrtfData:
+    """Load and validate a SimpleFreeFieldHRIR SOFA file.
+
+    SOFA files are supplied by the caller; no HRTF dataset is downloaded or bundled.
+    """
+    try:
+        import numpy as np
+    except ImportError as exc:  # pragma: no cover
+        raise SpatialAudioError("Install the HRTF extra: pip install 'mr-siavash-el-ai[hrtf]'") from exc
+
+    path = Path(sofa_path)
+    if not path.is_file():
+        raise SpatialAudioError("SOFA HRTF file does not exist")
+    if (
+        isinstance(max_file_bytes, bool)
+        or not isinstance(max_file_bytes, int)
+        or max_file_bytes < 1
+        or isinstance(max_measurements, bool)
+        or not isinstance(max_measurements, int)
+        or max_measurements < 1
+        or isinstance(max_hrir_samples, bool)
+        or not isinstance(max_hrir_samples, int)
+        or max_hrir_samples < 1
+    ):
+        raise SpatialAudioError("SOFA resource limits are invalid")
+    if path.stat().st_size > max_file_bytes:
+        raise SpatialAudioError("SOFA file exceeds the configured size limit")
+
+    try:
+        import sofar
+    except ImportError as exc:  # pragma: no cover
+        raise SpatialAudioError("Install the HRTF extra: pip install 'mr-siavash-el-ai[hrtf]'") from exc
+
+    try:
+        sofa = sofar.read_sofa(str(path), verify=True, verbose=False)
+        convention = _sofa_text(getattr(sofa, "GLOBAL_SOFAConventions", ""))
+        data_type = _sofa_text(getattr(sofa, "GLOBAL_DataType", ""))
+        position_type = _sofa_text(getattr(sofa, "SourcePosition_Type", ""))
+        position_units = _sofa_text(getattr(sofa, "SourcePosition_Units", ""))
+        receiver_type = _sofa_text(getattr(sofa, "ReceiverPosition_Type", ""))
+        receiver_units = _sofa_text(getattr(sofa, "ReceiverPosition_Units", ""))
+        if convention.casefold() != "simplefreefieldhrir":
+            raise SpatialAudioError("SOFA convention must be SimpleFreeFieldHRIR")
+        if data_type.casefold() != "fir":
+            raise SpatialAudioError("SOFA DataType must be FIR")
+        if position_type.casefold() != "spherical":
+            raise SpatialAudioError("SOFA SourcePosition must use spherical coordinates")
+        units = [item.strip().casefold() for item in position_units.split(",")]
+        if len(units) != 3 or units[0] != "degree" or units[1] != "degree":
+            raise SpatialAudioError("SOFA source positions must use degree, degree, distance units")
+        if receiver_type.casefold() != "cartesian":
+            raise SpatialAudioError("SOFA ReceiverPosition must use cartesian coordinates")
+        if receiver_units.casefold() not in {"metre", "meter"}:
+            raise SpatialAudioError("SOFA ReceiverPosition units must be metres")
+
+        raw_ir = getattr(sofa, "Data_IR", None)
+        if raw_ir is None:
+            raise SpatialAudioError("SOFA file does not contain Data_IR")
+        if np.ma.isMaskedArray(raw_ir) and np.ma.getmaskarray(raw_ir).any():
+            raise SpatialAudioError("SOFA Data_IR contains masked or missing samples")
+        impulse_responses = np.asarray(raw_ir, dtype=np.float32)
+        source_positions = np.asarray(getattr(sofa, "SourcePosition", None), dtype=np.float64)
+        receiver_positions = np.asarray(getattr(sofa, "ReceiverPosition", None), dtype=np.float64)
+        raw_rate = np.asarray(getattr(sofa, "Data_SamplingRate", None), dtype=np.float64).reshape(-1)
+
+        if impulse_responses.ndim != 3 or impulse_responses.shape[1] != 2:
+            raise SpatialAudioError("SOFA Data_IR must have shape (measurements, 2 ears, samples)")
+        measurements, _ears, sample_count = impulse_responses.shape
+        if not 1 <= measurements <= max_measurements:
+            raise SpatialAudioError("SOFA measurement count exceeds the configured limit")
+        if not 1 <= sample_count <= max_hrir_samples:
+            raise SpatialAudioError("SOFA HRIR length exceeds the configured limit")
+        if source_positions.ndim == 1:
+            source_positions = source_positions.reshape(1, -1)
+        if source_positions.shape != (measurements, 3):
+            raise SpatialAudioError("SOFA SourcePosition must have shape (measurements, 3)")
+        if not np.isfinite(source_positions).all() or not np.isfinite(impulse_responses).all():
+            raise SpatialAudioError("SOFA file contains non-finite HRIR or position values")
+        if np.any(np.abs(source_positions[:, 1]) > 90) or np.any(source_positions[:, 2] <= 0):
+            raise SpatialAudioError("SOFA source elevation or radius is outside supported bounds")
+        if raw_rate.size not in {1, measurements} or not np.isfinite(raw_rate).all():
+            raise SpatialAudioError("SOFA sampling rate metadata is invalid")
+        if np.any(raw_rate != raw_rate[0]) or raw_rate[0] < 8000 or raw_rate[0] > 192000:
+            raise SpatialAudioError("SOFA must use one uniform sampling rate between 8 and 192 kHz")
+        sofa_sample_rate = int(round(float(raw_rate[0])))
+        if abs(float(raw_rate[0]) - sofa_sample_rate) > 1e-6:
+            raise SpatialAudioError("SOFA sampling rate must be a whole number of hertz")
+
+        receiver_positions = np.squeeze(receiver_positions)
+        if receiver_positions.shape != (2, 3) or not np.isfinite(receiver_positions).all():
+            raise SpatialAudioError("SOFA must define two cartesian ear receiver positions")
+        # In the SOFA SimpleFreeFieldHRIR frame, positive y is the left receiver
+        # and negative y is the right receiver.
+        y_positions = receiver_positions[:, 1]
+        if y_positions[0] * y_positions[1] >= 0 or np.min(np.abs(y_positions)) < 1e-5:
+            raise SpatialAudioError("SOFA receiver positions must distinguish left (+y) and right (-y) ears")
+        left_index = int(np.argmax(y_positions))
+        right_index = int(np.argmin(y_positions))
+        impulse_responses = impulse_responses[:, [left_index, right_index], :]
+
+        raw_delay = getattr(sofa, "Data_Delay", None)
+        if raw_delay is not None:
+            delays = np.asarray(raw_delay, dtype=np.float64)
+            delays = np.squeeze(delays)
+            if delays.ndim == 0:
+                delays = np.full((measurements, 2), float(delays), dtype=np.float64)
+            elif delays.shape == (2,):
+                delays = np.broadcast_to(delays, (measurements, 2)).copy()
+            elif delays.shape == (measurements, 2):
+                delays = delays.copy()
+            else:
+                raise SpatialAudioError("SOFA Data_Delay must be scalar or shaped (measurements, 2)")
+            delays = delays[:, [left_index, right_index]]
+            if not np.isfinite(delays).all():
+                raise SpatialAudioError("SOFA Data_Delay contains non-finite values")
+            # Data.Delay is defined in samples. Shift all responses by a shared
+            # offset so negative values are represented without losing alignment.
+            delays -= min(0.0, float(np.min(delays)))
+            max_delay = float(np.max(delays))
+            if max_delay > max_hrir_samples:
+                raise SpatialAudioError("SOFA Data_Delay exceeds the configured HRIR limit")
+            output_length = sample_count + int(math.ceil(max_delay))
+            aligned = np.zeros((measurements, 2, output_length), dtype=np.float32)
+            sample_axis = np.arange(sample_count, dtype=np.float64)
+            output_axis = np.arange(output_length, dtype=np.float64)
+            for measurement in range(measurements):
+                for ear in range(2):
+                    positions = output_axis - delays[measurement, ear]
+                    aligned[measurement, ear] = np.interp(
+                        positions,
+                        sample_axis,
+                        impulse_responses[measurement, ear],
+                        left=0.0,
+                        right=0.0,
+                    )
+            impulse_responses = aligned
+    except SpatialAudioError:
+        raise
+    except Exception as exc:
+        raise SpatialAudioError("SOFA file could not be read or validated") from exc
+
+    return _SofaHrtfData(
+        impulse_responses=impulse_responses,
+        source_positions=source_positions,
+        sampling_rate=sofa_sample_rate,
+    )
+
+
+def _direction_vector(azimuth_degrees: float, elevation_degrees: float, numpy: Any) -> Any:
+    azimuth = numpy.deg2rad(azimuth_degrees)
+    elevation = numpy.deg2rad(elevation_degrees)
+    cos_elevation = numpy.cos(elevation)
+    return numpy.asarray(
+        [
+            cos_elevation * numpy.cos(azimuth),
+            cos_elevation * numpy.sin(azimuth),
+            numpy.sin(elevation),
+        ],
+        dtype=numpy.float64,
+    )
+
+
+def _interpolate_hrir(
+    tree: Any,
+    direction: Any,
+    impulse_responses: Any,
+    numpy: Any,
+) -> Any:
+    """Interpolate three nearby measurements using inverse squared angular distance."""
+    distances, indices = tree.query(direction, k=min(3, impulse_responses.shape[0]))
+    distances = numpy.atleast_1d(distances).astype(numpy.float64)
+    indices = numpy.atleast_1d(indices).astype(numpy.int64)
+    if distances[0] < 1e-8:
+        weights = numpy.zeros_like(distances)
+        weights[0] = 1.0
+    else:
+        inverse = 1.0 / numpy.maximum(distances, 1e-4) ** 2
+        weights = inverse / inverse.sum()
+    return numpy.tensordot(weights, impulse_responses[indices], axes=(0, 0))
+
+
+def _convolve_hrir_block(samples: Any, hrir: Any, numpy: Any) -> Any:
+    """Linear FFT convolution of one audio block with two ear impulse responses."""
+    output_length = samples.size + hrir.shape[-1] - 1
+    fft_size = 1 << (output_length - 1).bit_length()
+    source_spectrum = numpy.fft.rfft(samples, n=fft_size)
+    filter_spectrum = numpy.fft.rfft(hrir, n=fft_size, axis=-1)
+    convolved = numpy.fft.irfft(filter_spectrum * source_spectrum[numpy.newaxis, :], n=fft_size, axis=-1)
+    return convolved[:, :output_length]
+
+
+def _render_with_sofa_data(
+    samples: Any,
+    sample_rate: int,
+    sofa_data: _SofaHrtfData,
+    config: HRTFConfig,
+) -> Any:
+    try:
+        import numpy as np
+        from scipy.signal import resample_poly
+        from scipy.spatial import cKDTree
+    except ImportError as exc:  # pragma: no cover
+        raise SpatialAudioError("Install the HRTF extra: pip install 'mr-siavash-el-ai[hrtf]'") from exc
+
+    config.validate()
+    audio = np.asarray(samples, dtype=np.float32)
+    if audio.ndim == 1:
+        audio = audio[:, np.newaxis]
+    if audio.ndim != 2 or audio.shape[1] not in (1, 2) or audio.shape[0] == 0:
+        raise SpatialAudioError("HRTF input must be non-empty mono or stereo audio")
+    if (
+        isinstance(sample_rate, bool)
+        or not isinstance(sample_rate, int)
+        or not 8000 <= sample_rate <= 48000
+    ):
+        raise SpatialAudioError("HRTF audio sample rate must be an integer from 8000 to 48000 Hz")
+    if audio.shape[0] / sample_rate > config.max_duration_seconds:
+        raise SpatialAudioError("HRTF input exceeds the configured duration limit")
+    if not np.isfinite(audio).all():
+        raise SpatialAudioError("HRTF input contains NaN or infinite samples")
+
+    if audio.shape[1] == 1:
+        mono = audio[:, 0]
+        side = np.zeros_like(mono)
+    else:
+        mono = (audio[:, 0] + audio[:, 1]) * 0.5
+        side = (audio[:, 0] - audio[:, 1]) * 0.5
+
+    hrirs = sofa_data.impulse_responses
+    if sofa_data.sampling_rate != sample_rate:
+        divisor = math.gcd(sofa_data.sampling_rate, sample_rate)
+        hrirs = resample_poly(
+            hrirs,
+            sample_rate // divisor,
+            sofa_data.sampling_rate // divisor,
+            axis=-1,
+        ).astype(np.float32, copy=False)
+    if hrirs.shape[-1] > config.max_hrir_samples * 4:
+        raise SpatialAudioError("Resampled SOFA HRIR length exceeds the processing limit")
+
+    source_positions = sofa_data.source_positions
+    azimuth = np.deg2rad(source_positions[:, 0])
+    elevation = np.deg2rad(source_positions[:, 1])
+    cos_elevation = np.cos(elevation)
+    direction_vectors = np.column_stack(
+        (
+            cos_elevation * np.cos(azimuth),
+            cos_elevation * np.sin(azimuth),
+            np.sin(elevation),
+        )
+    )
+    tree = cKDTree(direction_vectors)
+    filter_length = int(hrirs.shape[-1])
+    output_length = audio.shape[0] + filter_length - 1
+    output = np.zeros((output_length, 2), dtype=np.float32)
+
+    for start in range(0, mono.size, config.block_size):
+        stop = min(start + config.block_size, mono.size)
+        block = mono[start:stop]
+        start_time = start / sample_rate
+        end_time = stop / sample_rate
+        start_azimuth = (
+            config.start_azimuth_degrees + 360.0 * start_time / config.rotation_seconds + 180.0
+        ) % 360.0 - 180.0
+        end_azimuth = (
+            config.start_azimuth_degrees + 360.0 * end_time / config.rotation_seconds + 180.0
+        ) % 360.0 - 180.0
+        start_direction = _direction_vector(start_azimuth, config.elevation_degrees, np)
+        end_direction = _direction_vector(end_azimuth, config.elevation_degrees, np)
+        start_hrir = _interpolate_hrir(tree, start_direction, hrirs, np)
+        end_hrir = _interpolate_hrir(tree, end_direction, hrirs, np)
+        start_convolution = _convolve_hrir_block(block, start_hrir, np)
+        end_convolution = _convolve_hrir_block(block, end_hrir, np)
+
+        count = stop - start
+        crossfade = np.linspace(0.0, 1.0, count, dtype=np.float32)
+        output[start:stop, 0] += (
+            start_convolution[0, :count] * (1.0 - crossfade)
+            + end_convolution[0, :count] * crossfade
+            + side[start:stop] * 0.5
+        )
+        output[start:stop, 1] += (
+            start_convolution[1, :count] * (1.0 - crossfade)
+            + end_convolution[1, :count] * crossfade
+            - side[start:stop] * 0.5
+        )
+        if filter_length > 1:
+            output[stop:stop + filter_length - 1, 0] += end_convolution[0, count:]
+            output[stop:stop + filter_length - 1, 1] += end_convolution[1, count:]
+
+    peak = float(np.max(np.abs(output)))
+    if peak > 0.98:
+        output *= 0.98 / peak
+    return np.clip(output, -1.0, 1.0)
+
+
+def render_hrtf_spatial_audio(
+    samples: Any,
+    sample_rate: int,
+    sofa_path: str | Path,
+    config: HRTFConfig | None = None,
+) -> Any:
+    """Render a moving binaural signal using measured HRIRs from a SOFA file."""
+    settings = config or HRTFConfig()
+    settings.validate()
+    sofa_data = load_sofa_hrtf(
+        sofa_path,
+        max_file_bytes=settings.max_sofa_bytes,
+        max_measurements=settings.max_measurements,
+        max_hrir_samples=settings.max_hrir_samples,
+    )
+    return _render_with_sofa_data(samples, sample_rate, sofa_data, settings)
+
+
+def process_hrtf_audio_file(
+    input_path: str | Path,
+    output_path: str | Path,
+    sofa_path: str | Path,
+    config: HRTFConfig | None = None,
+) -> dict[str, object]:
+    """Render a bounded audio file through measured SOFA HRIRs and write stereo WAV."""
+    try:
+        import soundfile as sf
+    except ImportError as exc:  # pragma: no cover
+        raise SpatialAudioError("Install the HRTF extra: pip install 'mr-siavash-el-ai[hrtf]'") from exc
+
+    settings = config or HRTFConfig()
+    settings.validate()
+    source = Path(input_path)
+    destination = Path(output_path)
+    sofa_source = Path(sofa_path)
+    if not source.is_file():
+        raise SpatialAudioError("input audio file does not exist")
+    if source.resolve() == destination.resolve() or sofa_source.resolve() == destination.resolve():
+        raise SpatialAudioError("output path must differ from both input and SOFA files")
+    if source.stat().st_size > settings.max_input_bytes:
+        raise SpatialAudioError("input audio file exceeds the configured size limit")
+
+    try:
+        info = sf.info(str(source))
+    except Exception as exc:
+        raise SpatialAudioError("input format is not supported by the installed audio decoder") from exc
+    if info.channels not in (1, 2) or not 8000 <= info.samplerate <= 48000:
+        raise SpatialAudioError("HRTF input must be mono/stereo audio sampled from 8 to 48 kHz")
+    if info.duration <= 0 or info.duration > settings.max_duration_seconds:
+        raise SpatialAudioError("HRTF input exceeds the configured duration limit")
+
+    sofa_data = load_sofa_hrtf(
+        sofa_source,
+        max_file_bytes=settings.max_sofa_bytes,
+        max_measurements=settings.max_measurements,
+        max_hrir_samples=settings.max_hrir_samples,
+    )
+    estimated_hrir_length = sofa_data.impulse_responses.shape[-1]
+    estimated_output_bytes = (info.frames + estimated_hrir_length) * 4 + 44
+    if estimated_output_bytes > settings.max_output_bytes:
+        raise SpatialAudioError("HRTF output would exceed the configured size limit")
+
+    try:
+        samples, sample_rate = sf.read(str(source), dtype="float32", always_2d=True)
+        rendered = _render_with_sofa_data(samples, int(sample_rate), sofa_data, settings)
+        output_bytes = int(rendered.shape[0]) * 4 + 44
+        if output_bytes > settings.max_output_bytes:
+            raise SpatialAudioError("HRTF output exceeds the configured size limit")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(destination), rendered, int(sample_rate), format="WAV", subtype="PCM_16")
+    except SpatialAudioError:
+        raise
+    except Exception as exc:
+        raise SpatialAudioError("HRTF processing or WAV output failed") from exc
+
+    return {
+        "input": source.name,
+        "output": destination.name,
+        "sofa": sofa_source.name,
+        "sample_rate": int(sample_rate),
+        "duration_seconds": round(rendered.shape[0] / sample_rate, 3),
+        "channels": 2,
+        "format": "WAV/PCM_16",
+        "rendering": "SOFA HRIR interpolation",
+        "rotation_seconds": settings.rotation_seconds,
+        "elevation_degrees": settings.elevation_degrees,
+        "block_size": settings.block_size,
+    }
+
 def process_audio_file(
     input_path: str | Path,
     output_path: str | Path,
@@ -278,14 +746,29 @@ def main() -> int:
     parser.add_argument("input", help="Input audio file supported by libsndfile")
     parser.add_argument("output", help="Output WAV path")
     parser.add_argument("--rotation", type=float, default=8.0, help="Seconds per full orbit (0.5–120)")
-    parser.add_argument("--wet", type=float, default=0.12, help="Reflection amount (0–0.35)")
+    parser.add_argument("--wet", type=float, default=0.12, help="Reflection amount for the cue-based mode (0–0.35)")
+    parser.add_argument("--sofa", help="Optional SimpleFreeFieldHRIR SOFA file for measured HRTF rendering")
+    parser.add_argument("--azimuth", type=float, default=0.0, help="Starting SOFA azimuth in degrees (-180–180)")
+    parser.add_argument("--elevation", type=float, default=0.0, help="Fixed SOFA elevation in degrees (-90–90)")
     args = parser.parse_args()
     try:
-        result = process_audio_file(
-            args.input,
-            args.output,
-            SpatialAudioConfig(rotation_seconds=args.rotation, wet=args.wet),
-        )
+        if args.sofa:
+            result = process_hrtf_audio_file(
+                args.input,
+                args.output,
+                args.sofa,
+                HRTFConfig(
+                    rotation_seconds=args.rotation,
+                    start_azimuth_degrees=args.azimuth,
+                    elevation_degrees=args.elevation,
+                ),
+            )
+        else:
+            result = process_audio_file(
+                args.input,
+                args.output,
+                SpatialAudioConfig(rotation_seconds=args.rotation, wet=args.wet),
+            )
     except SpatialAudioError as exc:
         parser.error(str(exc))
     for key, value in result.items():
