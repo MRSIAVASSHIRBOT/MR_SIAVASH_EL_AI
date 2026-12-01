@@ -110,7 +110,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
     "<h2>📊 آمار فعالیت در EL_AI</h2>",
     archiveRows,
     "<details><summary>جزئیات زمان‌بندی</summary><p>اولین رکورد: " + first + "</p><p>آخرین رکورد: " + last + "</p></details>",
-    "<blockquote>این گزارش فقط اطلاعات پروفایل قابل‌مشاهدهٔ همین حساب و آرشیو شخصی خودش را نشان می‌دهد.</blockquote>",
+    "<blockquote>این گزارش فقط پیام‌های گفت‌وگوی همین حساب با EL_AI را پوشش می‌دهد؛ نه پیام‌های کل تلگرام یا گروه‌ها.</blockquote>",
     "<footer>وضعیت تاریخچه: " + (historyEnabled ? "فعال" : "خاموش") + "</footer>",
   ].join("");
 }
