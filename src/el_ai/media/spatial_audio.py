@@ -84,7 +84,6 @@ def render_spatial_audio(samples: Any, sample_rate: int, config: SpatialAudioCon
     left_gain = np.sqrt((1.0 - pan) * 0.5)
     right_gain = np.sqrt((1.0 + pan) * 0.5)
     max_itd_samples = 0.00065 * sample_rate
-    far_delay = magnitude * max_itd_samples
     left = mono * left_gain
     right = mono * right_gain
 
