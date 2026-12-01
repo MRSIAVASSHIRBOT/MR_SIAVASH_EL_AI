@@ -8,6 +8,7 @@ import {
   buildAiMessages,
   decryptConversationPayload,
   encryptConversationPayload,
+  handleNativeTelegramCallback,
   handleNativeTelegramUpdate,
   parseNativeCommand,
 } from "../src/native.js";
@@ -360,6 +361,52 @@ test("AI streaming sends short-lived rich drafts and persists a final rich messa
   assert.ok(Number.isInteger(draft.params.draft_id) && draft.params.draft_id > 0);
 });
 
+
+test("Rich Message navigation callback is authenticated and routes to the requested private command", async () => {
+  const calls = [];
+  const result = await handleNativeTelegramCallback(environment(), {
+    update_id: 890,
+    callback_query: {
+      id: "callback-1",
+      data: "elai:profile",
+      from: { id: 987654321, first_name: "Guest", username: "guest_user" },
+      message: { message_id: 88, chat: { id: 987654321, type: "private" } },
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "profile_shown");
+  assert.ok(calls.some(call => call.method === "answerCallbackQuery"));
+  assert.ok(calls.some(call => call.method === "sendRichMessage"));
+  const rendered = calls.find(call => call.method === "sendRichMessage");
+  assert.match(rendered.params.rich_message.html, /Guest/);
+  assert.ok(rendered.params.reply_markup.inline_keyboard.flat().some(button => button.callback_data === "elai:menu"));
+});
+
+test("Rich Message navigation rejects callback queries outside the viewer's own private chat", async () => {
+  const calls = [];
+  const result = await handleNativeTelegramCallback(environment(), {
+    update_id: 891,
+    callback_query: {
+      id: "callback-2",
+      data: "elai:profile",
+      from: { id: 987654321 },
+      message: { message_id: 89, chat: { id: -100123, type: "supergroup" } },
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "callback_rejected");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "answerCallbackQuery");
+});
+
 test("owner /me shows only the current sender profile and this bot's stored conversation counts", async () => {
   const db = new MemoryD1();
   db.messages.push(
@@ -685,7 +732,7 @@ test("owner and public users both receive the persistent dashboard keyboard", as
   assert.equal(owner.status, "menu_shown");
   assert.equal(ownerSent[0].replyMarkup.resize_keyboard, true);
   assert.equal(ownerSent[0].replyMarkup.keyboard.flat().some((button) => button.text === "/me"), true);
-  assert.equal(ownerSent[0].parseMode, "HTML");
+  assert.equal(ownerSent[0].parseMode, undefined);
 
   const publicSent = [];
   const publicResult = await handleNativeTelegramUpdate(environment(), {

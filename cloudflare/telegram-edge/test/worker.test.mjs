@@ -434,7 +434,7 @@ test("webhook registration verifies Telegram's read-back before returning succes
   assert.ok(requests[1].url.endsWith("/getWebhookInfo"));
   assert.equal(requests[0].body.url, WEBHOOK_URL);
   assert.equal(requests[0].body.drop_pending_updates, false);
-  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query"]);
+  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query"]);
 });
 
 test("queues allowlisted owner Hub commands and rejects bridge-only unsupported commands", async () => {

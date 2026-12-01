@@ -6,7 +6,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "sendWidget", "answerWidgetQuery", "sendRichMessage", "sendRichMessageDraft"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -17,6 +17,18 @@ const PUBLIC_MENU_REPLY_MARKUP = {
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: "یک ابزار عمومی انتخاب کن",
+};
+const RICH_REPORT_REPLY_MARKUP = {
+  inline_keyboard: [
+    [
+      { text: "🏠 داشبورد", callback_data: "elai:menu" },
+      { text: "📊 آمار", callback_data: "elai:stats" },
+    ],
+    [
+      { text: "👤 پروفایل", callback_data: "elai:profile" },
+      { text: "✦ ابزارها", callback_data: "elai:tools" },
+    ],
+  ],
 };
 const MAX_AI_REQUESTS_PER_MINUTE = 8;
 const MAX_GLOBAL_AI_REQUESTS_PER_MINUTE = 60;
@@ -469,20 +481,29 @@ async function ensureWidgetWebhookUpdates(env, deps) {
   const info = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
   if (info?.url !== configuredUrl) throw new Error("telegram_webhook_url_mismatch");
   const current = Array.isArray(info.allowed_updates) ? info.allowed_updates : null;
-  if (current?.includes("widget_query")) return true;
-  const allowed = current
-    ? [...new Set([...current, "widget_query"])]
-    : ["message", "inline_query", "callback_query", "widget_query"];
-  const registered = await callTelegramLookupApi(env, "setWebhook", {
-    url: configuredUrl,
-    secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: allowed,
-    drop_pending_updates: false,
-  }, deps);
-  if (registered !== true) throw new Error("telegram_widget_webhook_update_failed");
-  const verified = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
-  if (verified?.url !== configuredUrl || !Array.isArray(verified.allowed_updates) || !verified.allowed_updates.includes("widget_query")) {
-    throw new Error("telegram_widget_webhook_readback_failed");
+  if (!current?.includes("widget_query")) {
+    const allowed = current
+      ? [...new Set([...current, "widget_query"])]
+      : ["message", "inline_query", "callback_query", "widget_query"];
+    const registered = await callTelegramLookupApi(env, "setWebhook", {
+      url: configuredUrl,
+      secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+      allowed_updates: allowed,
+      drop_pending_updates: false,
+    }, deps);
+    if (registered !== true) throw new Error("telegram_widget_webhook_update_failed");
+    const verified = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
+    if (verified?.url !== configuredUrl || !Array.isArray(verified.allowed_updates) || !verified.allowed_updates.includes("widget_query")) {
+      throw new Error("telegram_widget_webhook_readback_failed");
+    }
+  }
+  try {
+    await callTelegramLookupApi(env, "setMySettings", {
+      supports_inline_queries: true,
+      inline_query_placeholder: "جست‌وجو در ابزارهای EL_AI",
+    }, deps);
+  } catch {
+    // Older Bot API configurations may still require an explicit BotFather inline-mode setting.
   }
   return true;
 }
@@ -503,7 +524,7 @@ async function sendDashboardWidget(env, message, deps) {
     }, deps);
     return { status: "menu_shown", presentation: "widget" };
   } catch {
-    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(), deps);
+    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(), deps, PUBLIC_MENU_REPLY_MARKUP);
     return { status: "menu_shown", presentation: "rich_message_fallback" };
   }
 }
@@ -1248,7 +1269,7 @@ async function handleOwnProfile(env, message, deps, statsOnly = false) {
   const html = statsOnly
     ? buildStatsRichHtml(stats, historyEnabled)
     : buildProfileRichHtml({ ...profile, id: message.userId }, stats, historyEnabled);
-  await sendRichHtml(env, message.chatId, html, deps);
+  await sendRichHtml(env, message.chatId, html, deps, RICH_REPORT_REPLY_MARKUP);
   return {
     status: statsOnly ? "stats_shown" : "profile_shown",
     stored_messages: Number(stats?.total_messages || 0),
@@ -1297,7 +1318,7 @@ async function handleArchiveSearch(env, message, deps) {
       });
       if (matches.length >= MAX_ARCHIVE_SEARCH_RESULTS) break;
     }
-    await sendRichHtml(env, message.chatId, buildSearchRichHtml(query, matches), deps);
+    await sendRichHtml(env, message.chatId, buildSearchRichHtml(query, matches), deps, RICH_REPORT_REPLY_MARKUP);
     return { status: "archive_search_completed", matches: matches.length, presentation: "rich_message" };
   } catch {
     await reply(env, message.chatId, "خواندن آرشیو انجام نشد؛ داده‌ای خارج از محدوده خصوصی بررسی نشد.", deps);
@@ -1333,7 +1354,7 @@ async function handleGroupLookup(env, message, deps, requireAdmin = false) {
       description: safeTelegramLabel(chat.description, 240),
     };
     if (!requireAdmin) {
-      await sendRichHtml(env, message.chatId, buildGroupRichHtml(richChat, null, null), deps);
+      await sendRichHtml(env, message.chatId, buildGroupRichHtml(richChat, null, null), deps, RICH_REPORT_REPLY_MARKUP);
       return { status: "public_chat_resolved", presentation: "rich_message" };
     }
     const bot = await callTelegramLookupApi(env, "getMe", {}, deps);
@@ -1353,7 +1374,7 @@ async function handleGroupLookup(env, message, deps, requireAdmin = false) {
       callTelegramLookupApi(env, "getChatAdministrators", { chat_id: chat.id }, deps),
     ]);
     const adminCount = Array.isArray(administrators) ? administrators.length : null;
-    await sendRichHtml(env, message.chatId, buildGroupRichHtml(richChat, memberCount, adminCount), deps);
+    await sendRichHtml(env, message.chatId, buildGroupRichHtml(richChat, memberCount, adminCount), deps, RICH_REPORT_REPLY_MARKUP);
     return { status: "group_info_shown", member_count: Number.isSafeInteger(memberCount) ? memberCount : null, presentation: "rich_message" };
   } catch {
     await reply(env, message.chatId, "اطلاعات گروه/کانال قابل دریافت نیست. دسترسی ربات، عمومی‌بودن مقصد و تنظیمات تلگرام را بررسی کن.", deps);
@@ -1390,7 +1411,7 @@ async function handleStickerInfo(env, message, deps) {
       };
     } catch { stickerSet = null; }
   }
-  await sendRichHtml(env, message.chatId, buildStickerRichHtml(sticker, stickerSet), deps);
+  await sendRichHtml(env, message.chatId, buildStickerRichHtml(sticker, stickerSet), deps, RICH_REPORT_REPLY_MARKUP);
   return { status: "sticker_info_shown", presentation: "rich_message" };
 }
 
@@ -1638,6 +1659,49 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   // Public messages are stored only after the user explicitly enables /history on.
   await sendRichHtml(env, message.chatId, buildAssistantRichHtml(answer), deps);
   return { status: "replied", presentation: "rich_message" };
+}
+
+
+export async function handleNativeTelegramCallback(env, update, deps = {}) {
+  const callback = update?.callback_query;
+  if (!callback || typeof callback !== "object") return { status: "ignored" };
+  const routes = new Map([
+    ["elai:menu", "/menu"],
+    ["elai:profile", "/me"],
+    ["elai:stats", "/stats"],
+    ["elai:tools", "/help"],
+    ["elai:privacy", "/history"],
+    ["elai:help", "/help"],
+  ]);
+  const command = routes.get(callback.data);
+  const userId = Number(callback.from?.id);
+  const chat = callback.message?.chat;
+  if (
+    !command ||
+    typeof callback.id !== "string" ||
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    chat?.type !== "private" ||
+    Number(chat.id) !== userId
+  ) {
+    await callTelegramLookupApi(env, "answerCallbackQuery", {
+      callback_query_id: String(callback.id || ""),
+      text: "این دکمه معتبر نیست یا فقط در گفت‌وگوی خصوصی قابل استفاده است.",
+      show_alert: false,
+    }, deps);
+    return { status: "callback_rejected" };
+  }
+  await callTelegramLookupApi(env, "answerCallbackQuery", {
+    callback_query_id: callback.id,
+  }, deps);
+  return handleNativeTelegramUpdate(env, {
+    update_id: Number.isSafeInteger(update.update_id) ? update.update_id : 0,
+    message: {
+      text: command,
+      from: callback.from,
+      chat,
+    },
+  }, deps);
 }
 
 export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, options = {}) {

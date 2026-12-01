@@ -1,4 +1,4 @@
-import { authorizeNativeMessage, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
+import { authorizeNativeMessage, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_NETWORK_ERROR_CODES = new Set([
@@ -816,8 +816,11 @@ async function handleAudioChoiceCallback(env, update) {
   const data = typeof callback.data === "string" ? callback.data : "";
   const match = /^aud1:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):(3d|8d)$/i.exec(data);
   if (!match) {
-    await answerAudioChoiceCallback(env, callbackId, "این دکمه معتبر یا فعال نیست.", true);
-    return true;
+    if (data.startsWith("aud1:")) {
+      await answerAudioChoiceCallback(env, callbackId, "این دکمه معتبر یا فعال نیست.", true);
+      return true;
+    }
+    return false;
   }
 
   const requestId = match[1];
@@ -1685,7 +1688,10 @@ export default {
         if (claim === "done") return json({ ok: true, duplicate: true });
         if (claim === "busy") return json({ error: "update_in_progress" }, 503);
         if (update.callback_query) {
-          await handleAudioChoiceCallback(env, update);
+          const audioHandled = await handleAudioChoiceCallback(env, update);
+          if (!audioHandled && env.TELEGRAM_RUNTIME_MODE === "native") {
+            await handleNativeTelegramCallback(env, update);
+          }
         } else if (env.TELEGRAM_RUNTIME_MODE === "native") {
           const delegated = await handleNativeBridgeCommand(env, update);
           if (!delegated) await handleNativeTelegramUpdate(env, update);
