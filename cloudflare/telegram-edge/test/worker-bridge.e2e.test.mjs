@@ -12,6 +12,45 @@ const SHARED_HMAC_VECTOR = JSON.parse(
   readFileSync(new URL("./fixtures/bridge-hmac-v1.json", import.meta.url), "utf8"),
 );
 
+const TEST_BOT_TOKEN = "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS";
+
+function makeTelegramWebAppInitData(userId, botToken = TEST_BOT_TOKEN) {
+  const values = {
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    query_id: "AAEAAAE-test-query",
+    user: JSON.stringify({ id: userId, first_name: "Test Owner" }),
+  };
+  const check = Object.keys(values).sort().map(key => key + "=" + values[key]).join("\n");
+  const secret = createHmac("sha256", "WebAppData").update(botToken).digest();
+  const hash = createHmac("sha256", secret).update(check).digest("hex");
+  return new URLSearchParams({ ...values, hash }).toString();
+}
+
+function makeSpatialWav(sampleRate = 8000, frames = 80) {
+  const dataBytes = frames * 4;
+  const bytes = new Uint8Array(44 + dataBytes);
+  const view = new DataView(bytes.buffer);
+  const putText = (offset, value) => {
+    for (let index = 0; index < value.length; index += 1) {
+      view.setUint8(offset + index, value.charCodeAt(index));
+    }
+  };
+  putText(0, "RIFF");
+  view.setUint32(4, bytes.byteLength - 8, true);
+  putText(8, "WAVE");
+  putText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  putText(36, "data");
+  view.setUint32(40, dataBytes, true);
+  return Buffer.from(bytes);
+}
+
 class InMemoryD1 {
   constructor() {
     this.processedUpdates = new Map();
@@ -1041,10 +1080,11 @@ test("Worker refuses an oversized attachment before queueing or downloading it",
 });
 
 
-test("native runtime asks the owner to choose 3D or 8D before audio processing", async () => {
+test("audio choice opens an owner-authenticated Telegram Mini App and returns a WAV to the same chat", async () => {
   const db = new InMemoryD1();
+  const sourceBytes = Buffer.from("ID3" + "bounded-mp3-source-fixture");
   const env = {
-    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_BOT_TOKEN: TEST_BOT_TOKEN,
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -1059,12 +1099,32 @@ test("native runtime asks the owner to choose 3D or 8D before audio processing",
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname.includes("/file/bot")) {
+      telegramCalls.push({ method: "downloadFile", url: url.pathname });
+      return new Response(sourceBytes, {
+        status: 200,
+        headers: { "content-length": String(sourceBytes.byteLength) },
+      });
+    }
     const method = url.pathname.split("/").pop();
+    if (method === "sendDocument") {
+      telegramCalls.push({
+        method,
+        chat_id: init.body.get("chat_id"),
+        caption: init.body.get("caption"),
+        document: init.body.get("document"),
+      });
+      return Response.json({ ok: true, result: { message_id: 992 } });
+    }
     const payload = JSON.parse(init.body || "{}");
     telegramCalls.push({ method, payload });
     return Response.json({
       ok: true,
-      result: method === "answerCallbackQuery" ? true : { message_id: 991 },
+      result: method === "answerCallbackQuery" ? true : (
+        method === "getFile"
+          ? { file_path: "audio/original.mp3", file_size: sourceBytes.byteLength }
+          : { message_id: 991 }
+      ),
     });
   };
 
@@ -1078,123 +1138,208 @@ test("native runtime asks the owner to choose 3D or 8D before audio processing",
   });
 
   try {
-    const audio = await worker.fetch(makeRequest({
+    const ingress = await worker.fetch(makeRequest({
       update_id: 9021,
       message: {
         from: { id: OWNER_ID },
         chat: { id: OWNER_ID, type: "private" },
-        audio: { file_id: "owner-audio-id", file_size: 1024 },
+        audio: { file_id: "owner-audio-id", file_size: sourceBytes.byteLength },
       },
     }), env);
-    const voice = await worker.fetch(makeRequest({
-      update_id: 9022,
-      message: {
-        from: { id: OWNER_ID },
-        chat: { id: OWNER_ID, type: "private" },
-        voice: { file_id: "owner-voice-id", file_size: 2048 },
-      },
-    }), env);
-    assert.equal(audio.status, 200);
-    assert.equal(voice.status, 200);
+    assert.equal(ingress.status, 200);
     assert.equal(db.jobs.length, 0);
-    assert.equal(db.audioChoices.length, 2);
+    assert.equal(db.audioChoices.length, 1);
+    assert.equal(db.audioChoices[0].state, "pending");
 
-    const choiceMessages = telegramCalls.filter(call =>
+    const choiceMessage = telegramCalls.find(call =>
       call.method === "sendMessage" && call.payload.reply_markup?.inline_keyboard
     );
-    assert.equal(choiceMessages.length, 2);
-    for (const call of choiceMessages) {
-      const buttons = call.payload.reply_markup.inline_keyboard.flat();
-      assert.deepEqual(buttons.map(button => button.text), ["3D", "8D"]);
-      assert.ok(buttons.every(button => /^aud1:[0-9a-f-]{36}:(3d|8d)$/.test(button.callback_data)));
-    }
-    const audioButtons = choiceMessages[0].payload.reply_markup.inline_keyboard.flat();
-    const voiceButtons = choiceMessages[1].payload.reply_markup.inline_keyboard.flat();
-    const audio3d = audioButtons.find(button => button.text === "3D").callback_data;
-    const voice8d = voiceButtons.find(button => button.text === "8D").callback_data;
+    assert.ok(choiceMessage);
+    const choiceButtons = choiceMessage.payload.reply_markup.inline_keyboard.flat();
+    assert.deepEqual(choiceButtons.map(button => button.text), ["3D", "8D"]);
+    const choiceData = choiceButtons.find(button => button.text === "3D").callback_data;
+    const requestId = db.audioChoices[0].request_id;
 
-    const callbackRequest = (updateId, callbackId, fromId, data) => makeRequest({
-      update_id: updateId,
+    const callback = await worker.fetch(makeRequest({
+      update_id: 9022,
       callback_query: {
-        id: callbackId,
-        from: { id: fromId },
-        message: {
-          message_id: 991,
-          chat: { id: OWNER_ID, type: "private" },
-        },
-        data,
+        id: "owner-select-3d",
+        from: { id: OWNER_ID },
+        message: { message_id: 991, chat: { id: OWNER_ID, type: "private" } },
+        data: choiceData,
       },
-    });
-
-    const stranger = await worker.fetch(
-      callbackRequest(9023, "stranger-click", OWNER_ID + 1, voice8d),
-      env,
-    );
-    assert.equal(stranger.status, 200);
+    }), env);
+    assert.equal(callback.status, 200);
     assert.equal(db.jobs.length, 0);
-    assert.equal(db.audioChoices[1].state, "pending");
+    assert.equal(db.audioChoices[0].state, "web_ready");
+    assert.equal(db.audioChoices[0].selected_profile, "3d");
 
-    const selected3d = await worker.fetch(
-      callbackRequest(9024, "owner-select-3d", OWNER_ID, audio3d),
-      env,
-    );
-    assert.equal(selected3d.status, 200);
-    assert.equal(db.jobs.length, 1);
+    const workbenchMessage = telegramCalls
+      .filter(call => call.method === "sendMessage" && call.payload.reply_markup?.inline_keyboard)
+      .at(-1);
+    const workbenchButton = workbenchMessage.payload.reply_markup.inline_keyboard.flat()[0];
+    assert.match(workbenchButton.text, /3D/);
+    const workbenchUrl = new URL(workbenchButton.web_app.url);
+    assert.equal(workbenchUrl.pathname, "/audio-workbench");
+    assert.equal(workbenchUrl.searchParams.get("request_id"), requestId);
+    assert.equal(workbenchUrl.searchParams.get("profile"), "3d");
 
-    const selected8d = await worker.fetch(
-      callbackRequest(9025, "owner-select-8d", OWNER_ID, voice8d),
-      env,
-    );
-    assert.equal(selected8d.status, 200);
-    assert.equal(db.jobs.length, 2);
+    const page = await worker.fetch(new Request("https://edge.test/audio-workbench"), env);
+    assert.equal(page.status, 200);
+    const pageText = await page.text();
+    assert.match(pageText, /Telegram\.WebApp/);
+    assert.match(pageText, /decodeAudioData/);
+    assert.match(pageText, /spatial/);
 
-    const replay = await worker.fetch(
-      callbackRequest(9026, "owner-replay-3d", OWNER_ID, audio3d),
-      env,
-    );
-    assert.equal(replay.status, 200);
-    assert.equal(db.jobs.length, 2);
+    const invalidSource = await worker.fetch(new Request("https://edge.test/audio-workbench/source", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ request_id: requestId, init_data: "forged" }),
+    }), env);
+    assert.equal(invalidSource.status, 401);
+    assert.equal(telegramCalls.filter(call => call.method === "getFile").length, 0);
 
-    const expiredResponse = await worker.fetch(makeRequest({
-      update_id: 9027,
+    const initData = makeTelegramWebAppInitData(OWNER_ID);
+    const source = await worker.fetch(new Request("https://edge.test/audio-workbench/source", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ request_id: requestId, init_data: initData }),
+    }), env);
+    assert.equal(source.status, 200);
+    assert.deepEqual(Buffer.from(await source.arrayBuffer()), sourceBytes);
+    assert.equal(telegramCalls.filter(call => call.method === "getFile").length, 1);
+    assert.equal(telegramCalls.filter(call => call.method === "downloadFile").length, 1);
+
+    const wav = makeSpatialWav();
+    const invalidWav = await worker.fetch(new Request(
+      "https://edge.test/audio-workbench/output?request_id=" + requestId,
+      {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream", "X-Telegram-Init-Data": initData },
+        body: Buffer.from("not-a-wav"),
+      },
+    ), env);
+    assert.equal(invalidWav.status, 415);
+    assert.equal(db.audioChoices[0].state, "web_ready");
+
+    const output = await worker.fetch(new Request(
+      "https://edge.test/audio-workbench/output?request_id=" + requestId,
+      {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream", "X-Telegram-Init-Data": initData },
+        body: wav,
+      },
+    ), env);
+    assert.equal(output.status, 200);
+    assert.deepEqual(await output.json(), {
+      ok: true,
+      profile: "3d",
+      sample_rate: 8000,
+      duration_seconds: 0.01,
+    });
+    assert.equal(db.audioChoices[0].state, "done");
+
+    const deliveries = telegramCalls.filter(call => call.method === "sendDocument");
+    assert.equal(deliveries.length, 1);
+    assert.equal(deliveries[0].chat_id, String(OWNER_ID));
+    assert.match(deliveries[0].caption, /سه‌بعدی/);
+    assert.equal(deliveries[0].document.type, "audio/wav");
+    assert.match(deliveries[0].document.name, /^spatial-3d-/);
+
+    const replay = await worker.fetch(new Request(
+      "https://edge.test/audio-workbench/output?request_id=" + requestId,
+      {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream", "X-Telegram-Init-Data": initData },
+        body: wav,
+      },
+    ), env);
+    assert.equal(replay.status, 409);
+    assert.equal(telegramCalls.filter(call => call.method === "sendDocument").length, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("audio Mini App rejects expired choices and WebApp data belonging to another Telegram user", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: TEST_BOT_TOKEN,
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+    NATIVE_DB: db,
+    AI: { run: async () => ({ response: "unused" }) },
+    TELEGRAM_RUNTIME_MODE: "native",
+  };
+  let fileDownloads = 0;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = url.pathname.split("/").pop();
+    if (url.pathname.includes("/file/bot")) fileDownloads += 1;
+    if (method === "sendMessage" || method === "answerCallbackQuery") {
+      return Response.json({ ok: true, result: method === "answerCallbackQuery" ? true : { message_id: 1 } });
+    }
+    if (method === "getFile") {
+      return Response.json({ ok: true, result: { file_path: "audio/original.mp3", file_size: 8 } });
+    }
+    throw new Error("Unexpected request");
+  };
+
+  const makeRequest = (body) => new Request("https://edge.test/telegram/webhook", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+    },
+    body: JSON.stringify(body),
+  });
+
+  try {
+    await worker.fetch(makeRequest({
+      update_id: 9031,
       message: {
         from: { id: OWNER_ID },
         chat: { id: OWNER_ID, type: "private" },
-        audio: { file_id: "expired-audio-id", file_size: 512 },
+        voice: { file_id: "voice-id", file_size: 8 },
       },
     }), env);
-    assert.equal(expiredResponse.status, 200);
-    const expiredChoice = db.audioChoices.find(item => item.original_update_id === 9027);
-    assert.ok(expiredChoice);
-    expiredChoice.expires_at = Math.floor(Date.now() / 1000) - 1;
-    const expiredButton = telegramCalls
-      .filter(call => call.method === "sendMessage" && call.payload.reply_markup?.inline_keyboard)
-      .at(-1).payload.reply_markup.inline_keyboard.flat()[0];
-    const expired = await worker.fetch(
-      callbackRequest(9028, "owner-expired", OWNER_ID, expiredButton.callback_data),
-      env,
-    );
-    assert.equal(expired.status, 200);
-    assert.equal(db.jobs.length, 2);
-
-    const first = await worker.fetch(
-      await signedBridgeRequest("/bridge/pull", {}, "audio-pull-nonce-9021"),
-      env,
-    );
-    const second = await worker.fetch(
-      await signedBridgeRequest("/bridge/pull", {}, "audio-pull-nonce-9022"),
-      env,
-    );
-    const firstJob = (await first.json()).job;
-    const secondJob = (await second.json()).job;
-    assert.deepEqual(
-      [firstJob.payload.effect_profile, secondJob.payload.effect_profile].sort(),
-      ["3d", "8d"],
-    );
-    assert.deepEqual(
-      [firstJob.payload.media_kind, secondJob.payload.media_kind].sort(),
-      ["audio", "voice"],
-    );
+    const first = telegramCalls;
+    const firstChoice = db.audioChoices[0];
+    const callbackData = "aud1:" + firstChoice.request_id + ":8d";
+    await worker.fetch(makeRequest({
+      update_id: 9032,
+      callback_query: {
+        id: "owner-select-8d",
+        from: { id: OWNER_ID },
+        message: { message_id: 1, chat: { id: OWNER_ID, type: "private" } },
+        data: callbackData,
+      },
+    }), env);
+    firstChoice.expires_at = Math.floor(Date.now() / 1000) - 1;
+    const expired = await worker.fetch(new Request("https://edge.test/audio-workbench/source", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        request_id: firstChoice.request_id,
+        init_data: makeTelegramWebAppInitData(OWNER_ID),
+      }),
+    }), env);
+    assert.equal(expired.status, 409);
+    const otherOwner = await worker.fetch(new Request("https://edge.test/audio-workbench/source", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        request_id: firstChoice.request_id,
+        init_data: makeTelegramWebAppInitData(OWNER_ID + 1),
+      }),
+    }), env);
+    assert.equal(otherOwner.status, 401);
+    assert.equal(fileDownloads, 0);
   } finally {
     globalThis.fetch = previousFetch;
   }
