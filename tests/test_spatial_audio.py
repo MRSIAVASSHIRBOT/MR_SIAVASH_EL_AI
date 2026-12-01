@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from io import BytesIO
+
 import numpy as np
 import pytest
+import soundfile as sf
 
 from el_ai.media.spatial_audio import (
     SpatialAudioConfig,
     SpatialAudioError,
+    process_spatial_audio_bytes,
     render_spatial_audio,
 )
 
@@ -42,6 +46,7 @@ def test_render_moves_energy_between_channels():
         SpatialAudioConfig(rotation_seconds=121),
         SpatialAudioConfig(wet=-0.1),
         SpatialAudioConfig(wet=0.5),
+        SpatialAudioConfig(max_duration_seconds=181),
     ],
 )
 def test_invalid_config_is_rejected(config):
@@ -54,6 +59,8 @@ def test_invalid_audio_shapes_and_sample_rates_are_rejected():
         render_spatial_audio(np.zeros((100, 3), dtype=np.float32), 16_000)
     with pytest.raises(SpatialAudioError):
         render_spatial_audio(np.zeros(100, dtype=np.float32), 1000)
+    with pytest.raises(SpatialAudioError):
+        render_spatial_audio(np.zeros(100, dtype=np.float32), 96_000)
 
 
 def test_stereo_input_is_downmixed_to_a_stable_stereo_render():
@@ -65,3 +72,29 @@ def test_stereo_input_is_downmixed_to_a_stable_stereo_render():
 
     assert result.shape == (2000, 2)
     assert np.isfinite(result).all()
+
+
+
+def test_process_spatial_audio_bytes_returns_stereo_pcm16_wav():
+    sample_rate = 16_000
+    time_axis = np.arange(sample_rate // 2, dtype=np.float32) / sample_rate
+    samples = (0.1 * np.sin(2 * np.pi * 440 * time_axis)).astype(np.float32)
+    source = BytesIO()
+    sf.write(source, samples, sample_rate, format="WAV", subtype="PCM_16")
+
+    rendered = process_spatial_audio_bytes(source.getvalue())
+
+    info = sf.info(BytesIO(rendered))
+    assert rendered.startswith(b"RIFF") and rendered[8:12] == b"WAVE"
+    assert info.channels == 2
+    assert info.samplerate == sample_rate
+    assert info.subtype == "PCM_16"
+
+
+def test_process_spatial_audio_bytes_rejects_long_audio_before_rendering():
+    sample_rate = 8_000
+    source = BytesIO()
+    sf.write(source, np.zeros(sample_rate * 91, dtype=np.float32), sample_rate, format="WAV")
+
+    with pytest.raises(SpatialAudioError, match="duration"):
+        process_spatial_audio_bytes(source.getvalue())
