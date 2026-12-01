@@ -500,7 +500,7 @@ def test_parser_projects_inline_query_without_profile_or_location_data():
         {},
         {"id": "query", "from": {"id": True}, "query": "hello"},
         {"id": "query", "from": {"id": 123}, "query": "x" * 257},
-        {"id": "query", "from": {"id": 123}, "query": "bad\\x00query"},
+        {"id": "query", "from": {"id": 123}, "query": "bad\x00query"},
         {"id": "query", "from": {"id": 123}, "query": "hello", "offset": "x" * 65},
     ],
 )
