@@ -2254,12 +2254,21 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                     "برای جلوگیری از ارسال دوباره، فقط وضعیت نهایی ثبت می‌شود."
                 )
             expected_keys = {"command", "file_id", "file_size", "caption", "media_kind"}
+            allowed_payload_keys = {frozenset(expected_keys), frozenset(expected_keys | {"effect_profile"})}
+            effect_profile = job.payload.get("effect_profile")
             file_id = job.payload.get("file_id")
             file_size = job.payload.get("file_size")
             caption = job.payload.get("caption")
             media_kind = job.payload.get("media_kind")
             if (
-                set(job.payload) != expected_keys
+                frozenset(job.payload) not in allowed_payload_keys
+                or (
+                    "effect_profile" in job.payload
+                    and (
+                        not isinstance(effect_profile, str)
+                        or effect_profile not in {"3d", "8d"}
+                    )
+                )
                 or job.telegram_user_id not in settings.owner_ids
                 or job.chat_id != job.telegram_user_id
                 or not isinstance(file_id, str)
@@ -2284,7 +2293,11 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                 raise
             # Image OCR and PDF transforms are CPU/blocking operations. Keep
             # them off the event loop so the lease heartbeat can continue.
-            processing_caption = _bridge_audio_processing_caption(caption, media_kind)
+            processing_caption = (
+                "/spatial"
+                if effect_profile is not None
+                else _bridge_audio_processing_caption(caption, media_kind)
+            )
             result = await asyncio.to_thread(
                 process_attachment_bytes,
                 payload,
@@ -2292,6 +2305,7 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                 caption=processing_caption,
                 hrtf_sofa_path=settings.hrtf_sofa_path,
                 is_owner=job.telegram_user_id in settings.owner_ids,
+                effect_profile=effect_profile,
             )
             if result.document is not None:
                 delivered = await bridge.deliver_document(
