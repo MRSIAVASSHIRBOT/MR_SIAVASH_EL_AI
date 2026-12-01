@@ -434,7 +434,7 @@ test("webhook registration verifies Telegram's read-back before returning succes
   assert.ok(requests[1].url.endsWith("/getWebhookInfo"));
   assert.equal(requests[0].body.url, WEBHOOK_URL);
   assert.equal(requests[0].body.drop_pending_updates, false);
-  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query"]);
+  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "guest_message"]);
 });
 
 test("queues allowlisted owner Hub commands and rejects bridge-only unsupported commands", async () => {
@@ -1556,7 +1556,7 @@ test("minute reminder tick repairs a webhook missing callback_query updates", as
     ["getWebhookInfo", "setWebhook", "getWebhookInfo"],
   );
   const registration = telegramRequests.find(request => request.method === "setWebhook");
-  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query", "widget_query"]);
+  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "guest_message"]);
   assert.ok(logs.some(line => line.includes("telegram_webhook_auto_registered")));
 });
 
