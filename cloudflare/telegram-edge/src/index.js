@@ -1771,7 +1771,10 @@ export default {
     // Keep webhook registration independent of the less frequent maintenance cron.
     try {
       const info = await telegramCall(env, "getWebhookInfo", {});
-      if (info?.url !== webhookUrl) {
+      const callbackUpdatesEnabled =
+        Array.isArray(info?.allowed_updates) &&
+        info.allowed_updates.includes("callback_query");
+      if (info?.url !== webhookUrl || !callbackUpdatesEnabled) {
         await registerWebhook(env);
         console.log(JSON.stringify({ event: "telegram_webhook_auto_registered" }));
       } else {
