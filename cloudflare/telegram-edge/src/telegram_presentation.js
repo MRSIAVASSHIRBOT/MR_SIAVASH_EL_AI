@@ -100,13 +100,13 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
   const aiMessages = safeNumber(stats?.assistant_messages);
   const archiveRows = stats
     ? "<table bordered striped><tr><td>پیام‌های شما</td><td>" + userMessages + "</td></tr><tr><td>پاسخ‌های EL_AI</td><td>" + aiMessages + "</td></tr><tr><td>مجموع رکوردها</td><td>" + count + "</td></tr></table>"
-    : "<p>آرشیو این حساب هنوز فعال نشده است.</p>";
+    : "<p>آرشیو این حساب هنوز فعال نشده است. برای فعال‌سازی اختیاری و جست‌وجوی پیام‌های بعدی، /history on را بفرست.</p>";
   const first = stats?.first_message_at ? escapeTelegramRichHtml(formatRichDate(stats.first_message_at)) : "ثبت نشده";
   const last = stats?.last_message_at ? escapeTelegramRichHtml(formatRichDate(stats.last_message_at)) : "ثبت نشده";
   return [
     "<h1>👤 پروفایل کاربری</h1>",
     "<p><b>" + name + "</b> · " + username + "</p>",
-    "<table bordered striped><tr><td>شناسه عددی</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام</td><td>" + language + "</td></tr><tr><td>تاریخ ساخت حساب</td><td>از Bot API قابل دریافت نیست</td></tr></table>",
+    "<table bordered striped><tr><td>شناسه عددی خودت:</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام:</td><td>" + language + "</td></tr><tr><td>تاریخ ساخت حساب</td><td>از Bot API قابل دریافت نیست</td></tr></table>",
     "<h2>📊 آمار فعالیت در EL_AI</h2>",
     archiveRows,
     "<details><summary>جزئیات زمان‌بندی</summary><p>اولین رکورد: " + first + "</p><p>آخرین رکورد: " + last + "</p></details>",
@@ -144,7 +144,7 @@ export function buildGroupRichHtml(chat, memberCount, adminCount) {
   return [
     "<h1>▦ گزارش گروه یا کانال</h1>",
     "<p><b>" + escapeTelegramRichHtml(chat?.title || "بدون عنوان") + "</b></p>",
-    "<table bordered striped><tr><td>نوع</td><td>" + escapeTelegramRichHtml(chat?.type || "نامشخص") + "</td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr><tr><td>تعداد اعضا</td><td>" + safeNumber(memberCount) + "</td></tr><tr><td>تعداد مدیران</td><td>" + safeNumber(adminCount) + "</td></tr></table>",
+    "<table bordered striped><tr><td>نوع</td><td>" + escapeTelegramRichHtml(chat?.type || "نامشخص") + "</td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr><tr><td>تعداد اعضا:</td><td>" + safeNumber(memberCount) + "</td></tr><tr><td>تعداد مدیران:</td><td>" + safeNumber(adminCount) + "</td></tr></table>",
     chat?.description ? "<details><summary>توضیحات</summary><p>" + escapeTelegramRichHtml(chat.description) + "</p></details>" : "",
     "<footer>فقط اطلاعات عمومی فعلی گروه/کانال نشان داده می‌شود. حساب‌های شخصی و تاریخچه نام‌های قبلی افراد جست‌وجو نمی‌شوند؛ فهرست اعضا یا اطلاعات خصوصی آن‌ها نمایش داده نمی‌شود.</footer>",
   ].join("");

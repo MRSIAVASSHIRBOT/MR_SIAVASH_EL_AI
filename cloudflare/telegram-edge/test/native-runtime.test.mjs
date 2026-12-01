@@ -532,7 +532,8 @@ test("public menu and sticker tools are available to non-owner private-chat user
     sendMessage: async (_env, _chatId, text, markup, parseMode) => sent.push({ text, markup, parseMode }),
   });
   assert.equal(menu.status, "menu_shown");
-  assert.equal(sent[0].parseMode, "HTML");
+  assert.equal(sent[0].parseMode, undefined);
+  assert.equal(menu.presentation, "rich_message_fallback");
   assert.match(sent[0].text, /مرکز ابزارها/);
   assert.equal(sent[0].markup.keyboard.flat().some(button => button.text === "/namechk"), true);
   assert.equal(sent[0].markup.keyboard.flat().some(button => button.text === "/history"), true);
