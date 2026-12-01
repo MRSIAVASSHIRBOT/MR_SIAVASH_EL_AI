@@ -934,7 +934,7 @@ async function handleTelegramMessage(env, update) {
   if (message.chat?.type !== "private" || userId !== Number(env.ALLOWED_TELEGRAM_USER_ID) || !Number.isSafeInteger(chatId)) {
     return;
   }
-  if (message.document || message.photo) {
+  if (message.document || message.photo || message.audio || message.voice) {
     await queueTelegramAttachment(env, update, userId, chatId);
     return;
   }

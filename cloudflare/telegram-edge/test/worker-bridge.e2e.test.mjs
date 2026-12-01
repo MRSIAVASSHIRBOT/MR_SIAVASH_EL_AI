@@ -1067,7 +1067,7 @@ test("bridge output accepts signature-checked WAV and sends it as audio/wav", as
     assert.match(telegramCalls[0].payload.text, /صف امن ثبت شد/);
 
     const pulled = await worker.fetch(
-      await signedBridgeRequest("/bridge/pull", {}, "wav-pull-nonce-9024"),
+      await signedBridgeRequest("/bridge/pull", {}, "wav-pull-nonce-0000000000009024"),
       env,
     );
     assert.equal(pulled.status, 200);
@@ -1084,7 +1084,7 @@ test("bridge output accepts signature-checked WAV and sends it as audio/wav", as
       sha256: digest,
     }, wav);
     const delivered = await worker.fetch(
-      await signedBridgeBinaryRequest("/bridge/deliver", frame, "wav-deliver-nonce-9024"),
+      await signedBridgeBinaryRequest("/bridge/deliver", frame, "wav-deliver-nonce-00000000009024"),
       env,
     );
     assert.equal(delivered.status, 200);
