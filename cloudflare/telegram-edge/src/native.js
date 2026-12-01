@@ -227,7 +227,7 @@ export function authorizeNativeWidgetQuery(update) {
     typeof queryId !== "string" ||
     queryId.length < 1 ||
     queryId.length > 256 ||
-    /\\s/.test(queryId) ||
+    /\s/.test(queryId) ||
     !Number.isSafeInteger(userId) ||
     userId <= 0 ||
     chat?.type !== "private" ||
@@ -270,14 +270,14 @@ export function authorizeNativeGuestMessage(update) {
     typeof queryId !== "string" ||
     queryId.length < 1 ||
     queryId.length > 256 ||
-    /\\s/.test(queryId) ||
+    /\s/.test(queryId) ||
     !Number.isSafeInteger(userId) ||
     userId <= 0 ||
     message.from?.is_bot === true ||
     typeof text !== "string" ||
     text.trim().length < 1 ||
     text.length > MAX_MESSAGE_CHARS ||
-    /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(text)
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)
   ) return null;
   return {
     queryId,
