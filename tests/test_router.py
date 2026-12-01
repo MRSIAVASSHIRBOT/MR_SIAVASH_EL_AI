@@ -165,6 +165,8 @@ def test_public_media_updates_use_the_same_private_chat_access_policy():
         "document": {"file_id": "opaque"},
     }
     assert router.allow_media(media) is True
+    assert router.allow_media({**media, "document": None, "audio": {"file_id": "audio"}}) is True
+    assert router.allow_media({**media, "document": None, "voice": {"file_id": "voice"}}) is True
     assert router.allow_media({**media, "chat": {"id": -100, "type": "group"}}) is False
     assert router.allow_media({**media, "chat": {"id": 457, "type": "private"}}) is False
     assert router.allow_media({"from": {"id": 456}, "chat": {"id": 456, "type": "private"}}) is False
