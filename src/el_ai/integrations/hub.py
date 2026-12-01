@@ -33,6 +33,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/status",
     "/integrations/telegram/tools",
     "/integrations/telegram/agent/plan-preview",
+    "/integrations/telegram/agent/context/assemble",
     "/integrations/telegram/agent/plans",
     "/integrations/telegram/tasks",
     "/integrations/telegram/todos",
@@ -1191,6 +1192,50 @@ class HubClient:
             "/integrations/telegram/memory/validate/preview",
             telegram_user_id,
             {"limit": limit, "similarity_threshold": similarity_threshold},
+        )
+
+    async def assemble_agent_context(
+        self,
+        telegram_user_id: int,
+        query: str,
+        *,
+        include_memory: bool = True,
+        include_knowledge: bool = True,
+        knowledge_freshness_policy: str = "owner_reviewed_current_only",
+        memory_types: list[str] | None = None,
+    ) -> dict[str, object]:
+        """Retrieve bounded owner-scoped memory/knowledge evidence using context:read."""
+        if not isinstance(query, str) or not query.strip() or len(query.strip()) > 200:
+            raise ValueError("Context query must contain 1 to 200 non-whitespace characters")
+        if type(include_memory) is not bool or type(include_knowledge) is not bool:
+            raise ValueError("Context source flags must be booleans")
+        if knowledge_freshness_policy not in {
+            "owner_reviewed_current_only",
+            "include_all",
+        }:
+            raise ValueError("Context freshness policy is invalid")
+        allowed_types = {"unspecified", "episodic", "semantic", "procedural"}
+        if memory_types is not None:
+            if (
+                type(memory_types) is not list
+                or len(memory_types) > 4
+                or any(not isinstance(item, str) or item not in allowed_types for item in memory_types)
+            ):
+                raise ValueError("Context memory type filter is invalid")
+            memory_types = list(dict.fromkeys(memory_types))
+        payload: dict[str, object] = {
+            "query": query.strip(),
+            "include_memory": include_memory,
+            "include_knowledge": include_knowledge,
+            "knowledge_freshness_policy": knowledge_freshness_policy,
+        }
+        if memory_types is not None:
+            payload["memory_types"] = memory_types
+        return await self._authorized(
+            "POST",
+            "/integrations/telegram/agent/context/assemble",
+            telegram_user_id,
+            payload,
         )
 
     async def preview_agent_plan(
