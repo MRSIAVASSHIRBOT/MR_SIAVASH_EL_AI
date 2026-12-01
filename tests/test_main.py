@@ -2777,3 +2777,119 @@ def test_cloudflare_bridge_consumer_can_run_without_agent_or_hub_for_audio_jobs(
     asyncio.run(_run_cloudflare_bridge(settings))
 
     assert len(started) == 1
+
+
+def test_cloudflare_bridge_passes_selected_audio_profiles_to_processor(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    settings = Settings(
+        telegram_bot_token=None,
+        owner_ids=frozenset({123}),
+        telegram_transport="cloudflare_bridge",
+        telegram_bridge_url="https://bridge.example.test",
+        telegram_bridge_shared_secret="x" * 40,
+        hub_integration_enabled=False,
+        local_agent_control_enabled=False,
+        state_dir=tmp_path,
+    )
+    processor_calls = []
+    deliveries = []
+    results = []
+
+    class FakeBridge:
+        async def download_file(self, _job):
+            return b"ID3bounded-audio-fixture"
+
+        async def deliver_document(self, _job, document, **kwargs):
+            deliveries.append((document, kwargs))
+            return True
+
+    bridge = FakeBridge()
+
+    def fake_processor(payload, **kwargs):
+        processor_calls.append((payload, kwargs))
+        profile = kwargs["effect_profile"]
+        return SimpleNamespace(
+            document=b"RIFF\\x24\\x00\\x00\\x00WAVE",
+            filename="spatial-" + profile + "-1.wav",
+            caption="selected " + profile,
+            message=None,
+        )
+
+    class FakeBridgeWorker:
+        def __init__(self, _bridge, handler):
+            self.handler = handler
+
+        async def run(self, stop):
+            for profile in ("3d", "8d"):
+                results.append(await self.handler(_bridge_job({
+                    "command": "file",
+                    "file_id": "private-telegram-file",
+                    "file_size": 1024,
+                    "caption": "/spatial 4 0.1",
+                    "media_kind": "audio",
+                    "effect_profile": profile,
+                })))
+            stop.set()
+
+    monkeypatch.setattr("el_ai.main.TelegramBridgeClient", lambda *_args, **_kwargs: bridge)
+    monkeypatch.setattr("el_ai.main.TelegramBridgeWorker", FakeBridgeWorker)
+    monkeypatch.setattr("el_ai.main.process_attachment_bytes", fake_processor)
+
+    asyncio.run(_run_cloudflare_bridge(settings))
+
+    assert [call[1]["effect_profile"] for call in processor_calls] == ["3d", "8d"]
+    assert [call[1]["caption"] for call in processor_calls] == ["/spatial", "/spatial"]
+    assert len(deliveries) == 2
+    assert [item[1]["filename"] for item in deliveries] == [
+        "spatial-3d-1.wav",
+        "spatial-8d-1.wav",
+    ]
+    assert all("موفقیت" in result for result in results)
+
+
+def test_cloudflare_bridge_rejects_malformed_audio_profile_before_download(tmp_path, monkeypatch):
+    settings = Settings(
+        telegram_bot_token=None,
+        owner_ids=frozenset({123}),
+        telegram_transport="cloudflare_bridge",
+        telegram_bridge_url="https://bridge.example.test",
+        telegram_bridge_shared_secret="x" * 40,
+        hub_integration_enabled=False,
+        local_agent_control_enabled=False,
+        state_dir=tmp_path,
+    )
+    downloads = []
+    processing = []
+    results = []
+
+    class FakeBridge:
+        async def download_file(self, _job):
+            downloads.append(True)
+            return b"ID3bounded-audio-fixture"
+
+    class FakeBridgeWorker:
+        def __init__(self, _bridge, handler):
+            self.handler = handler
+
+        async def run(self, stop):
+            results.append(await self.handler(_bridge_job({
+                "command": "file",
+                "file_id": "private-telegram-file",
+                "file_size": 1024,
+                "caption": "/spatial",
+                "media_kind": "audio",
+                "effect_profile": ["3d"],
+            })))
+            stop.set()
+
+    monkeypatch.setattr("el_ai.main.TelegramBridgeClient", lambda *_args, **_kwargs: FakeBridge())
+    monkeypatch.setattr("el_ai.main.TelegramBridgeWorker", FakeBridgeWorker)
+    monkeypatch.setattr("el_ai.main.process_attachment_bytes", lambda *_args, **_kwargs: processing.append(True))
+
+    asyncio.run(_run_cloudflare_bridge(settings))
+
+    assert downloads == []
+    assert processing == []
+    assert len(results) == 1
+    assert "معتبر" in results[0]
