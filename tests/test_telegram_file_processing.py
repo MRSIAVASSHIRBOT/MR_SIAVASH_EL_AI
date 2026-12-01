@@ -364,3 +364,57 @@ async def test_voice_field_is_spatialized_and_returned_as_wav_document():
     assert result == "delivered"
     assert len(api.documents) == 1
     assert api.documents[0][2] == "spatial-113.wav"
+
+
+
+def test_hrtf_attachment_is_owner_only_and_uses_configured_sofa(
+    monkeypatch, tmp_path
+):
+    from el_ai.telegram import file_processing
+
+    sofa_path = tmp_path / "owner-listener.sofa"
+    sofa_path.write_bytes(b"SOFA")
+    calls = []
+
+    def fake_hrtf(payload, configured_path, config):
+        calls.append((payload, configured_path, config))
+        return b"RIFF" + b"\x00" * 8 + b"WAVE"
+
+    monkeypatch.setattr(file_processing, "process_hrtf_audio_bytes", fake_hrtf)
+    payload = _wav_payload()
+
+    public_result = process_attachment_bytes(
+        payload,
+        update_id=114,
+        caption="/spatial hrtf",
+        hrtf_sofa_path=sofa_path,
+        is_owner=False,
+    )
+    assert public_result.document is None
+    assert "فقط برای مالک" in (public_result.message or "")
+    assert not calls
+
+    owner_result = process_attachment_bytes(
+        payload,
+        update_id=115,
+        caption="/spatial hrtf 6 10",
+        hrtf_sofa_path=sofa_path,
+        is_owner=True,
+    )
+    assert owner_result.document == b"RIFF" + b"\x00" * 8 + b"WAVE"
+    assert owner_result.filename == "hrtf-115.wav"
+    assert calls[0][1] == sofa_path
+    assert calls[0][2].rotation_seconds == 6.0
+    assert calls[0][2].elevation_degrees == 10.0
+
+
+def test_hrtf_attachment_rejects_missing_preconfigured_sofa(tmp_path):
+    result = process_attachment_bytes(
+        _wav_payload(),
+        update_id=116,
+        caption="/spatial hrtf",
+        hrtf_sofa_path=None,
+        is_owner=True,
+    )
+    assert result.document is None
+    assert "EL_AI_HRTF_SOFA_PATH" in (result.message or "")
