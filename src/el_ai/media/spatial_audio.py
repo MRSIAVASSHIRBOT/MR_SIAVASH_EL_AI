@@ -838,6 +838,7 @@ def process_hrtf_audio_bytes(
             max_file_bytes=settings.max_sofa_bytes,
             max_measurements=settings.max_measurements,
             max_hrir_samples=settings.max_hrir_samples,
+            max_hrir_memory_bytes=settings.max_hrir_memory_bytes,
         )
         estimated_hrir_length = int(
             math.ceil(
