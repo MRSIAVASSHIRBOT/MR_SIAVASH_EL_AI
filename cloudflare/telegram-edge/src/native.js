@@ -428,20 +428,23 @@ async function sendRichHtml(env, chatId, html, deps, replyMarkup = undefined) {
     rich_message: { html: String(html).slice(0, 28000), is_rtl: true },
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
   };
-  if (typeof deps?.sendRichMessage === "function") {
-    return deps.sendRichMessage(env, payload);
-  }
-  if (typeof deps?.telegramMethod === "function") {
-    return deps.telegramMethod(env, "sendRichMessage", payload);
-  }
   try {
+    if (typeof deps?.sendRichMessage === "function") {
+      return await deps.sendRichMessage(env, payload);
+    }
+    if (typeof deps?.telegramMethod === "function") {
+      return await deps.telegramMethod(env, "sendRichMessage", payload);
+    }
+    if (typeof deps?.sendMessage === "function") {
+      throw new Error("rich_message_transport_not_configured_in_test");
+    }
     return await callTelegramLookupApi(env, "sendRichMessage", payload, deps);
   } catch {
     const fallbackText = String(html)
-      .replace(/<\\/(p|h[1-6]|li|tr|details|summary|footer)>/gi, "\\n")
+      .replace(/<\/(p|h[1-6]|li|tr|details|summary|footer)>/gi, "\n")
       .replace(/<[^>]*>/g, " ")
       .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
-      .replace(/\\s+/g, " ").trim().slice(0, MAX_REPLY_CHARS);
+      .replace(/\s+/g, " ").trim().slice(0, MAX_REPLY_CHARS);
     await reply(env, chatId, fallbackText || "این گزارش در نسخه فعلی تلگرام قابل نمایش نیست.", deps, replyMarkup);
     return { fallback: true };
   }
@@ -493,7 +496,7 @@ async function sendDashboardWidget(env, message, deps) {
       html,
       caption: "✨ MR_SIAVASH_EL_AI · مرکز ابزارهای هوشمند",
       width: 640,
-      height: 610,
+      height: 600,
       allow_queries: true,
       chat_data: JSON.stringify({ version: 1, locale: "fa", viewer_id: message.userId }),
       reply_markup: { remove_keyboard: true },

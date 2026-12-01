@@ -66,9 +66,10 @@ Array.prototype.forEach.call(document.querySelectorAll("[data-action]"),function
 });
 document.getElementById("refresh").addEventListener("click",function(){ask("stats");});
 document.getElementById("hide").addEventListener("click",function(){result.classList.remove("show");status.textContent="آماده";});
-if(TelegramWidget&&typeof TelegramWidget.onEvent==="function"){
+if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.onEvent==="function"){
  TelegramWidget.onEvent("themeChanged",function(){status.textContent="پوسته بروزرسانی شد";});
 }
+if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function")TelegramWidget.ready();
 })();
 </script></body></html>\`;
 }
