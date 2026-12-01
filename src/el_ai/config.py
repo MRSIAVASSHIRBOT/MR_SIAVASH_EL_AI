@@ -66,7 +66,7 @@ def _local_sofa_path(raw: str | None) -> Path | None:
     except OSError as exc:
         raise ConfigurationError("EL_AI_HRTF_SOFA_PATH must point to an existing local SOFA file") from exc
     if not resolved.is_file() or resolved.suffix.casefold() != ".sofa":
-        raise ConfigurationError("EL_AI_HRTF_SOFA_PATH must point to a local .sofa file")
+        raise ConfigurationError("EL_AI_HRTF_SOFA_PATH must point to a local SOFA .sofa file")
     if resolved.stat().st_size > 256 * 1024 * 1024:
         raise ConfigurationError("EL_AI_HRTF_SOFA_PATH file must not exceed 256 MiB")
     return resolved
