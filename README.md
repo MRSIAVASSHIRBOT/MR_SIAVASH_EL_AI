@@ -119,6 +119,8 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/number +E164`: validate phone-number formatting only. It never identifies the subscriber, location, owner or active status.
 - `/sticker`: send a sticker to inspect its safe metadata and public pack title/count; file identifiers and creator identity are not disclosed.
 - `/menu`: show the owner's persistent command keyboard. Group chats remain outside the native runtime; group statistics require explicit Telegram admin access.
+- `/start` and `/menu`: open the native Telegram Widget dashboard in production private chats; Rich-message fallback and inline callback navigation remain available on unsupported clients.
+- `/telegram`: see current Bot API presentation features and feature availability. The Worker enables inline queries but does not silently change privacy or group settings.
 - `/hub`: check the paired Hub connection.
 - `/tasks [STATUS] [CURSOR]`: list this paired bot's tasks with bounded cursor-based pagination.
 - `/task TYPE | DESCRIPTION`: submit a task through Hub policy and idempotency controls.

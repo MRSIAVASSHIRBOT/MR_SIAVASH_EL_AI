@@ -434,7 +434,7 @@ test("webhook registration verifies Telegram's read-back before returning succes
   assert.ok(requests[1].url.endsWith("/getWebhookInfo"));
   assert.equal(requests[0].body.url, WEBHOOK_URL);
   assert.equal(requests[0].body.drop_pending_updates, false);
-  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query"]);
+  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query"]);
 });
 
 test("queues allowlisted owner Hub commands and rejects bridge-only unsupported commands", async () => {
@@ -1208,7 +1208,18 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
 
   await withRuntimeMocks({
     fetchImpl: async (input, init) => {
-      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      const url = String(input);
+      const method = url.split("/").pop();
+      const payload = JSON.parse(init.body);
+      telegramRequests.push({ url, method, payload });
+      if (method === "getWebhookInfo") {
+        return Response.json({ ok: true, result: {
+          url: env.TELEGRAM_WEBHOOK_URL,
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query"],
+        } });
+      }
+      if (method === "setMySettings") return Response.json({ ok: true, result: true });
+      if (method === "sendWidget") return Response.json({ ok: true, result: { message_id: 81 } });
       return Response.json({ ok: true, result: { message_id: 81 } });
     },
     logImpl: () => {},
@@ -1236,8 +1247,10 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(d1.processedUpdates.get(53001).state, "done");
     assert.equal(d1.jobs.size, 0);
-    assert.equal(telegramRequests.length, 1);
-    assert.match(telegramRequests[0].payload.text, /دستیار مستقل/);
+    assert.deepEqual(telegramRequests.map(request => request.method), ["getWebhookInfo", "setMySettings", "sendWidget"]);
+    assert.equal(telegramRequests[2].payload.chat_id, 123456789);
+    assert.equal(telegramRequests[2].payload.allow_queries, true);
+    assert.match(telegramRequests[2].payload.html, /MR_SIAVASH_EL_AI/);
   });
 });
 
@@ -1348,7 +1361,18 @@ test("native runtime keeps /start available when the bridge secret is missing", 
 
   await withRuntimeMocks({
     fetchImpl: async (input, init) => {
-      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      const url = String(input);
+      const method = url.split("/").pop();
+      const payload = JSON.parse(init.body);
+      telegramRequests.push({ url, method, payload });
+      if (method === "getWebhookInfo") {
+        return Response.json({ ok: true, result: {
+          url: env.TELEGRAM_WEBHOOK_URL,
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query"],
+        } });
+      }
+      if (method === "setMySettings") return Response.json({ ok: true, result: true });
+      if (method === "sendWidget") return Response.json({ ok: true, result: { message_id: 84 } });
       return Response.json({ ok: true, result: { message_id: 84 } });
     },
     logImpl: () => {},
@@ -1372,8 +1396,10 @@ test("native runtime keeps /start available when the bridge secret is missing", 
     assert.equal(response.status, 200);
     assert.equal(d1.jobs.size, 0);
     assert.equal(d1.processedUpdates.get(53004).state, "done");
-    assert.equal(telegramRequests.length, 1);
-    assert.match(telegramRequests[0].payload.text, /دستیار مستقل/);
+    assert.deepEqual(telegramRequests.map(request => request.method), ["getWebhookInfo", "setMySettings", "sendWidget"]);
+    assert.equal(telegramRequests[2].payload.chat_id, 123456789);
+    assert.equal(telegramRequests[2].payload.allow_queries, true);
+    assert.match(telegramRequests[2].payload.html, /MR_SIAVASH_EL_AI/);
   });
 });
 
@@ -1516,7 +1542,7 @@ test("minute reminder tick repairs a webhook missing callback_query updates", as
           url: WEBHOOK_URL,
           allowed_updates: webhookRead === 1
             ? ["message", "inline_query"]
-            : ["message", "inline_query", "callback_query"],
+            : ["message", "inline_query", "callback_query", "widget_query"],
         },
       });
     },
@@ -1530,7 +1556,7 @@ test("minute reminder tick repairs a webhook missing callback_query updates", as
     ["getWebhookInfo", "setWebhook", "getWebhookInfo"],
   );
   const registration = telegramRequests.find(request => request.method === "setWebhook");
-  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query"]);
+  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query", "widget_query"]);
   assert.ok(logs.some(line => line.includes("telegram_webhook_auto_registered")));
 });
 
