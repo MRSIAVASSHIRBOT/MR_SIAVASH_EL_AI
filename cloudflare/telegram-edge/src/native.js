@@ -1242,31 +1242,16 @@ async function handleOwnProfile(env, message, deps, statsOnly = false) {
       }
     }
   } catch { stats = null; }
-  const totalMessages = Number(stats?.total_messages || 0);
-  const lines = statsOnly ? ["📊 آمار گفت‌وگوی خصوصی با EL_AI"] : [
-    "👤 کارت اطلاعات حساب خودت",
-    "نام: " + ([profile.firstName, profile.lastName].filter(Boolean).join(" ") || "ثبت نشده"),
-    "نام کاربری: " + (profile.username ? "@" + profile.username : "تنظیم نشده"),
-    "شناسه عددی خودت: " + String(message.userId),
-    "زبان تلگرام: " + (profile.languageCode || "ارسال نشده"),
-    "تاریخ ساخت حساب: از Bot API قابل دریافت نیست.",
-    "",
-    "📊 آمار گفت‌وگوی خصوصی با EL_AI",
-  ];
-  if (stats) {
-    lines.push("پیام‌های ثبت‌شده شما: " + Number(stats.user_messages || 0));
-    lines.push("پاسخ‌های ثبت‌شده EL_AI: " + Number(stats.assistant_messages || 0));
-    lines.push("مجموع رکوردها: " + totalMessages);
-    lines.push("اولین رکورد: " + (stats.first_message_at ? formatUtcTimestamp(Number(stats.first_message_at)) : "هنوز ثبت نشده"));
-    lines.push("آخرین رکورد: " + (stats.last_message_at ? formatUtcTimestamp(Number(stats.last_message_at)) : "هنوز ثبت نشده"));
-  } else if (!message.isOwner && !historyEnabled) {
-    lines.push("آمار آرشیو هنوز فعال نیست؛ برای شروع شمارش و جست‌وجو، /history on را بفرست.");
-  } else {
-    lines.push("آمار فعلاً در دسترس نیست.");
-  }
-  lines.push("این داده‌ها فقط پیام‌های گفت‌وگوی همین حساب با EL_AI را پوشش می‌دهند؛ نه کل تلگرام، گروه‌ها یا حساب‌های دیگر.");
-  await reply(env, message.chatId, lines.join("\n"), deps);
-  return { status: "profile_shown", stored_messages: totalMessages, history_enabled: historyEnabled };
+  const html = statsOnly
+    ? buildStatsRichHtml(stats, historyEnabled)
+    : buildProfileRichHtml({ ...profile, id: message.userId }, stats, historyEnabled);
+  await sendRichHtml(env, message.chatId, html, deps);
+  return {
+    status: statsOnly ? "stats_shown" : "profile_shown",
+    stored_messages: Number(stats?.total_messages || 0),
+    history_enabled: historyEnabled,
+    presentation: "rich_message",
+  };
 }
 
 async function handleArchiveSearch(env, message, deps) {
@@ -1302,17 +1287,15 @@ async function handleArchiveSearch(env, message, deps) {
       if (index < 0) continue;
       const start = Math.max(0, index - 55);
       const excerpt = content.slice(start, Math.min(content.length, index + query.length + 105)).replace(/\s+/g, " ");
-      matches.push(
-        (row.role === "user" ? "شما" : "EL_AI") + " | " + formatUtcTimestamp(Number(row.created_at)) +
-        "\n" + (start > 0 ? "…" : "") + excerpt + (start + excerpt.length < content.length ? "…" : ""),
-      );
+      matches.push({
+        role: row.role,
+        excerpt: (start > 0 ? "…" : "") + excerpt + (start + excerpt.length < content.length ? "…" : ""),
+        timestamp: formatUtcTimestamp(Number(row.created_at)),
+      });
       if (matches.length >= MAX_ARCHIVE_SEARCH_RESULTS) break;
     }
-    const response = matches.length
-      ? "🔎 نتیجه جست‌وجو در آرشیو خصوصی همین حساب (" + matches.length + " مورد از حداکثر " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر):\n\n" + matches.join("\n\n")
-      : "در " + MAX_ARCHIVE_SEARCH_ROWS + " پیام اخیر آرشیو خصوصی همین حساب موردی پیدا نشد.";
-    await reply(env, message.chatId, response, deps);
-    return { status: "archive_search_completed", matches: matches.length };
+    await sendRichHtml(env, message.chatId, buildSearchRichHtml(query, matches), deps);
+    return { status: "archive_search_completed", matches: matches.length, presentation: "rich_message" };
   } catch {
     await reply(env, message.chatId, "خواندن آرشیو انجام نشد؛ داده‌ای خارج از محدوده خصوصی بررسی نشد.", deps);
     return { status: "archive_search_failed" };
@@ -1339,14 +1322,16 @@ async function handleGroupLookup(env, message, deps, requireAdmin = false) {
     const title = safeTelegramLabel(chat.title, 120) || "بدون عنوان";
     const username = typeof chat.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(chat.username)
       ? "@" + chat.username : "عمومی نیست";
+    const richChat = {
+      ...chat,
+      title,
+      username,
+      type: telegramChatTypeLabel(chat.type),
+      description: safeTelegramLabel(chat.description, 240),
+    };
     if (!requireAdmin) {
-      await reply(env, message.chatId,
-        "🔎 بررسی اطلاعات عمومی گروه/کانال\nعنوان: " + title +
-        "\nنام کاربری فعلی: " + username +
-        "\nنوع: " + telegramChatTypeLabel(chat.type) +
-        "\nاین بررسی فقط اطلاعات عمومی فعلی گروه/کانال را نشان می‌دهد؛ حساب‌های شخصی، تاریخچه نام‌های قبلی افراد و سوابق خصوصی جست‌وجو نمی‌شوند.",
-        deps);
-      return { status: "public_chat_resolved" };
+      await sendRichHtml(env, message.chatId, buildGroupRichHtml(richChat, null, null), deps);
+      return { status: "public_chat_resolved", presentation: "rich_message" };
     }
     const bot = await callTelegramLookupApi(env, "getMe", {}, deps);
     if (!Number.isSafeInteger(bot?.id) || bot.id <= 0) throw new Error("telegram_bot_identity_unavailable");
@@ -1365,20 +1350,8 @@ async function handleGroupLookup(env, message, deps, requireAdmin = false) {
       callTelegramLookupApi(env, "getChatAdministrators", { chat_id: chat.id }, deps),
     ]);
     const adminCount = Array.isArray(administrators) ? administrators.length : null;
-    const description = safeTelegramLabel(chat.description, 240);
-    const lines = [
-      "📊 گزارش گروه/کانال",
-      "عنوان: " + title,
-      "نام کاربری: " + username,
-      "نوع: " + telegramChatTypeLabel(chat.type),
-      "شناسه گروه/کانال: " + String(chat.id),
-      "تعداد اعضا: " + (Number.isSafeInteger(memberCount) && memberCount >= 0 ? memberCount : "نامشخص"),
-      "تعداد مدیران: " + (adminCount === null ? "نامشخص" : adminCount),
-    ];
-    if (description) lines.push("توضیحات: " + description);
-    lines.push("فقط شمار اعضا و مدیران گزارش شده؛ نام یا شناسه اعضا استخراج نشده است.");
-    await reply(env, message.chatId, lines.join("\n"), deps);
-    return { status: "group_info_shown", member_count: Number.isSafeInteger(memberCount) ? memberCount : null };
+    await sendRichHtml(env, message.chatId, buildGroupRichHtml(richChat, memberCount, adminCount), deps);
+    return { status: "group_info_shown", member_count: Number.isSafeInteger(memberCount) ? memberCount : null, presentation: "rich_message" };
   } catch {
     await reply(env, message.chatId, "اطلاعات گروه/کانال قابل دریافت نیست. دسترسی ربات، عمومی‌بودن مقصد و تنظیمات تلگرام را بررسی کن.", deps);
     return { status: "group_lookup_failed" };
@@ -1406,26 +1379,85 @@ async function handleStickerInfo(env, message, deps) {
   }
   let stickerSet = null;
   if (sticker.setName) {
-    try { stickerSet = await callTelegramLookupApi(env, "getStickerSet", { name: sticker.setName }, deps); }
-    catch { stickerSet = null; }
+    try {
+      const result = await callTelegramLookupApi(env, "getStickerSet", { name: sticker.setName }, deps);
+      stickerSet = {
+        title: result?.title,
+        count: Array.isArray(result?.stickers) ? result.stickers.length : 0,
+      };
+    } catch { stickerSet = null; }
   }
-  const lines = [
-    "🎨 مشخصات استیکر",
-    "ایموجی: " + (sticker.emoji || "ثبت نشده"),
-    "ابعاد: " + (sticker.width && sticker.height ? sticker.width + " × " + sticker.height : "نامشخص"),
-    "قالب: " + (sticker.isVideo ? "ویدئویی" : sticker.isAnimated ? "متحرک" : "ثابت"),
-    "شناسه بسته: " + (sticker.setName || "بدون بسته قابل‌شناسایی"),
-  ];
-  if (stickerSet) {
-    lines.push("عنوان بسته: " + (safeTelegramLabel(stickerSet.title, 120) || "ثبت نشده"));
-    lines.push("تعداد استیکرهای بسته: " + (Array.isArray(stickerSet.stickers) ? stickerSet.stickers.length : "نامشخص"));
-  } else if (sticker.setName) lines.push("اطلاعات بسته از Bot API دریافت نشد.");
-  lines.push("شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود؛ Bot API نیز هویت سازنده را در این پاسخ تضمین نمی‌کند.");
-  await reply(env, message.chatId, lines.join("\n"), deps);
-  return { status: "sticker_info_shown" };
+  await sendRichHtml(env, message.chatId, buildStickerRichHtml(sticker, stickerSet), deps);
+  return { status: "sticker_info_shown", presentation: "rich_message" };
+}
+
+
+function parseAiStreamPayload(line) {
+  if (typeof line !== "string" || !line.startsWith("data:")) return null;
+  const body = line.slice(5).trim();
+  if (!body || body === "[DONE]") return null;
+  try {
+    const value = JSON.parse(body);
+    if (typeof value?.response === "string") return value.response;
+    if (typeof value?.output_text === "string") return value.output_text;
+    const choice = value?.choices?.[0];
+    if (typeof choice?.delta?.content === "string") return choice.delta.content;
+    if (typeof choice?.text === "string") return choice.text;
+  } catch { return null; }
+  return null;
+}
+
+async function consumeAiStream(stream, onPartial) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let answer = "";
+  let lastDraftAt = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      buffer += decoder.decode(part.value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        if (line.trim() === "data: [DONE]") continue;
+        const token = parseAiStreamPayload(line);
+        if (!token) continue;
+        answer += token;
+        const now = Date.now();
+        if (onPartial && now - lastDraftAt >= 800 && answer.length <= MAX_REPLY_CHARS) {
+          lastDraftAt = now;
+          await onPartial(answer);
+        }
+      }
+    }
+    const finalToken = parseAiStreamPayload(buffer);
+    if (finalToken) answer += finalToken;
+    if (onPartial && answer && lastDraftAt === 0) await onPartial(answer);
+    return answer.trim();
+  } finally {
+    try { reader.releaseLock(); } catch { /* stream already released */ }
+  }
+}
+
+async function runModelWithStreaming(env, model, input, onPartial, deps) {
+  if (typeof deps?.runAIStream === "function") {
+    const result = await deps.runAIStream(env, model, input);
+    if (typeof result === "string") return result.trim();
+    if (result && typeof result.getReader === "function") return consumeAiStream(result, onPartial);
+    return extractAiText(result);
+  }
+  if (typeof deps?.runAI === "function") return extractAiText(await deps.runAI(env, model, input));
+  if (!env.AI || typeof env.AI.run !== "function") throw new Error("workers_ai_not_configured");
+  const stream = await env.AI.run(model, { ...input, stream: true });
+  return stream && typeof stream.getReader === "function"
+    ? consumeAiStream(stream, onPartial)
+    : extractAiText(stream);
 }
 
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
+  if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
   if (inlineQuery) {
     const results = buildNativeInlineResults(inlineQuery.query);
@@ -1438,7 +1470,6 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 
   const { command } = parseNativeCommand(message.text);
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
-  if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   if (command === "/start") return sendDashboardWidget(env, message, deps);
   if (command === "/help") {
     const publicHelp = [
@@ -1569,13 +1600,15 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     : "@cf/meta/llama-3.2-3b-instruct";
   let answer;
   try {
-    const result = await runModel(
+    const draftId = Math.max(1, (Number(message.updateId || Date.now()) % 2147483646) + 1);
+    answer = await runModelWithStreaming(
       env,
       model,
       { messages: buildAiMessages(history, message.text), max_tokens: 700, temperature: 0.6 },
+      async (partial) => { await sendRichDraft(env, message.chatId, draftId, partial, deps); },
       deps,
     );
-    answer = extractAiText(result).slice(0, MAX_REPLY_CHARS);
+    answer = String(answer || "").slice(0, MAX_REPLY_CHARS);
     if (!answer) throw new Error("model_response_empty");
   } catch {
     await reply(env, message.chatId, "سرویس هوش مصنوعی فعلاً در دسترس نیست؛ پیام ذخیره نشد و پاسخی هم جعل نمی‌کنم.", deps);
@@ -1600,8 +1633,8 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   }
 
   // Public messages are stored only after the user explicitly enables /history on.
-  await reply(env, message.chatId, answer, deps);
-  return { status: "replied" };
+  await sendRichHtml(env, message.chatId, buildAssistantRichHtml(answer), deps);
+  return { status: "replied", presentation: "rich_message" };
 }
 
 export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, options = {}) {
