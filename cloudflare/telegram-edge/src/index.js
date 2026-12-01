@@ -652,12 +652,14 @@ async function telegramCall(env, method, payload) {
   return data.result;
 }
 
-async function sendMessage(env, chatId, text) {
-  await telegramCall(env, "sendMessage", {
+async function sendMessage(env, chatId, text, replyMarkup = undefined) {
+  const payload = {
     chat_id: chatId,
     text: String(text).slice(0, 4000),
     disable_web_page_preview: true,
-  });
+  };
+  if (replyMarkup !== undefined) payload.reply_markup = replyMarkup;
+  await telegramCall(env, "sendMessage", payload);
 }
 
 async function registerWebhook(env) {
@@ -666,7 +668,7 @@ async function registerWebhook(env) {
   const registered = await telegramCall(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ["message", "inline_query"],
+    allowed_updates: ["message", "inline_query", "callback_query"],
     drop_pending_updates: false,
   });
   if (registered !== true) throw new Error("Telegram did not confirm webhook registration");
@@ -753,6 +755,167 @@ async function enqueueJob(env, updateId, chatId, userId, payload) {
   return Boolean(existing);
 }
 
+const AUDIO_CHOICE_TTL_SECONDS = 600;
+
+async function createAudioChoice(env, update, userId, chatId, attachment) {
+  const existing = await env.DB.prepare(
+    "SELECT request_id, state, expires_at FROM telegram_audio_choices WHERE original_update_id = ?",
+  ).bind(update.update_id).first();
+  const now = Math.floor(Date.now() / 1000);
+  if (existing) {
+    if (existing.state === "pending" && Number(existing.expires_at) > now) {
+      return existing.request_id;
+    }
+    return null;
+  }
+
+  const requestId = crypto.randomUUID();
+  const encrypted = await encryptPayload({
+    file_id: attachment.file_id,
+    file_size: attachment.file_size,
+    caption: attachment.caption,
+    media_kind: attachment.media_kind,
+  }, env);
+  const inserted = await env.DB.prepare(
+    "INSERT OR IGNORE INTO telegram_audio_choices " +
+    "(request_id, original_update_id, chat_id, telegram_user_id, payload_ciphertext, state, selected_profile, queued_update_id, expires_at, created_at, updated_at) " +
+    "VALUES (?, ?, ?, ?, ?, 'pending', NULL, NULL, unixepoch()+?, unixepoch(), unixepoch())",
+  ).bind(
+    requestId,
+    update.update_id,
+    chatId,
+    userId,
+    encrypted,
+    AUDIO_CHOICE_TTL_SECONDS,
+  ).run();
+  if (Number(inserted.meta?.changes || 0) > 0) return requestId;
+
+  // A concurrent retry may have inserted the same original update first.
+  const raced = await env.DB.prepare(
+    "SELECT request_id, state, expires_at FROM telegram_audio_choices WHERE original_update_id = ?",
+  ).bind(update.update_id).first();
+  if (raced?.state === "pending" && Number(raced.expires_at) > now) return raced.request_id;
+  return null;
+}
+
+async function answerAudioChoiceCallback(env, callbackId, text, showAlert = false) {
+  if (typeof callbackId !== "string" || callbackId.length < 1 || callbackId.length > 256) return;
+  await telegramCall(env, "answerCallbackQuery", {
+    callback_query_id: callbackId,
+    text: String(text).slice(0, 180),
+    show_alert: showAlert,
+  });
+}
+
+async function handleAudioChoiceCallback(env, update) {
+  const callback = update?.callback_query;
+  if (!callback || typeof callback !== "object") return false;
+  const callbackId = callback.id;
+  const data = typeof callback.data === "string" ? callback.data : "";
+  const match = /^aud1:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):(3d|8d)$/i.exec(data);
+  if (!match) {
+    await answerAudioChoiceCallback(env, callbackId, "این دکمه معتبر یا فعال نیست.", true);
+    return true;
+  }
+
+  const requestId = match[1];
+  const profile = match[2].toLowerCase();
+  const userId = Number(callback.from?.id);
+  const chat = callback.message?.chat;
+  const chatId = Number(chat?.id);
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId !== Number(env.ALLOWED_TELEGRAM_USER_ID) ||
+    chat?.type !== "private" ||
+    chatId !== userId
+  ) {
+    await answerAudioChoiceCallback(env, callbackId, "این انتخاب فقط برای مالک و در گفت‌وگوی خصوصی مجاز است.", true);
+    return true;
+  }
+  if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
+    await answerAudioChoiceCallback(env, callbackId, "پردازش فایل فعلاً پیکربندی نشده است.", true);
+    return true;
+  }
+
+  const choice = await env.DB.prepare(
+    "SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, expires_at " +
+    "FROM telegram_audio_choices WHERE request_id = ?",
+  ).bind(requestId).first();
+  if (
+    !choice ||
+    Number(choice.chat_id) !== chatId ||
+    Number(choice.telegram_user_id) !== userId
+  ) {
+    await answerAudioChoiceCallback(env, callbackId, "درخواست صوتی پیدا نشد یا به این حساب تعلق ندارد.", true);
+    return true;
+  }
+  if (choice.state !== "pending" || Number(choice.expires_at) <= Math.floor(Date.now() / 1000)) {
+    await answerAudioChoiceCallback(env, callbackId, "مهلت این انتخاب تمام شده یا قبلاً استفاده شده است.", true);
+    return true;
+  }
+
+  let attachment;
+  try {
+    attachment = await decryptPayload(choice.payload_ciphertext, env);
+  } catch {
+    await answerAudioChoiceCallback(env, callbackId, "اطلاعات فایل قابل بازیابی نیست؛ فایل را دوباره بفرست.", true);
+    return true;
+  }
+  if (
+    !attachment ||
+    typeof attachment !== "object" ||
+    Array.isArray(attachment) ||
+    Object.keys(attachment).sort().join(",") !== "caption,file_id,file_size,media_kind" ||
+    !["audio", "voice"].includes(attachment.media_kind) ||
+    typeof attachment.file_id !== "string" ||
+    attachment.file_id.length < 1 ||
+    attachment.file_id.length > 1024 ||
+    attachment.file_id !== attachment.file_id.trim() ||
+    /[\s\x00-\x1f\x7f]/.test(attachment.file_id) ||
+    (attachment.file_size !== null &&
+      (!Number.isSafeInteger(attachment.file_size) || attachment.file_size < 0 || attachment.file_size > MAX_BRIDGE_FILE_BYTES)) ||
+    typeof attachment.caption !== "string" ||
+    attachment.caption.length > 1024
+  ) {
+    await answerAudioChoiceCallback(env, callbackId, "اطلاعات فایل معتبر نیست؛ فایل را دوباره بفرست.", true);
+    return true;
+  }
+
+  const claimed = await env.DB.prepare(
+    "UPDATE telegram_audio_choices SET state='queued', selected_profile=?, queued_update_id=?, updated_at=unixepoch() " +
+    "WHERE request_id=? AND chat_id=? AND telegram_user_id=? AND state='pending' AND expires_at>unixepoch()",
+  ).bind(profile, update.update_id, requestId, chatId, userId).run();
+  if (Number(claimed.meta?.changes || 0) === 0) {
+    await answerAudioChoiceCallback(env, callbackId, "این درخواست هم‌اکنون استفاده شده یا منقضی است.", true);
+    return true;
+  }
+
+  const queued = await enqueueJob(env, update.update_id, chatId, userId, {
+    command: "file",
+    file_id: attachment.file_id,
+    file_size: attachment.file_size,
+    caption: attachment.caption,
+    media_kind: attachment.media_kind,
+    effect_profile: profile,
+  });
+  if (!queued) {
+    await env.DB.prepare(
+      "UPDATE telegram_audio_choices SET state='pending', selected_profile=NULL, queued_update_id=NULL, updated_at=unixepoch() " +
+      "WHERE request_id=? AND queued_update_id=? AND state='queued'",
+    ).bind(requestId, update.update_id).run();
+    await answerAudioChoiceCallback(env, callbackId, "صف پردازش پر است؛ کمی بعد دوباره انتخاب کن.", true);
+    return true;
+  }
+
+  await answerAudioChoiceCallback(env, callbackId, "انتخاب ثبت شد.");
+  await sendMessage(
+    env,
+    chatId,
+    "انتخاب " + profile.toUpperCase() + " ثبت شد. فایل برای پردازش به صف EL_AI رفت و نتیجه در همین گفتگو ارسال می‌شود.",
+  );
+  return true;
+}
+
 async function readQueueSummary(env) {
   const row = await env.DB.prepare(
     "SELECT COALESCE(SUM(CASE WHEN quarantined_at IS NULL AND state IN ('pending','leased','sending') THEN 1 ELSE 0 END), 0) AS active_count, COALESCE(SUM(CASE WHEN quarantined_at IS NULL AND state='pending' THEN 1 ELSE 0 END), 0) AS pending_count, COALESCE(SUM(CASE WHEN quarantined_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS quarantined_count, MIN(CASE WHEN quarantined_at IS NULL AND state='pending' THEN created_at END) AS oldest_pending_at FROM telegram_jobs",
@@ -824,6 +987,26 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
     await sendMessage(env, chatId, "پردازش فایل از طریق اتصال محلی در حال حاضر پیکربندی نشده است؛ فایل وارد صف نشد.");
     return true;
   }
+  if (attachment.media_kind === "audio" || attachment.media_kind === "voice") {
+    const requestId = await createAudioChoice(env, update, userId, chatId, attachment);
+    if (!requestId) {
+      await sendMessage(env, chatId, "این درخواست صوتی قبلاً استفاده شده یا مهلتش تمام شده است؛ فایل را دوباره بفرست.");
+      return true;
+    }
+    await sendMessage(
+      env,
+      chatId,
+      "فایل صوتی دریافت شد. حالت پردازش را انتخاب کن:",
+      {
+        inline_keyboard: [[
+          { text: "3D", callback_data: "aud1:" + requestId + ":3d" },
+          { text: "8D", callback_data: "aud1:" + requestId + ":8d" },
+        ]],
+      },
+    );
+    return true;
+  }
+
   const queued = await enqueueJob(env, update.update_id, chatId, userId, {
     command: "file",
     file_id: attachment.file_id,
@@ -1207,7 +1390,9 @@ export default {
         claim = await claimUpdate(env, update.update_id);
         if (claim === "done") return json({ ok: true, duplicate: true });
         if (claim === "busy") return json({ error: "update_in_progress" }, 503);
-        if (env.TELEGRAM_RUNTIME_MODE === "native") {
+        if (update.callback_query) {
+          await handleAudioChoiceCallback(env, update);
+        } else if (env.TELEGRAM_RUNTIME_MODE === "native") {
           const delegated = await handleNativeBridgeCommand(env, update);
           if (!delegated) await handleNativeTelegramUpdate(env, update);
         } else if (update.inline_query) {
@@ -1278,6 +1463,7 @@ export default {
         env.DB.prepare("DELETE FROM telegram_processed_updates WHERE state='done' AND processed_at < unixepoch()-604800").run(),
         env.DB.prepare("DELETE FROM telegram_jobs WHERE state='done' AND updated_at < unixepoch()-604800").run(),
         env.DB.prepare("DELETE FROM bridge_nonces WHERE expires_at < unixepoch()").run(),
+        env.DB.prepare("DELETE FROM telegram_audio_choices WHERE expires_at < unixepoch()-604800").run(),
       ]);
     }
     if (env.TELEGRAM_RUNTIME_MODE === "native") {
