@@ -106,7 +106,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
   return [
     "<h1>👤 پروفایل کاربری</h1>",
     "<p><b>" + name + "</b> · " + username + "</p>",
-    "<table bordered striped><tr><td>شناسه عددی خودت:</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام:</td><td>" + language + "</td></tr><tr><td>تاریخ ساخت حساب</td><td>از Bot API قابل دریافت نیست</td></tr></table>",
+    "<table bordered striped><tr><td>شناسه عددی خودت:</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام:</td><td>" + language + "</td></tr><tr><td>تاریخ ساخت حساب:</td><td>از Bot API قابل دریافت نیست</td></tr></table>",
     "<h2>📊 آمار فعالیت در EL_AI</h2>",
     archiveRows,
     "<details><summary>جزئیات زمان‌بندی</summary><p>اولین رکورد: " + first + "</p><p>آخرین رکورد: " + last + "</p></details>",
