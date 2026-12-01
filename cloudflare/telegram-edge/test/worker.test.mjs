@@ -434,6 +434,7 @@ test("webhook registration verifies Telegram's read-back before returning succes
   assert.ok(requests[1].url.endsWith("/getWebhookInfo"));
   assert.equal(requests[0].body.url, WEBHOOK_URL);
   assert.equal(requests[0].body.drop_pending_updates, false);
+  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query"]);
 });
 
 test("queues allowlisted owner Hub commands and rejects bridge-only unsupported commands", async () => {
@@ -1611,4 +1612,58 @@ test("Bot API accepts a successful HTTP response in manual redirect mode", async
   assert.equal(calls.length, 1);
   assert.equal(calls[0].redirect, "manual");
   assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
+});
+
+
+test("webhook dispatches inline queries to the native inline answer path", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  const requests = [];
+  const update = {
+    update_id: 59001,
+    inline_query: {
+      id: "inline-webhook-59001",
+      from: { id: 987654321 },
+      query: "سلام از وبهوک",
+      offset: "",
+      chat_type: "group",
+    },
+  };
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      requests.push({ url, body: JSON.parse(init.body) });
+      if (url.endsWith("/answerInlineQuery")) {
+        return Response.json({ ok: true, result: true });
+      }
+      throw new Error("unexpected Telegram API method");
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(
+      new Request("https://edge.test/telegram/webhook", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+        },
+        body: JSON.stringify(update),
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+  });
+
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].url.endsWith("/answerInlineQuery"));
+  assert.equal(requests[0].body.inline_query_id, "inline-webhook-59001");
+  assert.equal(requests[0].body.cache_time, 0);
+  assert.equal(requests[0].body.is_personal, true);
+  assert.equal(
+    requests[0].body.results[0].input_message_content.message_text,
+    "سلام از وبهوک",
+  );
 });

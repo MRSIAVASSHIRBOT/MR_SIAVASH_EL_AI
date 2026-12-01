@@ -165,12 +165,17 @@ class TelegramBotAPI:
         timeout: int,
         include_business_updates: bool = False,
         include_callback_queries: bool = False,
+        include_inline_queries: bool = False,
     ) -> list[dict[str, Any]]:
         if type(include_business_updates) is not bool:
             raise ValueError("Telegram Business update selection must be a boolean")
         if type(include_callback_queries) is not bool:
             raise ValueError("Telegram callback update selection must be a boolean")
+        if type(include_inline_queries) is not bool:
+            raise ValueError("Telegram inline query selection must be a boolean")
         allowed_updates = ["message"]
+        if include_inline_queries:
+            allowed_updates.append("inline_query")
         if include_callback_queries:
             allowed_updates.append("callback_query")
         if include_business_updates:
@@ -191,6 +196,85 @@ class TelegramBotAPI:
             raise TelegramAPIError("Telegram returned an invalid update collection")
         return result
 
+
+    async def answer_inline_query(
+        self,
+        inline_query_id: str,
+        results: list[dict[str, Any]],
+        *,
+        cache_time: int = 0,
+        is_personal: bool = True,
+        next_offset: str | None = None,
+    ) -> Any:
+        """Return bounded text-article results for one Telegram inline query."""
+        if (
+            not isinstance(inline_query_id, str)
+            or not 1 <= len(inline_query_id) <= 256
+            or inline_query_id != inline_query_id.strip()
+            or any(character.isspace() for character in inline_query_id)
+        ):
+            raise ValueError("Telegram inline query ID is invalid")
+        if not isinstance(results, list) or len(results) > 50:
+            raise ValueError("Telegram inline results must contain at most 50 entries")
+        normalized: list[dict[str, Any]] = []
+        for result in results:
+            if (
+                not isinstance(result, dict)
+                or not {"type", "id", "title", "input_message_content"} <= set(result)
+                or not set(result) <= {
+                    "type", "id", "title", "description", "input_message_content"
+                }
+                or result.get("type") != "article"
+            ):
+                raise ValueError("Telegram inline article result is invalid")
+            result_id = result.get("id")
+            title = result.get("title")
+            content = result.get("input_message_content")
+            description = result.get("description")
+            if (
+                not isinstance(result_id, str)
+                or not 1 <= len(result_id.encode("utf-8")) <= 64
+                or not isinstance(title, str)
+                or not title.strip()
+                or _utf16_length(title) > 128
+                or not isinstance(content, dict)
+                or set(content) != {"message_text"}
+                or not isinstance(content.get("message_text"), str)
+                or not content["message_text"]
+                or _utf16_length(content["message_text"]) > 4096
+                or (
+                    description is not None
+                    and (
+                        not isinstance(description, str)
+                        or _utf16_length(description) > 256
+                    )
+                )
+            ):
+                raise ValueError("Telegram inline article fields are invalid")
+            item: dict[str, Any] = {
+                "type": "article",
+                "id": result_id,
+                "title": title.strip(),
+                "input_message_content": {"message_text": content["message_text"]},
+            }
+            if description is not None:
+                item["description"] = description
+            normalized.append(item)
+        if isinstance(cache_time, bool) or not isinstance(cache_time, int) or not 0 <= cache_time <= 3600:
+            raise ValueError("Telegram inline cache time is invalid")
+        if type(is_personal) is not bool:
+            raise ValueError("Telegram inline personal-cache flag must be boolean")
+        payload: dict[str, Any] = {
+            "inline_query_id": inline_query_id,
+            "results": normalized,
+            "cache_time": cache_time,
+            "is_personal": is_personal,
+        }
+        if next_offset is not None:
+            if not isinstance(next_offset, str) or len(next_offset.encode("utf-8")) > 64:
+                raise ValueError("Telegram inline next offset is invalid")
+            payload["next_offset"] = next_offset
+        return await self.call("answerInlineQuery", payload)
 
     async def answer_callback_query(
         self,

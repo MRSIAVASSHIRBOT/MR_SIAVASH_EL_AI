@@ -807,3 +807,97 @@ async def test_send_document_rejects_mismatched_magic_and_unsupported_extensions
     with pytest.raises(ValueError, match="filename"):
         await api.send_document(900, b"payload", filename="output.exe")
     await api.close()
+
+
+@pytest.mark.asyncio
+async def test_get_updates_subscribes_to_inline_queries_only_when_opted_in():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.read()))
+        return httpx.Response(200, json={"ok": True, "result": []})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    await api.get_updates(offset=None, timeout=1)
+    await api.get_updates(offset=None, timeout=1, include_inline_queries=True)
+    assert calls[0]["allowed_updates"] == ["message"]
+    assert calls[1]["allowed_updates"] == ["message", "inline_query"]
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_get_updates_rejects_non_boolean_inline_subscription():
+    api = TelegramBotAPI("123:abcdefghijklmnop")
+    with pytest.raises(ValueError, match="inline query selection"):
+        await api.get_updates(offset=None, timeout=1, include_inline_queries=1)
+    await api.close()
+
+
+@pytest.mark.asyncio
+async def test_answer_inline_query_sends_personal_text_articles():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, json.loads(request.read())))
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    result = await api.answer_inline_query(
+        "inline-1",
+        [{
+            "type": "article",
+            "id": "text-1",
+            "title": "ارسال متن",
+            "description": "متن",
+            "input_message_content": {"message_text": "سلام"},
+        }],
+        cache_time=0,
+        is_personal=True,
+    )
+    assert result is True
+    assert calls == [(
+        "/bot123:abcdefghijklmnop/answerInlineQuery",
+        {
+            "inline_query_id": "inline-1",
+            "results": [{
+                "type": "article",
+                "id": "text-1",
+                "title": "ارسال متن",
+                "description": "متن",
+                "input_message_content": {"message_text": "سلام"},
+            }],
+            "cache_time": 0,
+            "is_personal": True,
+        },
+    )]
+    await api.close()
+
+
+@pytest.mark.parametrize(
+    "query_id,results,kwargs",
+    [
+        ("", [], {}),
+        ("bad id", [], {}),
+        ("q" * 257, [], {}),
+        ("ok", [{}], {}),
+        ("ok", [{"type": "photo", "id": "x", "title": "t", "input_message_content": {"message_text": "x"}}], {}),
+        ("ok", [{"type": "article", "id": "x" * 65, "title": "t", "input_message_content": {"message_text": "x"}}], {}),
+        ("ok", [{"type": "article", "id": "x", "title": "t", "input_message_content": {"message_text": "x" * 4097}}], {}),
+        ("ok", [], {"cache_time": True}),
+        ("ok", [], {"is_personal": 1}),
+        ("ok", [], {"next_offset": "x" * 65}),
+    ],
+)
+@pytest.mark.asyncio
+async def test_answer_inline_query_rejects_invalid_values_before_network_io(query_id, results, kwargs):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    api = TelegramBotAPI("123:abcdefghijklmnop", transport=httpx.MockTransport(handler))
+    with pytest.raises(ValueError):
+        await api.answer_inline_query(query_id, results, **kwargs)
+    assert calls == []
+    await api.close()

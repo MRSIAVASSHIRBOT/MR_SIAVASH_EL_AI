@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  authorizeNativeInlineQuery,
   authorizeNativeMessage,
   buildAiMessages,
   decryptConversationPayload,
@@ -345,4 +346,54 @@ test("native Telegram sender rejects redirects without following or forwarding c
   assert.equal(calls.length, 1);
   assert.equal(calls[0].redirect, "manual");
   assert.ok(calls[0].url.includes("/bot123456:"));
+});
+
+
+test("authorizes bounded public inline queries without private chat or owner memory", () => {
+  const parsed = authorizeNativeInlineQuery({
+    update_id: 590,
+    inline_query: {
+      id: "inline-query-590",
+      from: { id: 987654321, username: "ignored" },
+      query: "سلام دنیا",
+      offset: "",
+      chat_type: "group",
+      location: { latitude: 51, longitude: 9 },
+    },
+  });
+  assert.deepEqual(parsed, {
+    queryId: "inline-query-590",
+    userId: 987654321,
+    query: "سلام دنیا",
+    offset: "",
+  });
+  assert.equal(authorizeNativeInlineQuery({ inline_query: { ...{id:"bad"}, from:{id:1}, query:"x".repeat(257) } }), null);
+  assert.equal(authorizeNativeInlineQuery({ inline_query: { id:"bad", from:{id:0}, query:"x" } }), null);
+});
+
+
+test("answers inline text queries without reading or persisting private conversation history", async () => {
+  const db = new MemoryD1();
+  const env = environment(db);
+  const answers = [];
+  const result = await handleNativeTelegramUpdate(env, {
+    update_id: 591,
+    inline_query: {
+      id: "inline-query-591",
+      from: { id: 987654321 },
+      query: "  سلام دنیا  ",
+      offset: "",
+    },
+  }, {
+    answerInlineQuery: async (_env, payload) => answers.push(payload),
+  });
+  assert.deepEqual(result, { status: "inline_answered", result_count: 2 });
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].inline_query_id, "inline-query-591");
+  assert.equal(answers[0].cache_time, 0);
+  assert.equal(answers[0].is_personal, true);
+  assert.equal(answers[0].results[0].input_message_content.message_text, "سلام دنیا");
+  assert.equal(answers[0].results[1].input_message_content.message_text, "«سلام دنیا»");
+  assert.equal(db.conversationReads, 0);
+  assert.equal(db.messages.length, 0);
 });

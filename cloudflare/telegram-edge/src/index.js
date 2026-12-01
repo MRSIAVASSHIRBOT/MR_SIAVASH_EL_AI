@@ -660,7 +660,7 @@ async function registerWebhook(env) {
   const registered = await telegramCall(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ["message"],
+    allowed_updates: ["message", "inline_query"],
     drop_pending_updates: false,
   });
   if (registered !== true) throw new Error("Telegram did not confirm webhook registration");
@@ -1202,6 +1202,9 @@ export default {
         if (env.TELEGRAM_RUNTIME_MODE === "native") {
           const delegated = await handleNativeBridgeCommand(env, update);
           if (!delegated) await handleNativeTelegramUpdate(env, update);
+        } else if (update.inline_query) {
+          // Inline queries are independent of the legacy message bridge.
+          await handleNativeTelegramUpdate(env, update);
         } else {
           await handleTelegramMessage(env, update);
         }

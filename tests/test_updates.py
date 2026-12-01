@@ -469,3 +469,57 @@ def test_parser_rejects_oversized_media_caption():
     })
     assert parsed.message is None
     assert parsed.ignored_reason == "invalid_text"
+
+
+def test_parser_projects_inline_query_without_profile_or_location_data():
+    parsed = parse_telegram_update({
+        "update_id": 510,
+        "inline_query": {
+            "id": "inline-query-510",
+            "from": {"id": 123, "username": "ignored"},
+            "query": "سلام دنیا",
+            "offset": "",
+            "chat_type": "group",
+            "location": {"latitude": 51.0, "longitude": 9.0},
+        },
+    })
+    assert parsed.event_type == "inline_query"
+    assert parsed.message is None
+    assert parsed.inline_query == {
+        "id": "inline-query-510",
+        "from": {"id": 123},
+        "query": "سلام دنیا",
+        "offset": "",
+    }
+
+
+@pytest.mark.parametrize(
+    "inline_query",
+    [
+        None,
+        {},
+        {"id": "query", "from": {"id": True}, "query": "hello"},
+        {"id": "query", "from": {"id": 123}, "query": "x" * 257},
+        {"id": "query", "from": {"id": 123}, "query": "bad\x00query"},
+        {"id": "query", "from": {"id": 123}, "query": "hello", "offset": "x" * 65},
+    ],
+)
+def test_parser_ignores_invalid_inline_query_without_losing_update_id(inline_query):
+    parsed = parse_telegram_update({"update_id": 511, "inline_query": inline_query})
+    assert parsed.update_id == 511
+    assert parsed.event_type == "inline_query"
+    assert parsed.inline_query is None
+    assert parsed.ignored_reason == "invalid_inline_query"
+
+
+def test_inline_query_must_be_the_only_update_variant():
+    with pytest.raises(TelegramUpdateError, match="multiple event variants"):
+        parse_telegram_update({
+            "update_id": 512,
+            "inline_query": {
+                "id": "inline-query-512",
+                "from": {"id": 123},
+                "query": "hello",
+            },
+            "message": {"chat": {"id": 123, "type": "private"}, "text": "hello"},
+        })

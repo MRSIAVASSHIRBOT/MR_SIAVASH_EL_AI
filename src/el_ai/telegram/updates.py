@@ -21,6 +21,7 @@ class ParsedTelegramUpdate:
     event_type: str = "unsupported"
     business_event: dict[str, object] | None = None
     callback_query: dict[str, object] | None = None
+    inline_query: dict[str, object] | None = None
 
 
 _CHAT_TYPES = frozenset({"private", "group", "supergroup", "channel"})
@@ -70,6 +71,7 @@ _BUSINESS_MEDIA_FIELDS = (
 
 _RECOGNIZED_UPDATE_FIELDS = (
     "message",
+    "inline_query",
     "callback_query",
     "business_connection",
     "business_message",
@@ -319,6 +321,42 @@ def _normalize_callback_query(value: object) -> dict[str, object] | None:
     return normalized
 
 
+
+def _normalize_inline_query(value: object) -> dict[str, object] | None:
+    """Project a Telegram inline query without carrying unrelated profile/location data."""
+    if not isinstance(value, dict):
+        return None
+    query_id = value.get("id")
+    sender = value.get("from")
+    query = value.get("query")
+    offset = value.get("offset", "")
+    if (
+        not isinstance(query_id, str)
+        or not 1 <= len(query_id) <= 256
+        or query_id != query_id.strip()
+        or any(character.isspace() for character in query_id)
+        or not isinstance(sender, dict)
+        or not _positive_integer(sender.get("id"))
+        or not isinstance(query, str)
+        or len(query) > 256
+        or any(ord(character) < 32 or ord(character) == 127 for character in query)
+        or not isinstance(offset, str)
+    ):
+        return None
+    try:
+        if len(offset.encode("utf-8")) > 64:
+            return None
+    except UnicodeEncodeError:
+        return None
+    return {
+        "id": query_id,
+        "from": {"id": sender["id"]},
+        "query": query,
+        "offset": offset,
+    }
+
+
+
 def _normalize_file_metadata(value: object) -> dict[str, object] | None:
     """Keep only the file ID and bounded size metadata needed by the file adapter."""
     if not isinstance(value, dict):
@@ -454,6 +492,22 @@ def parse_telegram_update(value: object) -> ParsedTelegramUpdate:
             )
         return ParsedTelegramUpdate(update_id, normalized, event_type="message")
 
+
+    if field_name == "inline_query":
+        normalized_inline = _normalize_inline_query(value.get(field_name))
+        if normalized_inline is None:
+            return ParsedTelegramUpdate(
+                update_id,
+                None,
+                "invalid_inline_query",
+                event_type="inline_query",
+            )
+        return ParsedTelegramUpdate(
+            update_id,
+            None,
+            event_type="inline_query",
+            inline_query=normalized_inline,
+        )
 
     if field_name == "callback_query":
         normalized_callback = _normalize_callback_query(value.get(field_name))
