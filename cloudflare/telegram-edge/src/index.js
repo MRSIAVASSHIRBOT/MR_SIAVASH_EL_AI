@@ -670,7 +670,7 @@ async function registerWebhook(env) {
   const registered = await telegramCall(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"],
+    allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"],
     drop_pending_updates: false,
   });
   if (registered !== true) throw new Error("Telegram did not confirm webhook registration");
@@ -1785,10 +1785,13 @@ export default {
       const callbackUpdatesEnabled =
         Array.isArray(info?.allowed_updates) &&
         info.allowed_updates.includes("callback_query");
+      const sharedWidgetUpdatesEnabled =
+        Array.isArray(info?.allowed_updates) &&
+        info.allowed_updates.includes("shared_widget_query");
       const stopUpdatesEnabled =
         Array.isArray(info?.allowed_updates) &&
         info.allowed_updates.includes("stopped_message_generation");
-      if (info?.url !== webhookUrl || !callbackUpdatesEnabled || !stopUpdatesEnabled) {
+      if (info?.url !== webhookUrl || !callbackUpdatesEnabled || !sharedWidgetUpdatesEnabled || !stopUpdatesEnabled) {
         await registerWebhook(env);
         console.log(JSON.stringify({ event: "telegram_webhook_auto_registered" }));
       } else {
