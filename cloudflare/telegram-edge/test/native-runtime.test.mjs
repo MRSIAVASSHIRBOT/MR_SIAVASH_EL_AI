@@ -2663,7 +2663,7 @@ test("ephemeral media rejects fields unsupported by the selected send method", a
   );
 });
 
-test("ephemeral live locations and venues preserve official optional fields", async () => {
+test("ephemeral locations use live_period zero and venues preserve official optional fields", async () => {
   const calls = [];
   const telegramMethod = async (_env, method, params) => {
     calls.push({ method, params });
@@ -2674,7 +2674,7 @@ test("ephemeral live locations and venues preserve official optional fields", as
     type: "location",
     latitude: 52.52,
     longitude: 13.405,
-    livePeriod: 3600,
+    livePeriod: 0,
     horizontalAccuracy: 12,
     heading: 120,
     proximityAlertRadius: 500,
@@ -2693,7 +2693,7 @@ test("ephemeral live locations and venues preserve official optional fields", as
   }, { telegramMethod });
 
   assert.equal(calls[0].method, "sendLocation");
-  assert.equal(calls[0].params.live_period, 3600);
+  assert.equal(calls[0].params.live_period, 0);
   assert.equal(calls[0].params.horizontal_accuracy, 12);
   assert.equal(calls[0].params.heading, 120);
   assert.equal(calls[0].params.proximity_alert_radius, 500);
@@ -2706,8 +2706,41 @@ test("ephemeral live locations and venues preserve official optional fields", as
       type: "location",
       latitude: 52.52,
       longitude: 13.405,
-      livePeriod: 30,
+      livePeriod: 3600,
     }, { telegramMethod }),
     /ephemeral_location_live_period_invalid/,
+  );
+});
+
+
+test("ephemeral media delivery rejects malformed or mixed callback and receiver targets", async () => {
+  const validMedia = { type: "photo", fileId: "telegram-photo-file" };
+  const telegramMethod = async () => true;
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), {
+      callbackQueryId: "valid-callback",
+      chatId: CHAT_ID,
+      receiverUserId: OWNER_ID,
+    }, validMedia, { telegramMethod }),
+    /ephemeral_delivery_target_ambiguous/,
+  );
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), {
+      callbackQueryId: "contains whitespace",
+    }, validMedia, { telegramMethod }),
+    /ephemeral_delivery_target_ambiguous/,
+  );
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), {
+      chatId: CHAT_ID,
+    }, validMedia, { telegramMethod }),
+    /ephemeral_delivery_target_ambiguous/,
+  );
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), {
+      chatId: CHAT_ID,
+      receiverUserId: 0,
+    }, validMedia, { telegramMethod }),
+    /ephemeral_delivery_target_ambiguous/,
   );
 });
