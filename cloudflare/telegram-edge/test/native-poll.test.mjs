@@ -362,3 +362,81 @@ test("poll media validation rejects fields unsupported by the selected InputMedi
   assert.equal(validVideo.media.supports_streaming, true);
   assert.equal(validVideo.media.cover, "telegram-cover-id");
 });
+
+
+test("poll question and option entities follow custom emoji and parse-mode exclusivity rules", () => {
+  const valid = parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "کدام نشان؟",
+    question_entities: [{
+      type: "custom_emoji",
+      offset: 0,
+      length: 1,
+      custom_emoji_id: "123456789",
+    }],
+    options: [
+      {
+        text: "گزینهٔ ویژه",
+        text_entities: [{
+          type: "custom_emoji",
+          offset: 0,
+          length: 1,
+          custom_emoji_id: "987654321",
+        }],
+      },
+      { text: "گزینهٔ ساده" },
+    ],
+    correct_option_ids: [0],
+    explanation: "توضیح کوتاه",
+  }));
+  assert.equal(valid.question_entities[0].type, "custom_emoji");
+  assert.equal(valid.options[0].text_entities[0].custom_emoji_id, "987654321");
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    question_parse_mode: "HTML",
+    question_entities: [],
+    options: [{ text: "الف" }],
+  })), /parse_mode یا entities/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    question_entities: [{
+      type: "text_link",
+      offset: 0,
+      length: 1,
+      url: "https://example.test/",
+    }],
+    options: [{ text: "الف" }],
+  })), /فقط می‌تواند Custom Emoji/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{
+      text: "الف",
+      text_parse_mode: "HTML",
+      text_entities: [],
+    }],
+  })), /parse_mode یا text_entities/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{ text: "الف" }],
+    explanation: "برای نظرسنجی معمولی مجاز نیست",
+  })), /فقط برای \\/quizmedia/);
+});
+
+test("quiz explanation is limited to 200 characters and two line feeds", () => {
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{ text: "الف" }],
+    correct_option_ids: [0],
+    explanation: "الف\\nب\\nج\\nد",
+  })), /۲ خط جدید/);
+
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{ text: "الف" }],
+    correct_option_ids: [0],
+    explanation: "x".repeat(201),
+  })), /۲۰۰ نویسه/);
+});
