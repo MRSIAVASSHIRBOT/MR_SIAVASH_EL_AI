@@ -422,7 +422,7 @@ test("poll question and option entities follow custom emoji and parse-mode exclu
     question: "سؤال",
     options: [{ text: "الف" }],
     explanation: "برای نظرسنجی معمولی مجاز نیست",
-  })), /فقط برای \\/quizmedia/);
+  })), /فقط برای \/quizmedia/);
 });
 
 test("quiz explanation is limited to 200 characters and two line feeds", () => {
@@ -430,7 +430,7 @@ test("quiz explanation is limited to 200 characters and two line feeds", () => {
     question: "سؤال",
     options: [{ text: "الف" }],
     correct_option_ids: [0],
-    explanation: "الف\\nب\\nج\\nد",
+    explanation: "الف\nب\nج\nد",
   })), /۲ خط جدید/);
 
   assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
