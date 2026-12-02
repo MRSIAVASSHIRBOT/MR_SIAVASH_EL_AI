@@ -65,7 +65,8 @@ class MemoryD1 {
         if (
           sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
-          sql.startsWith("SELECT draft_id FROM native_generation_controls")
+          sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")
         ) return { results: [] };
         if (sql.includes("FROM native_public_conversation_messages")) {
           const [scope] = this.values;
@@ -1390,7 +1391,8 @@ test("private topic manager creates, renames, links and deletes only after expli
     prepare(sql) {
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
-          sql.startsWith("SELECT draft_id FROM native_generation_controls")) {
+          sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")) {
         return { all: async () => ({ results: [] }) };
       }
       if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
@@ -1533,7 +1535,8 @@ test("public user topic deletion clears only that user's topic archive", async (
     prepare(sql) {
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
-          sql.startsWith("SELECT draft_id FROM native_generation_controls")) {
+          sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")) {
         return { all: async () => ({ results: [] }) };
       }
       if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
@@ -1734,7 +1737,8 @@ test("private topic settings are owner-only and require the complete topic schem
     prepare(sql) {
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
-          sql.startsWith("SELECT draft_id FROM native_generation_controls")) {
+          sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")) {
         return { all: async () => ({ results: [] }) };
       }
       return baseDb.prepare(sql);
@@ -3025,7 +3029,9 @@ test("owner invite service events are stored once and visible only in the owner'
 });
 
 test("owner invite events fail closed when native storage is unavailable", async () => {
-  const result = await handleNativeTelegramUpdate(environment(), {
+  const env = environment();
+  delete env.NATIVE_DB;
+  const result = await handleNativeTelegramUpdate(env, {
     update_id: 9520,
     message: {
       from: { id: 987654321 },
