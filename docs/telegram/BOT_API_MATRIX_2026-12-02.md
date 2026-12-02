@@ -62,7 +62,7 @@ This document separates the public API surface from EL_AI implementation status.
 | Rich document blocks and `tg://document?id=` links | Not integrated | Needs safe document lifecycle and bounded file-delivery integration. |
 | Ephemeral message parameter migration | Partial | Rich callback text responses use the new parameter. The media/document methods have not all adopted it. |
 | Ephemeral media editing and replacement of the original callback message | Not integrated | Needs callback/message lifecycle and expiry tests. |
-| `can_stop`, `keep_on_stop`, and `stopped_message_generation` | Not integrated | Current streaming drafts send partial/final responses, but stop-generation control and stop-event recovery are not wired. |
+| `can_stop`, `keep_on_stop`, and `stopped_message_generation` | Implemented on branch; migration-gated | Native rich drafts send the stop controls. The webhook subscribes to stop events; D1 tracks each active draft by owner/user scope, private chat and topic. The reader is cancelled for the matching draft; partial text is displayed as stopped but not persisted as a completed conversation turn. Migration 0007 is required. |
 | Disabled inline buttons and `force_reply` additions | Not integrated | Add only where a specific workflow needs them; ordinary reply markup already exists. |
 | `can_send_welcome_messages` | Not integrated | Group welcome feature must check the bot's actual admin right before sending. |
 | Community-chat join event | Not integrated | Community lifecycle handlers and aggregate-only reporting remain pending. |
@@ -134,7 +134,7 @@ The branch contains these source changes:
 
 The Guest implementation deliberately does not inherit owner commands, owner memory, tasks, local-agent controls, HUB access or private sessions. It does not change group privacy mode or membership settings.
 
-Private Topic support is implemented on this branch behind migrations 0005/0006 and explicit owner settings. Every conversation and productivity operation retains its `message_thread_id`; Topic deletion requires a scoped, expiring, one-time proof and uses separate owner/public cleanup scopes. The production database and bot settings remain unchanged.
+Private Topic support is implemented on this branch behind migrations 0005/0006 and explicit owner settings. Every conversation and productivity operation retains its `message_thread_id`; Topic deletion requires a scoped, expiring, one-time proof and uses separate owner/public cleanup scopes. Stoppable Rich Message generation is implemented behind migration 0007 and matches cancellation to the owner/user scope, private chat, topic and draft ID. Partial output is not written as completed conversation history. The production database and bot settings remain unchanged.
 
 ## 5. Private Topics and Topic Sidebar
 
@@ -159,13 +159,13 @@ Private Topic isolation and the lifecycle command adapter are implemented on thi
 
 ### Release gates
 
-1. Apply native D1 migrations 0001–0006 to a dedicated development database using the native Worker config whose D1 binding uses `migrations_dir: "native-migrations"`.
-2. Verify the migration list and run the test-bot round trip for separate topics, replies, tasks, memories, reminders, create/rename/link and delete preview/confirm.
+1. Apply native D1 migrations 0001–0007 to a dedicated development database using the native Worker config whose D1 binding uses `migrations_dir: "native-migrations"`.
+2. Verify the migration list and run the test-bot round trip for separate topics, replies, tasks, memories, reminders, create/rename/link and delete preview/confirm. Verify stopped draft events cancel only the matching chat/topic/draft and never persist partial text.
 3. Confirm `/topics status` reports schema ready and Telegram's Topic Mode state accurately.
 4. Enable Topic Mode on the isolated test bot with `/topics on`; only then opt into Sidebar with `/topics sidebar on`.
 5. Only after the isolated test passes may a separately approved production D1 migration, Worker deployment and Telegram setting change be considered.
 
-Current branch status: migration files 0005/0006 are committed and tested in SQLite, but have **not** been applied to any live D1 database. No Telegram Topic Mode or Sidebar setting was changed. Sidebar remains off.
+Current branch status: migration files 0005–0007 are committed and tested in SQLite, but have **not** been applied to any live D1 database. No Telegram Topic Mode or Sidebar setting was changed. Sidebar remains off.
 
 ## 6. Capability lifecycle and release gates
 
