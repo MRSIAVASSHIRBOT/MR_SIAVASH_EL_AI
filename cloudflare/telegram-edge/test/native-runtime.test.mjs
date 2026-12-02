@@ -404,8 +404,8 @@ test("owner can enable Guest Mode after webhook read-back without changing group
         return {
           url: env.TELEGRAM_WEBHOOK_URL,
           allowed_updates: reads === 1
-            ? ["message", "inline_query", "callback_query", "widget_query", "stopped_message_generation"]
-            : ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"],
+            ? ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"]
+            : ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"],
         };
       }
       if (method === "setWebhook") return true;
@@ -556,7 +556,7 @@ test("/start sends a private interactive widget and preserves existing webhook s
     telegramMethod: async (_env, method, params) => {
       calls.push({ method, params });
       if (method === "getWebhookInfo") {
-        return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "stopped_message_generation"] };
+        return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"] };
       }
       if (method === "sendWidget") return { message_id: 100 };
       throw new Error("unexpected method " + method);
@@ -589,7 +589,7 @@ test("dashboard widget adds widget_query without dropping pending webhook update
         webhookReads += 1;
         return {
           url: env.TELEGRAM_WEBHOOK_URL,
-          allowed_updates: webhookReads === 1 ? ["message", "callback_query"] : ["message", "callback_query", "widget_query", "stopped_message_generation"],
+          allowed_updates: webhookReads === 1 ? ["message", "callback_query"] : ["message", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"],
         };
       }
       if (method === "setWebhook") return true;
