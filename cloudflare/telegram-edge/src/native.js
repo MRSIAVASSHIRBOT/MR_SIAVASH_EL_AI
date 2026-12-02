@@ -880,46 +880,109 @@ function nativeInputMedia(media) {
   if (!media || typeof media !== "object" || Array.isArray(media) || !allowedTypes.has(media.type)) {
     throw new Error("ephemeral_media_type_invalid");
   }
-  if (typeof media.media !== "string" || media.media.length < 1 || media.media.length > 2048 ||
-      /[\u0000-\u0020\u007f]/.test(media.media) ||
-      /^(https?:|attach:\/\/)/i.test(media.media)) throw new Error("ephemeral_media_file_id_invalid");
-  const result = { type: media.type, media: media.media };
-  if (media.type === "live_photo") {
-    if (typeof media.photo !== "string" || media.photo.length < 1 || media.photo.length > 2048 ||
-        /[\u0000-\u0020\u007f]/.test(media.photo) ||
-        /^(https?:|attach:\/\/)/i.test(media.photo)) {
-      throw new Error("ephemeral_media_file_id_invalid");
-    }
-    result.photo = media.photo;
+  const type = media.type;
+  const result = {
+    type,
+    media: nativeEphemeralFileId(media.media),
+  };
+  if (type === "live_photo") {
+    result.photo = nativeEphemeralFileId(media.photo);
   }
+
   if (media.caption !== undefined) {
-    if (typeof media.caption !== "string" || media.caption.length > 1024) throw new Error("ephemeral_media_caption_invalid");
+    if (typeof media.caption !== "string" || media.caption.length > 1024) {
+      throw new Error("ephemeral_media_caption_invalid");
+    }
     result.caption = media.caption;
   }
   if (media.parse_mode !== undefined) {
-    if (!["HTML", "Markdown", "MarkdownV2"].includes(media.parse_mode)) throw new Error("ephemeral_media_parse_mode_invalid");
+    if (!["HTML", "Markdown", "MarkdownV2"].includes(media.parse_mode)) {
+      throw new Error("ephemeral_media_parse_mode_invalid");
+    }
     result.parse_mode = media.parse_mode;
   }
   if (media.caption_entities !== undefined) {
-    if (!Array.isArray(media.caption_entities) || media.caption_entities.length > 100 ||
-        media.caption_entities.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+    if (media.parse_mode !== undefined) {
       throw new Error("ephemeral_media_caption_entities_invalid");
     }
-    result.caption_entities = media.caption_entities;
+    result.caption_entities = nativeEphemeralEntities(
+      media.caption_entities,
+      "ephemeral_media_caption_entities_invalid",
+    );
   }
-  for (const field of ["show_caption_above_media", "has_spoiler", "supports_streaming"]) {
-    if (media[field] !== undefined) {
-      if (typeof media[field] !== "boolean") throw new Error("ephemeral_media_option_invalid");
-      result[field] = media[field];
-    }
-  }
-  for (const field of ["width", "height", "duration"]) {
-    if (media[field] !== undefined) {
-      if (!Number.isSafeInteger(media[field]) || media[field] <= 0 || media[field] > 100000) {
-        throw new Error("ephemeral_media_dimension_invalid");
+
+  if (["photo", "video", "animation", "live_photo"].includes(type)) {
+    for (const field of ["show_caption_above_media", "has_spoiler"]) {
+      if (media[field] !== undefined) {
+        if (typeof media[field] !== "boolean") {
+          throw new Error("ephemeral_media_option_invalid");
+        }
+        result[field] = media[field];
       }
-      result[field] = media[field];
     }
+  } else if (media.show_caption_above_media !== undefined || media.has_spoiler !== undefined) {
+    throw new Error("ephemeral_media_option_invalid");
+  }
+
+  if (["video", "animation"].includes(type)) {
+    for (const field of ["width", "height"]) {
+      if (media[field] !== undefined) {
+        if (!Number.isSafeInteger(media[field]) || media[field] < 1 || media[field] > 100000) {
+          throw new Error("ephemeral_media_dimensions_invalid");
+        }
+        result[field] = media[field];
+      }
+    }
+  } else if (media.width !== undefined || media.height !== undefined) {
+    throw new Error("ephemeral_media_dimensions_invalid");
+  }
+
+  if (["video", "animation", "audio"].includes(type)) {
+    if (media.duration !== undefined) {
+      if (!Number.isSafeInteger(media.duration) || media.duration < 1 || media.duration > 100000) {
+        throw new Error("ephemeral_media_duration_invalid");
+      }
+      result.duration = media.duration;
+    }
+  } else if (media.duration !== undefined) {
+    throw new Error("ephemeral_media_duration_invalid");
+  }
+
+  if (type === "audio") {
+    for (const field of ["title", "performer"]) {
+      if (media[field] !== undefined) {
+        if (typeof media[field] !== "string" || media[field].length > 256) {
+          throw new Error("ephemeral_audio_metadata_invalid");
+        }
+        result[field] = media[field];
+      }
+    }
+  } else if (media.title !== undefined || media.performer !== undefined) {
+    throw new Error("ephemeral_audio_metadata_invalid");
+  }
+
+  if (type === "video") {
+    if (media.supports_streaming !== undefined) {
+      if (typeof media.supports_streaming !== "boolean") {
+        throw new Error("ephemeral_media_option_invalid");
+      }
+      result.supports_streaming = media.supports_streaming;
+    }
+    if (media.cover !== undefined) {
+      result.cover = nativeEphemeralFileId(media.cover, "ephemeral_video_cover_invalid");
+    }
+    if (media.start_timestamp !== undefined) {
+      if (!Number.isSafeInteger(media.start_timestamp) || media.start_timestamp < 0) {
+        throw new Error("ephemeral_video_start_timestamp_invalid");
+      }
+      result.start_timestamp = media.start_timestamp;
+    }
+  } else if (
+    media.supports_streaming !== undefined ||
+    media.cover !== undefined ||
+    media.start_timestamp !== undefined
+  ) {
+    throw new Error("ephemeral_media_option_invalid");
   }
   return result;
 }
@@ -1126,8 +1189,9 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
     payload.supports_streaming = media.supportsStreaming;
   }
   if (media.duration !== undefined) {
+    const maxDuration = kind === "video_note" ? 60 : 100000;
     if (!["video", "animation", "audio", "voice", "video_note"].includes(kind) ||
-        !Number.isSafeInteger(media.duration) || media.duration <= 0 || media.duration > 100000) {
+        !Number.isSafeInteger(media.duration) || media.duration <= 0 || media.duration > maxDuration) {
       throw new Error("ephemeral_media_duration_invalid");
     }
     payload.duration = media.duration;
