@@ -1870,8 +1870,8 @@ test("serves the Telegram Mini App and authenticates initData on the Worker", as
 
   const page = await worker.fetch(new Request("https://edge.test/miniapp"), env);
   assert.equal(page.status, 200);
-  assert.match(page.headers.get("content-type"), /text\\/html/);
-  assert.match(page.headers.get("content-security-policy"), /https:\\/\\/telegram\\.org/);
+  assert.match(page.headers.get("content-type"), /text\/html/);
+  assert.match(page.headers.get("content-security-policy"), /https:\/\/telegram\.org/);
   const html = await page.text();
   assert.match(html, /MR_SIAVASH_EL_AI/);
   assert.match(html, /X-Telegram-Init-Data/);
