@@ -6,7 +6,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -1711,6 +1711,149 @@ async function privateTopicSchemaReady(env) {
   }
 }
 
+async function handlePrivateTopicCommand(env, message, deps = {}) {
+  const argument = commandArgumentText(message.text);
+  const separator = argument.indexOf(" ");
+  const action = separator < 0 ? argument.toLowerCase() : argument.slice(0, separator).toLowerCase();
+  const rest = separator < 0 ? "" : argument.slice(separator + 1).trim();
+
+  if (!action || action === "help") {
+    await reply(env, message.chatId, [
+      "مدیریت Topic خصوصی",
+      "/topic create عنوان — ساخت Topic جدید",
+      "/topic rename شناسه | عنوان — تغییر نام Topic",
+      "/topic link شناسه — ساخت لینک اختصاصی",
+      "/topic delete preview شناسه — پیش‌نمایش حذف",
+      "/topic delete confirm شناسه — حذف تأییدشده و پاک‌سازی داده‌های محلی",
+      "ساخت، تغییرنام و حذف فقط در گفت‌وگوی خصوصی با ربات در دسترس است.",
+    ].join("\\n"), deps);
+    return { status: "topic_help_shown" };
+  }
+
+  if (!await privateTopicSchemaReady(env)) {
+    await reply(env, message.chatId, "مدیریت Topic تا زمان اجرای migration 0005 روی D1 فعال نمی‌شود.", deps);
+    return { status: "topic_schema_not_ready" };
+  }
+
+  const botInfo = await callTelegramLookupApi(env, "getMe", {}, deps);
+  if (botInfo?.has_topics_enabled !== true) {
+    await reply(env, message.chatId, "Private Topic Mode هنوز فعال نیست. مالک ربات باید ابتدا /topics on را اجرا کند.", deps);
+    return { status: "topics_not_enabled" };
+  }
+
+  if (action === "create") {
+    const name = rest.trim();
+    const length = Array.from(name).length;
+    const byteLength = new TextEncoder().encode(name).byteLength;
+    if (!name || length > 128 || byteLength > 512 || /[\\x00-\\x1f\\x7f]/.test(name)) {
+      await reply(env, message.chatId, "عنوان Topic باید بین ۱ تا ۱۲۸ نویسه و بدون کاراکتر کنترلی باشد.", deps);
+      return { status: "invalid_topic_name" };
+    }
+    const topic = await callTelegramLookupApi(env, "createForumTopic", {
+      chat_id: message.chatId,
+      name,
+    }, deps);
+    if (!Number.isSafeInteger(topic?.message_thread_id) || topic.message_thread_id <= 0) {
+      await reply(env, message.chatId, "تلگرام Topic را ایجاد کرد اما شناسه معتبری برنگرداند؛ /topics status را بررسی کن.", deps);
+      return { status: "topic_created_without_thread_id" };
+    }
+    await reply(env, message.chatId, "Topic ساخته شد: " + name, {
+      ...deps,
+      messageThreadId: topic.message_thread_id,
+    });
+    return { status: "topic_created", message_thread_id: topic.message_thread_id };
+  }
+
+  if (action === "rename") {
+    const match = rest.match(/^([1-9]\\d{0,15})\\s*\\|\\s*([\\s\\S]+)$/);
+    if (!match) {
+      await reply(env, message.chatId, "روش استفاده: /topic rename شناسه | عنوان جدید", deps);
+      return { status: "invalid_topic_rename" };
+    }
+    const threadId = Number(match[1]);
+    const name = match[2].trim();
+    if (!Number.isSafeInteger(threadId) || Array.from(name).length < 1 ||
+        Array.from(name).length > 128 || new TextEncoder().encode(name).byteLength > 512 ||
+        /[\\x00-\\x1f\\x7f]/.test(name)) {
+      await reply(env, message.chatId, "شناسه یا عنوان Topic معتبر نیست.", deps);
+      return { status: "invalid_topic_rename" };
+    }
+    const changed = await callTelegramLookupApi(env, "editForumTopic", {
+      chat_id: message.chatId,
+      message_thread_id: threadId,
+      name,
+    }, deps);
+    if (changed !== true) throw new Error("telegram_topic_rename_not_confirmed");
+    await reply(env, message.chatId, "نام Topic به‌روزرسانی شد.", {
+      ...deps,
+      messageThreadId: threadId,
+    });
+    return { status: "topic_renamed", message_thread_id: threadId };
+  }
+
+  if (action === "link") {
+    const threadId = Number(rest);
+    if (!/^[1-9]\\d{0,15}$/.test(rest) || !Number.isSafeInteger(threadId)) {
+      await reply(env, message.chatId, "روش استفاده: /topic link شناسه", deps);
+      return { status: "invalid_topic_id" };
+    }
+    const username = typeof botInfo.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(botInfo.username)
+      ? botInfo.username
+      : null;
+    if (!username) {
+      await reply(env, message.chatId, "نام کاربری فعال ربات از getMe قابل دریافت نیست؛ لینک Topic ساخته نشد.", deps);
+      return { status: "topic_link_unavailable" };
+    }
+    const url = "https://t.me/" + username + "/" + String(threadId);
+    await reply(env, message.chatId, "لینک اختصاصی این Topic:\\n" + url, deps);
+    return { status: "topic_link_shown", url };
+  }
+
+  if (action === "delete") {
+    const parts = rest.split(/\\s+/).filter(Boolean);
+    const mode = parts[0]?.toLowerCase();
+    const threadText = parts[1] || "";
+    const threadId = Number(threadText);
+    if ((mode !== "preview" && mode !== "confirm") ||
+        !/^[1-9]\\d{0,15}$/.test(threadText) ||
+        !Number.isSafeInteger(threadId)) {
+      await reply(env, message.chatId,
+        "روش استفاده: /topic delete preview شناسه سپس /topic delete confirm شناسه",
+        deps);
+      return { status: "invalid_topic_delete" };
+    }
+    if (mode === "preview") {
+      await reply(env, message.chatId,
+        "حذف Topic " + threadId + " تمام پیام‌های آن را در تلگرام و تاریخچه، وظایف، یادداشت‌ها و یادآورهای محلی همان Topic را حذف می‌کند. برای اجرای آن دستور دقیق /topic delete confirm " + threadId + " را بفرست.",
+        deps);
+      return { status: "topic_delete_previewed", message_thread_id: threadId };
+    }
+    const deleted = await callTelegramLookupApi(env, "deleteForumTopic", {
+      chat_id: message.chatId,
+      message_thread_id: threadId,
+    }, deps);
+    if (deleted !== true) throw new Error("telegram_topic_delete_not_confirmed");
+
+    if (message.isOwner) {
+      await Promise.all([
+        env.NATIVE_DB.prepare("DELETE FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
+        env.NATIVE_DB.prepare("DELETE FROM native_tasks WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
+        env.NATIVE_DB.prepare("DELETE FROM native_memory_items WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
+        env.NATIVE_DB.prepare("DELETE FROM native_reminders WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
+      ]);
+    } else {
+      await env.NATIVE_DB.prepare(
+        "DELETE FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ?",
+      ).bind(publicUserScope(message), threadId).run();
+    }
+    await reply(env, message.chatId, "Topic و داده‌های محلی متصل به آن حذف شدند.", deps);
+    return { status: "topic_deleted", message_thread_id: threadId };
+  }
+
+  await reply(env, message.chatId, "عملیات ناشناخته است. برای راهنما /topic help را بفرست.", deps);
+  return { status: "unknown_topic_action" };
+}
+
 async function handleNativeTopicsSettings(env, message, deps = {}) {
   if (!message.isOwner) {
     await reply(env, message.chatId, "مدیریت Topic Mode فقط در اختیار مالک ربات است.", deps);
@@ -1957,7 +2100,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -1970,6 +2113,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return handleUniqueGiftInfo(env, message, deps);
   }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
+  if (command === "/topic") return handlePrivateTopicCommand(env, message, deps);
   if (command === "/topics") return handleNativeTopicsSettings(env, message, deps);
   if (command === "/guest") return handleNativeGuestSettings(env, message, deps);
   if (command === "/status") {
