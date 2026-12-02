@@ -1705,10 +1705,21 @@ async function privateTopicSchemaReady(env) {
         "SELECT message_thread_id FROM " + table + " LIMIT 1",
       ).all();
     }
+    await env.NATIVE_DB.prepare(
+      "SELECT confirmation_id FROM native_topic_delete_confirmations LIMIT 1",
+    ).all();
     return true;
   } catch {
     return false;
   }
+}
+
+async function hashTopicDeleteToken(token) {
+  const digest = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  ));
+  return Array.from(digest, value => value.toString(16).padStart(2, "0")).join("");
 }
 
 async function handlePrivateTopicCommand(env, message, deps = {}) {
@@ -1723,15 +1734,15 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
       "/topic create عنوان — ساخت Topic جدید",
       "/topic rename شناسه | عنوان — تغییر نام Topic",
       "/topic link شناسه — ساخت لینک اختصاصی",
-      "/topic delete preview شناسه — پیش‌نمایش حذف",
-      "/topic delete confirm شناسه — حذف تأییدشده و پاک‌سازی داده‌های محلی",
+      "/topic delete preview شناسه — پیش‌نمایش و کد یک‌بارمصرف ۵ دقیقه‌ای",
+      "/topic delete confirm شناسه کد — حذف پس از تأیید زمان‌دار",
       "ساخت، تغییرنام و حذف فقط در گفت‌وگوی خصوصی با ربات در دسترس است.",
     ].join("\n"), deps);
     return { status: "topic_help_shown" };
   }
 
   if (!await privateTopicSchemaReady(env)) {
-    await reply(env, message.chatId, "مدیریت Topic تا زمان اجرای migration 0005 روی D1 فعال نمی‌شود.", deps);
+    await reply(env, message.chatId, "مدیریت Topic تا زمان اجرای migrationهای 0005 و 0006 روی D1 فعال نمی‌شود.", deps);
     return { status: "topic_schema_not_ready" };
   }
 
@@ -1813,39 +1824,91 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
     const parts = rest.split(/\s+/).filter(Boolean);
     const mode = parts[0]?.toLowerCase();
     const threadText = parts[1] || "";
+    const token = parts[2] || "";
     const threadId = Number(threadText);
-    if ((mode !== "preview" && mode !== "confirm") ||
-        !/^[1-9]\d{0,15}$/.test(threadText) ||
-        !Number.isSafeInteger(threadId)) {
+    if (
+      (mode !== "preview" && mode !== "confirm") ||
+      !/^[1-9]\d{0,15}$/.test(threadText) ||
+      !Number.isSafeInteger(threadId) ||
+      (mode === "preview" && parts.length !== 2) ||
+      (mode === "confirm" && (parts.length !== 3 || !/^[a-f0-9]{32}$/.test(token)))
+    ) {
       await reply(env, message.chatId,
-        "روش استفاده: /topic delete preview شناسه سپس /topic delete confirm شناسه",
+        "روش استفاده: /topic delete preview شناسه سپس /topic delete confirm شناسه کد",
         deps);
       return { status: "invalid_topic_delete" };
     }
+
+    const scope = message.isOwner ? OWNER_SCOPE : publicUserScope(message);
+    const nowSeconds = Math.floor(
+      (typeof deps.now === "function" ? deps.now() : Date.now()) / 1000,
+    );
+
     if (mode === "preview") {
+      const confirmationId = crypto.randomUUID();
+      const confirmationToken = crypto.randomUUID().replace(/-/g, "");
+      const tokenHash = await hashTopicDeleteToken(confirmationToken);
+      await env.NATIVE_DB.prepare(
+        "INSERT INTO native_topic_delete_confirmations " +
+        "(confirmation_id, owner_scope, chat_id, message_thread_id, token_hash, expires_at, created_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(owner_scope, chat_id, message_thread_id) DO UPDATE SET " +
+        "confirmation_id = excluded.confirmation_id, token_hash = excluded.token_hash, " +
+        "expires_at = excluded.expires_at, created_at = excluded.created_at",
+      ).bind(
+        confirmationId,
+        scope,
+        message.chatId,
+        threadId,
+        tokenHash,
+        nowSeconds + 300,
+        nowSeconds,
+      ).run();
       await reply(env, message.chatId,
-        "حذف Topic " + threadId + " تمام پیام‌های آن را در تلگرام و تاریخچه، وظایف، یادداشت‌ها و یادآورهای محلی همان Topic را حذف می‌کند. برای اجرای آن دستور دقیق /topic delete confirm " + threadId + " را بفرست.",
+        "حذف Topic " + threadId + " تمام پیام‌های آن را در تلگرام و داده‌های محلی همان Topic را حذف می‌کند. " +
+        "برای تأیید یک‌بارمصرف تا ۵ دقیقه آینده، این دستور را دقیقاً بفرست:\n" +
+        "/topic delete confirm " + threadId + " " + confirmationToken,
         deps);
-      return { status: "topic_delete_previewed", message_thread_id: threadId };
+      return { status: "topic_delete_previewed", message_thread_id: threadId, expires_in_seconds: 300 };
     }
+
+    const tokenHash = await hashTopicDeleteToken(token);
+    const consumed = await env.NATIVE_DB.prepare(
+      "DELETE FROM native_topic_delete_confirmations " +
+      "WHERE owner_scope = ? AND chat_id = ? AND message_thread_id = ? " +
+      "AND token_hash = ? AND expires_at > ? RETURNING confirmation_id",
+    ).bind(scope, message.chatId, threadId, tokenHash, nowSeconds).first();
+
+    if (!consumed) {
+      await reply(env, message.chatId,
+        "کد تأیید نامعتبر، منقضی یا قبلاً مصرف شده است. برای حذف، دوباره /topic delete preview " + threadId + " را اجرا کن.",
+        deps);
+      return { status: "topic_delete_confirmation_invalid" };
+    }
+
     const deleted = await callTelegramLookupApi(env, "deleteForumTopic", {
       chat_id: message.chatId,
       message_thread_id: threadId,
     }, deps);
     if (deleted !== true) throw new Error("telegram_topic_delete_not_confirmed");
 
-    if (message.isOwner) {
-      await Promise.all([
-        env.NATIVE_DB.prepare("DELETE FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
-        env.NATIVE_DB.prepare("DELETE FROM native_tasks WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
-        env.NATIVE_DB.prepare("DELETE FROM native_memory_items WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
-        env.NATIVE_DB.prepare("DELETE FROM native_reminders WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId).run(),
-      ]);
+    const cleanupStatements = message.isOwner
+      ? [
+        env.NATIVE_DB.prepare("DELETE FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId),
+        env.NATIVE_DB.prepare("DELETE FROM native_tasks WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId),
+        env.NATIVE_DB.prepare("DELETE FROM native_memory_items WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId),
+        env.NATIVE_DB.prepare("DELETE FROM native_reminders WHERE owner_scope = ? AND message_thread_id = ?").bind(OWNER_SCOPE, threadId),
+      ]
+      : [
+        env.NATIVE_DB.prepare("DELETE FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ?").bind(scope, threadId),
+      ];
+
+    if (typeof env.NATIVE_DB.batch === "function") {
+      await env.NATIVE_DB.batch(cleanupStatements);
     } else {
-      await env.NATIVE_DB.prepare(
-        "DELETE FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ?",
-      ).bind(publicUserScope(message), threadId).run();
+      await Promise.all(cleanupStatements.map(statement => statement.run()));
     }
+
     await reply(env, message.chatId, "Topic و داده‌های محلی متصل به آن حذف شدند.", deps);
     return { status: "topic_deleted", message_thread_id: threadId };
   }
@@ -2324,6 +2387,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_poll_deliveries WHERE created_at < ?").bind(nowSeconds - NATIVE_POLL_DELIVERY_RETENTION_SECONDS).run(),
+      db.prepare("DELETE FROM native_topic_delete_confirmations WHERE expires_at <= ?").bind(nowSeconds).run(),
     ]);
   }
   await db.prepare(
