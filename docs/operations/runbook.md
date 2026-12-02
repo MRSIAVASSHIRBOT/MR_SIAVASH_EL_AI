@@ -43,3 +43,10 @@ Production deployment is not included in the bootstrap. Before webhook deploymen
 Business updates are disabled by default. The parser and isolated processor support connection lifecycle events and metadata-only customer context resolution, but they do not create customer conversations, invoke models, access Hub, download media or send customer replies.
 
 Keep `TELEGRAM_BUSINESS_UPDATES_ENABLED=false` until the negative authorization matrix and a dedicated non-production Business-account acceptance have passed. When deliberately enabled, this setting is supported only with `TELEGRAM_TRANSPORT=local_polling` and a non-empty `TELEGRAM_OWNER_IDS` allowlist. It adds only the four normalized Business update types to `getUpdates`; it does not enable reply or media capabilities. Production activation remains a separate release decision.
+
+
+### Dedicated G_SHOP media delivery
+
+- Processed documents and spatial-audio WAV outputs are sent by the dedicated `G_SHOP11_BOT`, using the Cloudflare secret `G_SHOP_TELEGRAM_BOT_TOKEN`. The main `TELEGRAM_BOT_TOKEN` remains responsible for EL_AI updates, inbound file downloads, and ordinary text replies.
+- Configure `G_SHOP_TELEGRAM_BOT_TOKEN` as a Cloudflare Worker secret with the token issued for `@G_SHOP11_BOT`. Do not commit the token or put it in chat. The worker fails closed for document delivery if this secret is missing or malformed; it never falls back to the EL_AI bot token.
+- The user must start `@G_SHOP11_BOT` first so Telegram permits that bot to initiate a private message. The destination remains the authenticated owner's Telegram user ID; only the sending bot identity changes.
