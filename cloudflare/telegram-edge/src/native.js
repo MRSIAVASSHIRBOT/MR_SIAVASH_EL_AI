@@ -239,9 +239,12 @@ function normalizeNativePollMedia(value, allowedTypes, errorCode) {
         output[field] = value[field];
       }
     }
-  } else if (value.title !== undefined || value.performer !== undefined) {
-    // Venue title is handled above; it is not audio metadata.
-    if (type !== "venue") throw new Error(errorCode);
+  } else if (
+    value.performer !== undefined ||
+    (value.title !== undefined && type !== "venue")
+  ) {
+    // Venue title is handled above; performer is exclusively audio metadata.
+    throw new Error(errorCode);
   }
 
   if (type === "video") {
@@ -267,13 +270,14 @@ function normalizeNativePollMedia(value, allowedTypes, errorCode) {
   return output;
 }
 
-function validateNativePollCustomEmojiEntities(value, errorCode) {
+function validateNativePollCustomEmojiEntities(value, errorCode, textValue = undefined) {
   const entities = validateNativePollEntities(value, errorCode);
   if (entities === undefined) return undefined;
   if (entities.some(entity =>
     entity.type !== "custom_emoji" ||
     !Number.isSafeInteger(entity.offset) || entity.offset < 0 ||
     !Number.isSafeInteger(entity.length) || entity.length < 1 ||
+    (typeof textValue === "string" && entity.offset + entity.length > textValue.length) ||
     typeof entity.custom_emoji_id !== "string" ||
     !/^\d{1,32}$/.test(entity.custom_emoji_id)
   )) {
@@ -298,7 +302,11 @@ function normalizeNativePollOption(value, optionMediaTypes) {
     }
     output.text_parse_mode = option.text_parse_mode;
   }
-  const entities = validateNativePollCustomEmojiEntities(option.text_entities, "فهرست موجودیت‌های گزینه معتبر نیست.");
+  const entities = validateNativePollCustomEmojiEntities(
+    option.text_entities,
+    "فهرست موجودیت‌های گزینه معتبر نیست.",
+    option.text,
+  );
   if (entities !== undefined) output.text_entities = entities;
   if (option.media !== undefined) {
     output.media = normalizeNativePollMedia(option.media, optionMediaTypes, "رسانه گزینهٔ نظرسنجی معتبر نیست.");
@@ -364,7 +372,11 @@ export function parseNativePollCommand(text) {
         throw new Error("برای هر متن فقط parse_mode یا entities را مشخص کن.");
       }
       const entities = sourceKey === "question_entities"
-        ? validateNativePollCustomEmojiEntities(source[sourceKey], "فهرست موجودیت‌های سؤال فقط می‌تواند Custom Emoji داشته باشد.")
+        ? validateNativePollCustomEmojiEntities(
+          source[sourceKey],
+          "فهرست موجودیت‌های سؤال فقط می‌تواند Custom Emoji داشته باشد.",
+          question,
+        )
         : validateNativePollEntities(source[sourceKey], "فهرست موجودیت‌های نظرسنجی معتبر نیست.");
       if (entities !== undefined) spec[targetKey] = entities;
     }
