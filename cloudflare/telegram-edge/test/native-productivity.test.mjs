@@ -40,16 +40,19 @@ class ProductivityD1 {
       async all() {
         if (sql.includes("FROM native_tasks")) {
           const [scope] = this.values;
-          return { results: db.tasks.filter(row => row.owner_scope === scope && row.status === "open").slice(0, 10) };
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[1] : 0;
+          return { results: db.tasks.filter(row => row.owner_scope === scope && (row.message_thread_id ?? 0) === threadId && row.status === "open").slice(0, 10) };
         }
         if (sql.includes("FROM native_memory_items")) {
           const [scope] = this.values;
-          return { results: db.memories.filter(row => row.owner_scope === scope).slice(0, 10) };
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[1] : 0;
+          return { results: db.memories.filter(row => row.owner_scope === scope && (row.message_thread_id ?? 0) === threadId).slice(0, 10) };
         }
         if (sql.includes("FROM native_reminders")) {
           const [scope] = this.values;
-          const [, dueAt] = this.values;
-          return { results: db.reminders.filter(row => row.owner_scope === scope && row.status === "pending" && (dueAt === undefined || row.due_at <= dueAt)).slice(0, 10) };
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[1] : 0;
+          const dueAt = sql.includes("due_at <= ?") ? this.values[1] : undefined;
+          return { results: db.reminders.filter(row => row.owner_scope === scope && (row.message_thread_id ?? 0) === threadId && row.status === "pending" && (dueAt === undefined || row.due_at <= dueAt)).slice(0, 10) };
         }
         throw new Error("unexpected all query: " + sql);
       },
@@ -74,34 +77,40 @@ class ProductivityD1 {
         }
         if (sql.includes("INSERT INTO native_tasks")) {
           const [task_id, owner_scope, title_ciphertext, created_at, updated_at] = this.values;
-          db.tasks.push({ task_id, owner_scope, title_ciphertext, status: "open", created_at, updated_at });
+          const threadId = this.values.length === 6 ? this.values[5] : 0;
+          db.tasks.push({ task_id, owner_scope, title_ciphertext, status: "open", created_at, updated_at, message_thread_id: threadId });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("UPDATE native_tasks SET status = 'done'")) {
           const [updated_at, task_id, scope] = this.values;
-          const row = db.tasks.find(item => item.task_id === task_id && item.owner_scope === scope && item.status === "open");
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[3] : 0;
+          const row = db.tasks.find(item => item.task_id === task_id && item.owner_scope === scope && (item.message_thread_id ?? 0) === threadId && item.status === "open");
           if (row) { row.status = "done"; row.updated_at = updated_at; }
           return { meta: { changes: row ? 1 : 0 } };
         }
         if (sql.includes("INSERT INTO native_memory_items")) {
           const [memory_id, owner_scope, content_ciphertext, created_at] = this.values;
-          db.memories.push({ memory_id, owner_scope, content_ciphertext, created_at });
+          const threadId = this.values.length === 5 ? this.values[4] : 0;
+          db.memories.push({ memory_id, owner_scope, content_ciphertext, created_at, message_thread_id: threadId });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("DELETE FROM native_memory_items")) {
           const [memory_id, scope] = this.values;
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[2] : 0;
           const before = db.memories.length;
-          db.memories = db.memories.filter(item => !(item.memory_id === memory_id && item.owner_scope === scope));
+          db.memories = db.memories.filter(item => !(item.memory_id === memory_id && item.owner_scope === scope && (item.message_thread_id ?? 0) === threadId));
           return { meta: { changes: before - db.memories.length } };
         }
         if (sql.includes("INSERT INTO native_reminders")) {
           const [reminder_id, owner_scope, payload_ciphertext, due_at, created_at, updated_at] = this.values;
-          db.reminders.push({ reminder_id, owner_scope, payload_ciphertext, due_at, status: "pending", lease_until: 0, created_at, updated_at, sent_at: null, failure_reason: null });
+          const threadId = this.values.length === 7 ? this.values[6] : 0;
+          db.reminders.push({ reminder_id, owner_scope, payload_ciphertext, due_at, status: "pending", lease_until: 0, created_at, updated_at, sent_at: null, failure_reason: null, message_thread_id: threadId });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("UPDATE native_reminders SET status = 'cancelled'")) {
           const [updated_at, reminder_id, scope] = this.values;
-          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.owner_scope === scope && item.status === "pending");
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[3] : 0;
+          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.owner_scope === scope && (item.message_thread_id ?? 0) === threadId && item.status === "pending");
           if (row) { row.status = "cancelled"; row.updated_at = updated_at; }
           return { meta: { changes: row ? 1 : 0 } };
         }
