@@ -70,44 +70,263 @@ export function parseNativeCommand(text) {
 }
 
 
-export function parseNativePollCommand(text) {
-  if (typeof text !== "string") {
-    throw new Error("متن دستور نظرسنجی معتبر نیست.");
+function validateNativePollEntities(value, errorCode) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 100 ||
+      value.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+    throw new Error(errorCode);
   }
+  return value;
+}
+
+function normalizeNativePollFileId(value) {
+  if (typeof value !== "string" || value.length < 1 || value.length > 2048 ||
+      /[\u0000-\u0020\u007f]/.test(value) || /^(https?:|attach:\/\/)/i.test(value)) {
+    throw new Error("شناسه فایل رسانه باید یک file_id معتبر تلگرام باشد؛ URL و آپلود مستقیم در این مسیر پشتیبانی نمی‌شود.");
+  }
+  return value;
+}
+
+function normalizeNativePollMedia(value, allowedTypes, errorCode) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      typeof value.type !== "string" || !allowedTypes.includes(value.type)) {
+    throw new Error(errorCode);
+  }
+  const type = value.type;
+  const output = { type };
+
+  if (["photo", "video", "animation", "audio", "document", "sticker"].includes(type)) {
+    output.media = normalizeNativePollFileId(value.media);
+  } else if (type === "live_photo") {
+    output.media = normalizeNativePollFileId(value.media);
+    output.photo = normalizeNativePollFileId(value.photo);
+  } else if (type === "link") {
+    if (typeof value.url !== "string" || value.url.length > 2048) throw new Error(errorCode);
+    let parsed;
+    try { parsed = new URL(value.url); } catch { throw new Error(errorCode); }
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) throw new Error(errorCode);
+    output.url = parsed.toString();
+  } else if (type === "location") {
+    if (!Number.isFinite(value.latitude) || value.latitude < -90 || value.latitude > 90 ||
+        !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180) {
+      throw new Error(errorCode);
+    }
+    output.latitude = value.latitude;
+    output.longitude = value.longitude;
+    if (value.horizontal_accuracy !== undefined) {
+      if (!Number.isFinite(value.horizontal_accuracy) || value.horizontal_accuracy < 0 ||
+          value.horizontal_accuracy > 1500) throw new Error(errorCode);
+      output.horizontal_accuracy = value.horizontal_accuracy;
+    }
+  } else if (type === "venue") {
+    if (!Number.isFinite(value.latitude) || value.latitude < -90 || value.latitude > 90 ||
+        !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180 ||
+        typeof value.title !== "string" || !value.title.trim() || value.title.length > 256 ||
+        typeof value.address !== "string" || !value.address.trim() || value.address.length > 256) {
+      throw new Error(errorCode);
+    }
+    output.latitude = value.latitude;
+    output.longitude = value.longitude;
+    output.title = value.title;
+    output.address = value.address;
+    for (const field of ["foursquare_id", "foursquare_type", "google_place_id", "google_place_type"]) {
+      if (value[field] !== undefined) {
+        if (typeof value[field] !== "string" || value[field].length > 256) throw new Error(errorCode);
+        output[field] = value[field];
+      }
+    }
+  }
+
+  if (["photo", "video", "animation", "audio", "document", "live_photo"].includes(type)) {
+    if (value.caption !== undefined) {
+      if (typeof value.caption !== "string" || value.caption.length > 1024) throw new Error(errorCode);
+      output.caption = value.caption;
+    }
+    if (value.parse_mode !== undefined) {
+      if (!["HTML", "Markdown", "MarkdownV2"].includes(value.parse_mode)) throw new Error(errorCode);
+      output.parse_mode = value.parse_mode;
+    }
+    const entities = validateNativePollEntities(value.caption_entities, errorCode);
+    if (entities !== undefined) output.caption_entities = entities;
+    for (const field of ["show_caption_above_media", "has_spoiler", "supports_streaming"]) {
+      if (value[field] !== undefined) {
+        if (typeof value[field] !== "boolean") throw new Error(errorCode);
+        output[field] = value[field];
+      }
+    }
+    for (const field of ["width", "height", "duration"]) {
+      if (value[field] !== undefined) {
+        if (!Number.isSafeInteger(value[field]) || value[field] <= 0 || value[field] > 100000) throw new Error(errorCode);
+        output[field] = value[field];
+      }
+    }
+    if (type === "audio") {
+      for (const field of ["title", "performer"]) {
+        if (value[field] !== undefined) {
+          if (typeof value[field] !== "string" || value[field].length > 256) throw new Error(errorCode);
+          output[field] = value[field];
+        }
+      }
+    }
+  }
+  return output;
+}
+
+function normalizeNativePollOption(value, optionMediaTypes) {
+  const option = typeof value === "string" ? { text: value } : value;
+  if (!option || typeof option !== "object" || Array.isArray(option) ||
+      typeof option.text !== "string" || !option.text.trim() || option.text.length > 100) {
+    throw new Error("گزینه‌های نظرسنجی باید متن ۱ تا ۱۰۰ نویسه‌ای داشته باشند.");
+  }
+  const output = { text: option.text };
+  if (option.text_parse_mode !== undefined) {
+    if (!["HTML", "Markdown", "MarkdownV2"].includes(option.text_parse_mode)) {
+      throw new Error("حالت قالب‌بندی گزینه معتبر نیست.");
+    }
+    output.text_parse_mode = option.text_parse_mode;
+  }
+  const entities = validateNativePollEntities(option.text_entities, "فهرست موجودیت‌های گزینه معتبر نیست.");
+  if (entities !== undefined) output.text_entities = entities;
+  if (option.media !== undefined) {
+    output.media = normalizeNativePollMedia(option.media, optionMediaTypes, "رسانه گزینهٔ نظرسنجی معتبر نیست.");
+  }
+  return output;
+}
+
+export function parseNativePollCommand(text) {
+  if (typeof text !== "string") throw new Error("متن دستور نظرسنجی معتبر نیست.");
   const normalized = text.trim();
   const commandToken = normalized.split(/\s+/, 1)[0] || "";
   const command = commandToken.split("@", 1)[0].toLowerCase();
-  if (command !== "/poll" && command !== "/quiz") {
-    throw new Error("دستور نظرسنجی معتبر نیست.");
-  }
+  const isQuiz = command === "/quiz" || command === "/quizmedia";
+  const isPoll = command === "/poll" || command === "/pollmedia";
+  if (!isPoll && !isQuiz) throw new Error("دستور نظرسنجی معتبر نیست.");
 
   const body = normalized.slice(commandToken.length).trim();
+  if (body.startsWith("{")) {
+    let source;
+    try { source = JSON.parse(body); } catch { throw new Error("ساختار JSON نظرسنجی معتبر نیست."); }
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      throw new Error("ساختار JSON نظرسنجی معتبر نیست.");
+    }
+    const question = source.question;
+    if (typeof question !== "string" || !question.trim() || question.length > 300) {
+      throw new Error("پرسش باید بین ۱ تا ۳۰۰ نویسه باشد.");
+    }
+    if (!Array.isArray(source.options) || source.options.length < 2 || source.options.length > 12) {
+      throw new Error("باید بین ۲ تا ۱۲ گزینه وارد کنی.");
+    }
+    const optionMediaTypes = ["animation", "link", "live_photo", "location", "photo", "sticker", "venue", "video"];
+    const pollMediaTypes = ["animation", "audio", "document", "live_photo", "location", "photo", "venue", "video"];
+    const options = source.options.map(option => normalizeNativePollOption(option, optionMediaTypes));
+    const spec = {
+      question,
+      options,
+      type: isQuiz ? "quiz" : "regular",
+      correctOptionIds: null,
+    };
+    for (const [sourceKey, targetKey] of [
+      ["question_parse_mode", "question_parse_mode"],
+      ["explanation_parse_mode", "explanation_parse_mode"],
+      ["description_parse_mode", "description_parse_mode"],
+    ]) {
+      if (source[sourceKey] !== undefined) {
+        if (!["HTML", "Markdown", "MarkdownV2"].includes(source[sourceKey])) {
+          throw new Error("حالت قالب‌بندی نظرسنجی معتبر نیست.");
+        }
+        spec[targetKey] = source[sourceKey];
+      }
+    }
+    for (const [sourceKey, targetKey] of [
+      ["question_entities", "question_entities"],
+      ["explanation_entities", "explanation_entities"],
+      ["description_entities", "description_entities"],
+    ]) {
+      const entities = validateNativePollEntities(source[sourceKey], "فهرست موجودیت‌های نظرسنجی معتبر نیست.");
+      if (entities !== undefined) spec[targetKey] = entities;
+    }
+    if (source.media !== undefined) {
+      spec.media = normalizeNativePollMedia(source.media, pollMediaTypes, "رسانهٔ توضیح نظرسنجی معتبر نیست.");
+    }
+    if (source.explanation_media !== undefined) {
+      spec.explanation_media = normalizeNativePollMedia(source.explanation_media, pollMediaTypes, "رسانهٔ توضیح آزمون معتبر نیست.");
+    }
+    if (source.description !== undefined) {
+      if (typeof source.description !== "string" || source.description.length > 1024) {
+        throw new Error("توضیح نظرسنجی حداکثر ۱۰۲۴ نویسه است.");
+      }
+      spec.description = source.description;
+    }
+    if (source.explanation !== undefined) {
+      if (typeof source.explanation !== "string" || source.explanation.length > 200) {
+        throw new Error("توضیح پاسخ آزمون حداکثر ۲۰۰ نویسه است.");
+      }
+      spec.explanation = source.explanation;
+    }
+
+    for (const field of ["is_anonymous", "allows_multiple_answers", "allows_revoting",
+      "shuffle_options", "allow_adding_options", "hide_results_until_closes", "is_closed"]) {
+      if (source[field] !== undefined) {
+        if (typeof source[field] !== "boolean") throw new Error("تنظیمات نظرسنجی باید مقدار بولی داشته باشند.");
+        spec[field] = source[field];
+      }
+    }
+    if (source.open_period !== undefined) {
+      if (!Number.isSafeInteger(source.open_period) || source.open_period < 5 || source.open_period > 2628000) {
+        throw new Error("مدت بازبودن نظرسنجی باید بین ۵ تا ۲۶۲۸۰۰۰ ثانیه باشد.");
+      }
+      spec.open_period = source.open_period;
+    }
+    if (source.close_date !== undefined) {
+      if (!Number.isSafeInteger(source.close_date) || source.close_date <= 0) {
+        throw new Error("زمان بسته‌شدن نظرسنجی معتبر نیست.");
+      }
+      spec.close_date = source.close_date;
+    }
+    if (spec.open_period !== undefined && spec.close_date !== undefined) {
+      throw new Error("open_period و close_date را هم‌زمان استفاده نکن.");
+    }
+    if (source.correct_option_ids !== undefined) {
+      if (!Array.isArray(source.correct_option_ids) || source.correct_option_ids.length < 1 ||
+          source.correct_option_ids.length > options.length ||
+          source.correct_option_ids.some((value, index, list) =>
+            !Number.isSafeInteger(value) || value < 0 || value >= options.length ||
+            (index > 0 && value <= list[index - 1]))) {
+        throw new Error("شناسه‌های پاسخ درست باید مرتب، یکتا و در محدوده گزینه‌ها باشند.");
+      }
+      spec.correctOptionIds = source.correct_option_ids;
+    }
+    if (isQuiz && !spec.correctOptionIds) {
+      throw new Error("برای آزمون چندرسانه‌ای، correct_option_ids را مشخص کن.");
+    }
+    if (!isQuiz && spec.correctOptionIds) {
+      throw new Error("correct_option_ids فقط برای /quizmedia قابل استفاده است.");
+    }
+    if (spec.allow_adding_options === true &&
+        (spec.is_anonymous !== false || isQuiz)) {
+      throw new Error("افزودن گزینه فقط برای نظرسنجی غیرناشناس و غیرآزمونی مجاز است.");
+    }
+    spec.correctOptionId = null;
+    return spec;
+  }
+
   const separator = body.indexOf("|");
   if (separator <= 0 || separator === body.length - 1) {
-    throw new Error("روش استفاده: /poll پرسش | گزینه ۱ ; گزینه ۲");
+    throw new Error("روش استفاده: /poll پرسش | گزینه ۱ ; گزینه ۲ یا /pollmedia {JSON}");
   }
-
   const question = body.slice(0, separator).trim();
   const options = body.slice(separator + 1).split(";").map(option => option.trim());
-  if (!question || question.length > 300) {
-    throw new Error("پرسش باید بین ۱ تا ۳۰۰ واحد UTF-16 باشد.");
-  }
-  if (options.length < 2 || options.length > 12) {
-    throw new Error("باید بین ۲ تا ۱۲ گزینه وارد کنی.");
-  }
-  if (options.some(option => !option)) {
-    throw new Error("هیچ گزینه‌ای نباید خالی باشد.");
-  }
-  if (options.some(option => option.length > 100)) {
-    throw new Error("هر گزینه حداکثر ۱۰۰ واحد UTF-16 می‌تواند باشد.");
-  }
+  if (!question || question.length > 300) throw new Error("پرسش باید بین ۱ تا ۳۰۰ واحد UTF-16 باشد.");
+  if (options.length < 2 || options.length > 12) throw new Error("باید بین ۲ تا ۱۲ گزینه وارد کنی.");
+  if (options.some(option => !option)) throw new Error("هیچ گزینه‌ای نباید خالی باشد.");
+  if (options.some(option => option.length > 100)) throw new Error("هر گزینه حداکثر ۱۰۰ واحد UTF-16 می‌تواند باشد.");
 
-  const isQuiz = command === "/quiz";
   return {
     question,
     options,
     type: isQuiz ? "quiz" : "regular",
     correctOptionId: isQuiz ? 0 : null,
+    correctOptionIds: isQuiz ? [0] : null,
   };
 }
 
@@ -1103,17 +1322,8 @@ async function sendTelegramPoll(env, payload, deps) {
 }
 
 async function nativePollPayloadDigest(chatId, payload) {
-  const canonical = JSON.stringify({
-    version: 1,
-    chat_id: chatId,
-    question: payload.question,
-    options: payload.options,
-    type: payload.type,
-    is_anonymous: payload.is_anonymous,
-    allows_multiple_answers: payload.allows_multiple_answers,
-    correct_option_id: payload.correct_option_id ?? null,
-    message_thread_id: payload.message_thread_id ?? 0,
-  });
+  // Include all optional media and poll settings in the idempotency digest.
+  const canonical = JSON.stringify({ version: 2, chat_id: chatId, ...payload });
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(canonical),
@@ -1188,13 +1398,23 @@ async function createNativePoll(env, message, deps, nowMs) {
       ? { message_thread_id: message.threadId }
       : {}),
     question: spec.question,
-    options: spec.options,
+    options: spec.options.map(option => typeof option === "string" ? { text: option } : option),
     type: spec.type,
-    is_anonymous: true,
-    allows_multiple_answers: false,
+    is_anonymous: spec.is_anonymous ?? true,
+    allows_multiple_answers: spec.allows_multiple_answers ?? false,
   };
-  if (spec.correctOptionId !== null) {
-    payload.correct_option_id = spec.correctOptionId;
+  for (const field of [
+    "question_parse_mode", "question_entities", "explanation", "explanation_parse_mode",
+    "explanation_entities", "explanation_media", "description", "description_parse_mode",
+    "description_entities", "media", "allows_revoting", "shuffle_options",
+    "allow_adding_options", "hide_results_until_closes", "open_period", "close_date", "is_closed",
+  ]) {
+    if (spec[field] !== undefined) payload[field] = spec[field];
+  }
+  if (Array.isArray(spec.correctOptionIds) && spec.correctOptionIds.length) {
+    payload.correct_option_ids = spec.correctOptionIds;
+  } else if (Number.isSafeInteger(spec.correctOptionId)) {
+    payload.correct_option_ids = [spec.correctOptionId];
   }
 
   const nowSeconds = Math.floor(nowMs / 1000);
