@@ -213,8 +213,8 @@ export function parseNativePollCommand(text) {
     if (typeof question !== "string" || !question.trim() || question.length > 300) {
       throw new Error("پرسش باید بین ۱ تا ۳۰۰ نویسه باشد.");
     }
-    if (!Array.isArray(source.options) || source.options.length < 2 || source.options.length > 12) {
-      throw new Error("باید بین ۲ تا ۱۲ گزینه وارد کنی.");
+    if (!Array.isArray(source.options) || source.options.length < 1 || source.options.length > 12) {
+      throw new Error("باید بین ۱ تا ۱۲ گزینه وارد کنی.");
     }
     const optionMediaTypes = ["animation", "link", "live_photo", "location", "photo", "sticker", "venue", "video"];
     const pollMediaTypes = ["animation", "audio", "document", "live_photo", "location", "photo", "venue", "video"];
@@ -317,7 +317,7 @@ export function parseNativePollCommand(text) {
   const question = body.slice(0, separator).trim();
   const options = body.slice(separator + 1).split(";").map(option => option.trim());
   if (!question || question.length > 300) throw new Error("پرسش باید بین ۱ تا ۳۰۰ واحد UTF-16 باشد.");
-  if (options.length < 2 || options.length > 12) throw new Error("باید بین ۲ تا ۱۲ گزینه وارد کنی.");
+  if (options.length < 1 || options.length > 12) throw new Error("باید بین ۱ تا ۱۲ گزینه وارد کنی.");
   if (options.some(option => !option)) throw new Error("هیچ گزینه‌ای نباید خالی باشد.");
   if (options.some(option => option.length > 100)) throw new Error("هر گزینه حداکثر ۱۰۰ واحد UTF-16 می‌تواند باشد.");
 
@@ -480,17 +480,16 @@ export function authorizeNativeWidgetQuery(update) {
     chat.id !== userId ||
     !Number.isSafeInteger(messageId) ||
     messageId <= 0 ||
-    typeof data !== "string" ||
-    new TextEncoder().encode(data).byteLength < 1 ||
-    new TextEncoder().encode(data).byteLength > 64 ||
-    !["profile", "stats", "tools", "privacy", "telegram", "help"].includes(data)
+    (data !== undefined && typeof data !== "string") ||
+    (typeof data === "string" && new TextEncoder().encode(data).byteLength > 64) ||
+    value.from?.is_bot === true
   ) return null;
   return {
     queryId,
     userId,
     chatId: chat.id,
     messageId,
-    action: data,
+    action: typeof data === "string" ? data : "",
     profile: {
       id: userId,
       firstName: safeTelegramLabel(value.from?.first_name, 64),
@@ -517,15 +516,17 @@ export function authorizeNativeSharedWidgetQuery(update) {
     typeof queryId !== "string" || queryId.length < 1 || queryId.length > 256 || /\s/.test(queryId) ||
     !Number.isSafeInteger(userId) || userId <= 0 ||
     typeof widgetId !== "string" || widgetId.length < 1 || widgetId.length > 256 || /\s/.test(widgetId) ||
-    queryType !== "data" ||
-    typeof data !== "string" || new TextEncoder().encode(data).byteLength < 1 ||
-    new TextEncoder().encode(data).byteLength > 64
+    typeof queryType !== "string" || queryType.length < 1 || queryType.length > 64 || /\s/.test(queryType) ||
+    (data !== undefined && typeof data !== "string") ||
+    (typeof data === "string" && new TextEncoder().encode(data).byteLength > 64) ||
+    value.from?.is_bot === true
   ) return null;
   return {
     queryId,
     userId,
     widgetId,
-    action: data,
+    action: queryType === "data" && typeof data === "string" ? data : "",
+    queryType,
     profile: {
       id: userId,
       firstName: safeTelegramLabel(value.from?.first_name, 64),
@@ -1533,6 +1534,15 @@ async function createNativePoll(env, message, deps, nowMs) {
   }
 
   const nowSeconds = Math.floor(nowMs / 1000);
+  if (spec.close_date !== undefined) {
+    const secondsUntilClose = spec.close_date - nowSeconds;
+    if (secondsUntilClose < 5 || secondsUntilClose > 2628000) {
+      await reply(env, message.chatId,
+        "زمان بسته‌شدن نظرسنجی باید حداقل ۵ ثانیه و حداکثر ۳۰ روز و ۱۰ ساعت از زمان فعلی فاصله داشته باشد.",
+        deps);
+      return { status: "invalid_poll" };
+    }
+  }
   let digest;
   let reservation;
   try {
@@ -2171,7 +2181,15 @@ async function handleNativeSharedWidgetQuery(env, update, deps = {}) {
   // A forwarded shared widget has no private chat or message context.
   // Never read a user's private archive or owner data from this update.
   let response;
-  if (query.action === "profile") {
+  if (query.queryType !== "data") {
+    response = {
+      title: "این نوع درخواست فعال نیست",
+      lines: [
+        "این نسخه فقط درخواست‌های داده‌ای ساده از Shared Widget را پاسخ می‌دهد.",
+        "امضای کیف پول و اعلان تراکنش در این ربات فعال نشده است.",
+      ],
+    };
+  } else if (query.action === "profile") {
     response = {
       title: "پروفایل عمومی",
       lines: [
