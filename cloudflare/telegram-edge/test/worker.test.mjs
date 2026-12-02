@@ -1720,6 +1720,8 @@ test("webhook routes stopped_message_generation to the matching native D1 contro
   env.DB = d1.DB;
   env.NATIVE_DB = d1.DB;
   env.TELEGRAM_RUNTIME_MODE = "native";
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
   const draftId = 7001;
   const control = {
     owner_scope: "owner",
