@@ -333,7 +333,7 @@ test("poll media validation rejects fields unsupported by the selected InputMedi
       { text: "گزینهٔ دو" },
     ],
     correct_option_ids: [0],
-  })), /.*./);
+  })), /رسانه گزینهٔ نظرسنجی معتبر نیست/);
 
   assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
     question: "پرسش",
@@ -343,7 +343,7 @@ test("poll media validation rejects fields unsupported by the selected InputMedi
       media: "telegram-audio-id",
       show_caption_above_media: true,
     },
-  })), /.*./);
+  })), /رسانهٔ توضیح نظرسنجی معتبر نیست/);
 
   const validVideo = parseNativePollCommand("/pollmedia " + JSON.stringify({
     question: "پرسش",
