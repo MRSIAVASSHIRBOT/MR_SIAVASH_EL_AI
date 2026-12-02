@@ -33,6 +33,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_public_history_preferences",
             "native_public_conversation_messages",
             "native_topic_delete_confirmations",
+            "native_generation_controls",
         }
 
         indexes = {
@@ -55,6 +56,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_memory_scope_thread_created",
             "idx_native_reminders_scope_thread_due",
             "idx_native_topic_delete_confirmations_expiry",
+            "idx_native_generation_controls_expiry",
         }
 
         database.execute(
@@ -79,6 +81,12 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "(confirmation_id, owner_scope, chat_id, message_thread_id, token_hash, expires_at, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             ("confirm-1", "owner", 123456789, 101, "a" * 64, 400, 100),
+        )
+        database.execute(
+            "INSERT INTO native_generation_controls "
+            "(owner_scope, chat_id, message_thread_id, draft_id, state, expires_at, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("owner", 123456789, 101, 8001, "running", 400, 100, 100),
         )
 
         with pytest.raises(sqlite3.IntegrityError):
@@ -115,6 +123,20 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
                 "(confirmation_id, owner_scope, chat_id, message_thread_id, token_hash, expires_at, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 ("confirm-invalid-hash", "owner", 123456789, 101, "not-a-hash", 400, 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_generation_controls "
+                "(owner_scope, chat_id, message_thread_id, draft_id, state, expires_at, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("owner", 123456789, 101, 0, "running", 400, 100, 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_generation_controls "
+                "(owner_scope, chat_id, message_thread_id, draft_id, state, expires_at, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("owner", 123456789, 101, 8002, "cancelled", 400, 100, 100),
             )
 
 
@@ -298,6 +320,7 @@ def test_private_topic_migration_preserves_legacy_rows_and_isolates_all_private_
             if migration.name in {
                 "0005_private_topic_isolation.sql",
                 "0006_topic_delete_confirmation.sql",
+                "0007_generation_stop_controls.sql",
             }:
                 continue
             database.executescript(migration.read_text(encoding="utf-8"))
@@ -337,6 +360,8 @@ def test_private_topic_migration_preserves_legacy_rows_and_isolates_all_private_
         database.executescript(topic_migration.read_text(encoding="utf-8"))
         confirmation_migration = MIGRATION_DIR / "0006_topic_delete_confirmation.sql"
         database.executescript(confirmation_migration.read_text(encoding="utf-8"))
+        generation_migration = MIGRATION_DIR / "0007_generation_stop_controls.sql"
+        database.executescript(generation_migration.read_text(encoding="utf-8"))
 
         for table, primary_key in (
             ("native_conversation_messages", "message_id"),
