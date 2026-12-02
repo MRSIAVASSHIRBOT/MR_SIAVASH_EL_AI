@@ -1745,7 +1745,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
     const name = rest.trim();
     const length = Array.from(name).length;
     const byteLength = new TextEncoder().encode(name).byteLength;
-    if (!name || length > 128 || byteLength > 512 || /[\\x00-\\x1f\\x7f]/.test(name)) {
+    if (!name || length > 128 || byteLength > 512 || /[\x00-\x1f\x7f]/.test(name)) {
       await reply(env, message.chatId, "عنوان Topic باید بین ۱ تا ۱۲۸ نویسه و بدون کاراکتر کنترلی باشد.", deps);
       return { status: "invalid_topic_name" };
     }
@@ -1765,7 +1765,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
   }
 
   if (action === "rename") {
-    const match = rest.match(/^([1-9]\\d{0,15})\\s*\\|\\s*([\\s\\S]+)$/);
+    const match = rest.match(/^([1-9]\d{0,15})\s*\|\s*([\s\S]+)$/);
     if (!match) {
       await reply(env, message.chatId, "روش استفاده: /topic rename شناسه | عنوان جدید", deps);
       return { status: "invalid_topic_rename" };
@@ -1774,7 +1774,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
     const name = match[2].trim();
     if (!Number.isSafeInteger(threadId) || Array.from(name).length < 1 ||
         Array.from(name).length > 128 || new TextEncoder().encode(name).byteLength > 512 ||
-        /[\\x00-\\x1f\\x7f]/.test(name)) {
+        /[\x00-\x1f\x7f]/.test(name)) {
       await reply(env, message.chatId, "شناسه یا عنوان Topic معتبر نیست.", deps);
       return { status: "invalid_topic_rename" };
     }
@@ -1793,7 +1793,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
 
   if (action === "link") {
     const threadId = Number(rest);
-    if (!/^[1-9]\\d{0,15}$/.test(rest) || !Number.isSafeInteger(threadId)) {
+    if (!/^[1-9]\d{0,15}$/.test(rest) || !Number.isSafeInteger(threadId)) {
       await reply(env, message.chatId, "روش استفاده: /topic link شناسه", deps);
       return { status: "invalid_topic_id" };
     }
@@ -1810,7 +1810,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
   }
 
   if (action === "delete") {
-    const parts = rest.split(/\\s+/).filter(Boolean);
+    const parts = rest.split(/\s+/).filter(Boolean);
     const mode = parts[0]?.toLowerCase();
     const threadText = parts[1] || "";
     const threadId = Number(threadText);
