@@ -28,6 +28,7 @@ Official references:
 - Rich navigation callbacks are authenticated against the user who pressed the button. Inline-message callbacks use `inline_message_id` rather than inventing a chat ID.
 - Owner-only `/callbackmode status|default|auto|inline` reads the current Bot API 10.5 callback mode, changes only that setting when requested, and verifies the result with a fresh `getMe` read-back.
 - Owner-only `/botsettings` is a read-only `BotFullInfo` report. It does not silently change callback mode, group permissions, privacy mode, topic mode or membership settings.
+- Owner-only `/botinvite` reads the canonical bot username from `getMe` and displays Telegram's official `https://t.me/botinvite/<bot_username>` link. The owner must open the link and select invitees; the command does not invite anyone automatically. Telegram permits up to 10 invitees per use of this link.
 
 ### Ephemeral messages
 
