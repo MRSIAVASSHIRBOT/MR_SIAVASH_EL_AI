@@ -23,7 +23,11 @@ Telegram Widgets are currently available in production only in private chats wit
 
 Bot API 10.5 adds setMySettings for bot settings such as inline mode, privacy mode, joining groups, private-chat topic mode and callback-query mode. This release enables only inline queries and a Persian placeholder. It does not silently disable privacy mode or change group membership settings.
 
-Private-chat topics require a separate data model keyed by both Telegram user ID and message_thread_id. The current archive is per user, so enabling topics before that migration would mix unrelated conversations. A future topics release must create thread-scoped conversation, history, task and memory scopes before enabling the feature.
+Private-chat topic isolation is implemented on the current feature branch and is gated by native D1 migrations 0005 and 0006. Migration 0005 adds message_thread_id to private/public conversation history, tasks, encrypted memory and reminders; legacy rows remain in the default topic 0. Migration 0006 adds short-lived, one-time deletion proofs bound to the user/owner scope, chat and exact topic. AI context, Rich replies, streaming drafts, Widgets, tasks, memory, history search/clear and reminders preserve the originating topic. Scheduled reminders return to that same topic.
+
+The owner controls Topic Mode with /topics status|on|off|sidebar on|off. The lifecycle adapter supports /topic create, rename, link, and delete preview/confirm. Deletion requires a five-minute single-use token whose SHA-256 hash is stored in D1; a direct confirm command without a valid preview token is rejected. Topic lifecycle commands must be issued from the root private bot chat, not from the topic being deleted.
+
+This is still a branch implementation, not a production activation. Both native migrations must be applied and verified on a dedicated test D1 database before /topics on can pass its schema gate. Topic Sidebar remains off until the owner explicitly runs /topics sidebar on after the test-bot acceptance. No production D1 migration or Telegram setting change has been performed.
 
 Guest mode and group privacy-mode changes are opt-in configuration changes; they are not automatically enabled. This avoids silently broadening what messages the bot can receive.
 
