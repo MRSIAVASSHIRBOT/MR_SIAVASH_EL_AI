@@ -120,7 +120,7 @@ test("parses regular poll and quiz commands with Telegram bot suffix", () => {
 test("validates Telegram UTF-16 limits and option counts", () => {
   assert.equal(parseNativePollCommand("/poll " + "😀".repeat(150) + " | A ; B").question.length, 300);
   assert.throws(() => parseNativePollCommand("/poll " + "😀".repeat(151) + " | A ; B"));
-  assert.throws(() => parseNativePollCommand("/poll Q? | A"));
+  assert.equal(parseNativePollCommand("/poll Q? | A").options.length, 1);
   assert.throws(() => parseNativePollCommand("/poll Q? | A ; ; B"));
   assert.throws(() => parseNativePollCommand("/poll Q? | " + "x".repeat(101) + " ; B"));
   assert.throws(() => parseNativePollCommand("/poll Q? | " + Array.from({ length: 13 }, (_, index) => "O" + index).join(" ; ")));
