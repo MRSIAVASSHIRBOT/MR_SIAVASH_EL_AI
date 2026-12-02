@@ -1726,7 +1726,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
       "/topic delete preview شناسه — پیش‌نمایش حذف",
       "/topic delete confirm شناسه — حذف تأییدشده و پاک‌سازی داده‌های محلی",
       "ساخت، تغییرنام و حذف فقط در گفت‌وگوی خصوصی با ربات در دسترس است.",
-    ].join("\\n"), deps);
+    ].join("\n"), deps);
     return { status: "topic_help_shown" };
   }
 
