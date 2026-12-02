@@ -574,7 +574,9 @@ async function ensureWidgetWebhookUpdates(env, deps) {
     }, deps);
     if (registered !== true) throw new Error("telegram_widget_webhook_update_failed");
     const verified = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
-    if (verified?.url !== configuredUrl || !Array.isArray(verified.allowed_updates) || !verified.allowed_updates.includes("widget_query")) {
+    if (verified?.url !== configuredUrl || !Array.isArray(verified.allowed_updates) ||
+        !verified.allowed_updates.includes("widget_query") ||
+        !verified.allowed_updates.includes("stopped_message_generation")) {
       throw new Error("telegram_widget_webhook_readback_failed");
     }
   }
@@ -611,7 +613,8 @@ async function ensureGuestWebhookUpdates(env, deps) {
     const verified = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
     if (verified?.url !== configuredUrl ||
         !Array.isArray(verified.allowed_updates) ||
-        !verified.allowed_updates.includes("guest_message")) {
+        !verified.allowed_updates.includes("guest_message") ||
+        !verified.allowed_updates.includes("stopped_message_generation")) {
       throw new Error("telegram_guest_webhook_readback_failed");
     }
   }
