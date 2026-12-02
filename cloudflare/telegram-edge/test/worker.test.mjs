@@ -28,6 +28,7 @@ function createMemoryD1() {
   const processedUpdates = new Map();
   const jobs = new Map();
   const nonces = new Map();
+  const generationControls = new Map();
   const now = () => Math.floor(Date.now() / 1000);
 
   const DB = {
@@ -132,6 +133,18 @@ function createMemoryD1() {
             },
 
             async run() {
+              if (query.startsWith("UPDATE native_generation_controls SET state = 'stopped'")) {
+                const [updatedAt, scope, chatId, threadId, draftId, expiresAfter] = values;
+                const key = scope + ":" + chatId + ":" + threadId + ":" + draftId;
+                const row = generationControls.get(key);
+                if (!row || row.state !== "running" || row.expires_at <= expiresAfter) {
+                  return { meta: { changes: 0 } };
+                }
+                row.state = "stopped";
+                row.updated_at = updatedAt;
+                return { meta: { changes: 1 } };
+              }
+
               if (query.startsWith("UPDATE telegram_processed_updates SET state='done'")) {
                 const [updateId] = values;
                 const row = processedUpdates.get(updateId);
@@ -270,7 +283,7 @@ function createMemoryD1() {
     },
   };
 
-  return { DB, processedUpdates, jobs, nonces };
+  return { DB, processedUpdates, jobs, nonces, generationControls };
 }
 
 async function signedBridgeRequest(env, path, body, options = {}) {
@@ -1699,6 +1712,49 @@ test("Bot API accepts a successful HTTP response in manual redirect mode", async
   assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
 });
 
+
+
+test("webhook routes stopped_message_generation to the matching native D1 control", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.NATIVE_DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  const draftId = 7001;
+  const control = {
+    owner_scope: "owner",
+    chat_id: 123456789,
+    message_thread_id: 202,
+    draft_id: draftId,
+    state: "running",
+    expires_at: Math.floor(Date.now() / 1000) + 300,
+    created_at: Math.floor(Date.now() / 1000),
+    updated_at: Math.floor(Date.now() / 1000),
+  };
+  d1.generationControls.set("owner:123456789:202:" + draftId, control);
+
+  const update = {
+    update_id: 60001,
+    stopped_message_generation: {
+      chat: { id: 123456789, type: "private" },
+      message_thread_id: 202,
+      draft_id: draftId,
+    },
+  };
+  const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+    },
+    body: JSON.stringify(update),
+  }), env);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.equal(control.state, "stopped");
+  assert.equal(d1.processedUpdates.get(60001).state, "done");
+});
 
 test("webhook dispatches inline queries to the native inline answer path", async () => {
   const env = createEnv();
