@@ -323,6 +323,7 @@ test("owner help lists native poll and quiz commands", async () => {
   assert.ok(sent[0].includes("/poll پرسش | گزینه ۱ ; گزینه ۲"));
   assert.ok(sent[0].includes("/quiz پرسش | پاسخ درست ; گزینه دیگر"));
   assert.ok(sent[0].includes("/botinvite"));
+  assert.ok(sent[0].includes("/inviteaudit"));
 });
 
 
