@@ -1805,7 +1805,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
       return { status: "topic_link_unavailable" };
     }
     const url = "https://t.me/" + username + "/" + String(threadId);
-    await reply(env, message.chatId, "لینک اختصاصی این Topic:\\n" + url, deps);
+    await reply(env, message.chatId, "لینک اختصاصی این Topic:\n" + url, deps);
     return { status: "topic_link_shown", url };
   }
 
@@ -1815,7 +1815,7 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
     const threadText = parts[1] || "";
     const threadId = Number(threadText);
     if ((mode !== "preview" && mode !== "confirm") ||
-        !/^[1-9]\\d{0,15}$/.test(threadText) ||
+        !/^[1-9]\d{0,15}$/.test(threadText) ||
         !Number.isSafeInteger(threadId)) {
       await reply(env, message.chatId,
         "روش استفاده: /topic delete preview شناسه سپس /topic delete confirm شناسه",
