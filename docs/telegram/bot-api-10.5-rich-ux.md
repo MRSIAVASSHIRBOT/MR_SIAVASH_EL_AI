@@ -29,6 +29,7 @@ Official references:
 - Owner-only `/callbackmode status|default|auto|inline` reads the current Bot API 10.5 callback mode, changes only that setting when requested, and verifies the result with a fresh `getMe` read-back.
 - Owner-only `/botsettings` is a read-only `BotFullInfo` report. It does not silently change callback mode, group permissions, privacy mode, topic mode or membership settings.
 - Owner-only `/botinvite` reads the canonical bot username from `getMe` and displays Telegram's official `https://t.me/botinvite/<bot_username>` link. The owner must open the link and select invitees; the command does not invite anyone automatically. Telegram permits up to 10 invitees per use of this link.
+- Owner-only `/inviteaudit` reports the latest accepted owner-invitation events. Native D1 migration `0008_bot_invite_audit.sql` stores only the Telegram update ID, invited user ID, private chat ID, matched inviter ID and timestamp; duplicate updates are ignored. Names, message bodies and Web App payloads are not stored, and the bot sends no automatic welcome message.
 
 ### Ephemeral messages
 
@@ -73,11 +74,11 @@ Accordingly, `/sharedwidget create` is intended to create a shareable Widget in 
 
 ## Private Topics, migrations and opt-in settings
 
-Private-topic data isolation is implemented behind native D1 migrations 0005 and 0006, and stoppable generation requires migration 0007. AI context, Rich replies, Widgets, tasks, encrypted memory, history and reminders retain the originating `message_thread_id`. Scheduled reminders return to the originating topic.
+Private-topic data isolation is implemented behind native D1 migrations 0005 and 0006, stoppable generation requires migration 0007, and the owner-invite audit requires migration 0008. AI context, Rich replies, Widgets, tasks, encrypted memory, history and reminders retain the originating `message_thread_id`. Scheduled reminders return to the originating topic.
 
 The owner controls Topic Mode with `/topics status|on|off|sidebar on|off`. Topic lifecycle commands support create, rename, link, and delete preview/confirm. Deletion requires a five-minute, single-use token bound to the user/owner scope, private chat and exact topic.
 
-The production database, production Worker and live Telegram bot settings remain unchanged. Apply and verify migrations 0001–0007 on a dedicated test D1 database before deploying this source version. Topic Mode, Sidebar, Guest Mode and other visibility-widening settings are not automatically enabled.
+The production database, production Worker and live Telegram bot settings remain unchanged. Apply and verify migrations 0001–0008 on a dedicated test D1 database before deploying this source version. Topic Mode, Sidebar, Guest Mode and other visibility-widening settings are not automatically enabled.
 
 ## Test coverage and remaining release gates
 
