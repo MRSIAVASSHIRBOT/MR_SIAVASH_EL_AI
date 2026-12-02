@@ -1112,7 +1112,7 @@ test("private topic manager creates, renames, links and deletes only after expli
   assert.equal(preview.expires_in_seconds, 300);
   assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
   assert.equal(cleanup.length, 0);
-  const previewCommand = sent.at(-1).text.match(/\\/topic delete confirm 501 ([a-f0-9]{32})/);
+  const previewCommand = sent.at(-1).text.match(/\/topic delete confirm 501 ([a-f0-9]{32})/);
   assert.ok(previewCommand);
   const confirmationToken = previewCommand[1];
 
@@ -1229,7 +1229,7 @@ test("public user topic deletion clears only that user's topic archive", async (
   const preview = await handleNativeTelegramUpdate(env, userUpdate(8211, "/topic delete preview 707"), deps);
   assert.equal(preview.status, "topic_delete_previewed");
   assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
-  const previewCommand = sent.at(-1).match(/\\/topic delete confirm 707 ([a-f0-9]{32})/);
+  const previewCommand = sent.at(-1).match(/\/topic delete confirm 707 ([a-f0-9]{32})/);
   assert.ok(previewCommand);
   const confirmationToken = previewCommand[1];
 
