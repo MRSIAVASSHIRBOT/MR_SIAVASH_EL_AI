@@ -36,5 +36,7 @@ Guest mode and group privacy-mode changes are opt-in configuration changes; they
 - Widget HTML is a self-contained document with no external network requests. Telegram requires at most 32 KB source HTML and 4 KB compressed HTML.
 - Widget requests contain only an allowlisted action string and the server derives viewer identity from Telegram's authenticated update.
 - Widget query answers are limited to 1024 bytes and returned within Telegram's 15-second deadline.
-- sendRichMessageDraft is temporary; the final sendRichMessage is still required.
+- sendRichMessageDraft is temporary; a final sendRichMessage is sent if generation completes normally.
+- Stoppable drafts set `can_stop: true` and `keep_on_stop: true`. The webhook subscribes to `stopped_message_generation`; the native Worker matches the stop event to the active chat, topic, user/owner scope and draft ID, cancels the stream reader, and displays any partial result as explicitly stopped without persisting it as a completed conversation turn.
+- Native D1 migration `0007_generation_stop_controls.sql` stores active generation controls with a 5-minute expiry; it must be applied before deploying this source version. Tests cover matching, topic isolation, stopping, and stale-control cleanup.
 - The Bot API does not expose account creation dates, a complete historical archive of group messages, reverse phone identity lookup or personal historical usernames.
