@@ -1846,29 +1846,29 @@ async function handleUniqueGiftInfo(env, message, deps = {}) {
   return { status: "gift_info_shown", name: gift.name };
 }
 
-async function privateTopicSchemaReady(env) {
+export async function checkNativeSchema(env) {
   if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return false;
-  const tables = [
-    "native_conversation_messages",
-    "native_public_conversation_messages",
-    "native_tasks",
-    "native_memory_items",
-    "native_reminders",
+  const probes = [
+    "SELECT message_thread_id FROM native_conversation_messages LIMIT 1",
+    "SELECT message_thread_id FROM native_public_conversation_messages LIMIT 1",
+    "SELECT message_thread_id FROM native_tasks LIMIT 1",
+    "SELECT message_thread_id FROM native_memory_items LIMIT 1",
+    "SELECT message_thread_id FROM native_reminders LIMIT 1",
+    "SELECT confirmation_id FROM native_topic_delete_confirmations LIMIT 1",
+    "SELECT draft_id FROM native_generation_controls LIMIT 1",
   ];
   try {
-    for (const table of tables) {
-      // Table names are fixed constants, never user-controlled.
-      await env.NATIVE_DB.prepare(
-        "SELECT message_thread_id FROM " + table + " LIMIT 1",
-      ).all();
+    for (const sql of probes) {
+      await env.NATIVE_DB.prepare(sql).all();
     }
-    await env.NATIVE_DB.prepare(
-      "SELECT confirmation_id FROM native_topic_delete_confirmations LIMIT 1",
-    ).all();
     return true;
   } catch {
     return false;
   }
+}
+
+async function privateTopicSchemaReady(env) {
+  return checkNativeSchema(env);
 }
 
 async function hashTopicDeleteToken(token) {
