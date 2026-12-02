@@ -1021,6 +1021,132 @@ test("rejects empty and oversized owner messages", () => {
   assert.equal(authorizeNativeMessage(update("x".repeat(3000)), String(OWNER_ID)), null);
 });
 
+test("private topic identifiers are validated and retained by message authorization", () => {
+  const defaultTopic = authorizeNativeMessage(update("سلام"), String(OWNER_ID));
+  assert.equal(defaultTopic.threadId, 0);
+  const topic = authorizeNativeMessage(update("سلام", { message_thread_id: 101 }), String(OWNER_ID));
+  assert.equal(topic.threadId, 101);
+  assert.equal(authorizeNativeMessage(update("سلام", { message_thread_id: -1 }), String(OWNER_ID)), null);
+  assert.equal(authorizeNativeMessage(update("سلام", { message_thread_id: "101" }), String(OWNER_ID)), null);
+});
+
+test("owner AI history, Rich replies and drafts remain isolated by private topic", async () => {
+  const db = new MemoryD1();
+  const inputs = [];
+  const deliveries = [];
+  const env = environment(db);
+  const deps = {
+    now: () => 1800000000000,
+    runAI: async (_env, _model, input) => {
+      inputs.push(input);
+      return { response: "پاسخ مربوط به Topic " + inputs.length };
+    },
+    telegramMethod: async (_env, method, params) => {
+      deliveries.push({ method, params });
+      return { message_id: 900 + deliveries.length };
+    },
+  };
+  const makeUpdate = (id, text, threadId) => ({
+    update_id: id,
+    message: {
+      text,
+      from: { id: OWNER_ID },
+      chat: { id: CHAT_ID, type: "private" },
+      message_thread_id: threadId,
+    },
+  });
+
+  assert.equal((await handleNativeTelegramUpdate(env, makeUpdate(8101, "اطلاعات محرمانه Topic A", 101), deps)).status, "replied");
+  assert.equal((await handleNativeTelegramUpdate(env, makeUpdate(8102, "اطلاعات محرمانه Topic B", 202), deps)).status, "replied");
+  assert.equal((await handleNativeTelegramUpdate(env, makeUpdate(8103, "ادامه گفت‌وگوی Topic A", 101), deps)).status, "replied");
+
+  assert.equal(inputs.length, 3);
+  assert.equal(inputs[1].messages.some(item => item.content.includes("اطلاعات محرمانه Topic A")), false);
+  assert.equal(inputs[2].messages.some(item => item.content.includes("اطلاعات محرمانه Topic A")), true);
+  assert.equal(inputs[2].messages.some(item => item.content.includes("اطلاعات محرمانه Topic B")), false);
+  assert.deepEqual(db.messages.map(item => item.message_thread_id), [101, 101, 202, 202, 101, 101]);
+
+  const richMessages = deliveries.filter(item => item.method === "sendRichMessage");
+  assert.deepEqual(richMessages.map(item => item.params.message_thread_id), [101, 202, 101]);
+});
+
+test("private topic settings are owner-only and require the complete topic schema before enabling", async () => {
+  const calls = [];
+  const sent = [];
+  const env = environment();
+  const baseDb = env.NATIVE_DB;
+  env.NATIVE_DB = {
+    prepare(sql) {
+      if (sql.startsWith("SELECT message_thread_id FROM native_")) {
+        return { all: async () => ({ results: [] }) };
+      }
+      return baseDb.prepare(sql);
+    },
+  };
+  let settings = { has_topics_enabled: false, allows_users_to_create_topics: false, has_topic_sidebar: false };
+  const result = await handleNativeTelegramUpdate(env, update("/topics on"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getMe") return { ...settings };
+      if (method === "setMySettings") {
+        settings = { ...settings, ...params };
+        return true;
+      }
+      throw new Error("unexpected Telegram method " + method);
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "topics_enabled");
+  const settingCall = calls.find(item => item.method === "setMySettings");
+  assert.deepEqual(settingCall.params, {
+    has_topics_enabled: true,
+    allows_users_to_create_topics: true,
+  });
+  assert.equal("has_topic_sidebar" in settingCall.params, false);
+  assert.match(sent[0], /Sidebar هنوز خاموش است/);
+});
+
+test("private topic Sidebar cannot be enabled before Topic Mode and migration readiness", async () => {
+  const calls = [];
+  const sent = [];
+  const env = environment();
+  let settings = { has_topics_enabled: false, has_topic_sidebar: false };
+  const result = await handleNativeTelegramUpdate(env, update("/topics sidebar on"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getMe") return { ...settings };
+      if (method === "setMySettings") {
+        settings = { ...settings, ...params };
+        return true;
+      }
+      throw new Error("unexpected Telegram method " + method);
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "topic_sidebar_prerequisite_missing");
+  assert.equal(calls.some(item => item.method === "setMySettings"), false);
+  assert.match(sent[0], /فقط پس از فعال‌شدن Topic Mode/);
+});
+
+test("non-owner cannot change private topic settings", async () => {
+  const calls = [];
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 8881,
+    message: {
+      text: "/topics on",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    telegramMethod: async (_env, method) => { calls.push(method); return {}; },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "owner_only");
+  assert.deepEqual(calls, []);
+  assert.equal(sent.length, 1);
+});
+
 test("encrypts conversation payloads and rejects tampering", async () => {
   const encrypted = await encryptConversationPayload("پیام محرمانه", KEY);
   assert.equal(await decryptConversationPayload(encrypted, KEY), "پیام محرمانه");
