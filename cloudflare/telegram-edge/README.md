@@ -85,6 +85,7 @@ The existing `/start` and `/menu` commands keep using the private dashboard Widg
 - `/sharedwidget data <widget_id> | <public text>` updates the shared public data. Treat that content as public; never put private IDs, owner records or secrets in it.
 - Owner-only `/botinvite` reads the canonical username through `getMe` and displays Telegram's official `https://t.me/botinvite/<bot_username>` link. The owner must open it and select up to ten invitees; the command does not invite anyone automatically.
 - Normal `widget_query` updates are bound to the viewer's own private chat. Forwarded `shared_widget_query` updates are handled statelessly and never read private history. Plain `data` queries are handled; wallet-signature and transaction query types receive an explicit unsupported response.
+- Owner-only `/botinvite` reads the canonical username through `getMe` and displays Telegram's official `https://t.me/botinvite/<bot_username>` link. The owner must open it and select up to ten invitees; the command does not invite anyone automatically.
 
 Telegram currently allows production HTML Widgets only in private chats. Forwarded Shared Widget queries and inline/group Widget variants are test-server-only; the current branch does not promise those flows in production.
 
