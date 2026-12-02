@@ -37,6 +37,7 @@ class MemoryD1 {
     this.publicMessages = [];
     this.historyPrefs = new Map();
     this.rates = new Map();
+    this.generations = new Map();
     this.conversationReads = 0;
   }
 
@@ -49,6 +50,10 @@ class MemoryD1 {
         return this;
       },
       async all() {
+        if (
+          sql.startsWith("SELECT message_thread_id FROM native_") ||
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")
+        ) return { results: [] };
         if (sql.includes("FROM native_public_conversation_messages")) {
           const [scope] = this.values;
           const topicId = this.values.length === 3 ? this.values[1] : 0;
@@ -77,6 +82,11 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("SELECT state FROM native_generation_controls")) {
+          const [scope, chatId, threadId, draftId, expiresAfter] = this.values;
+          const row = db.generations.get(scope + ":" + chatId + ":" + threadId + ":" + draftId);
+          return row && row.expires_at > expiresAfter ? { state: row.state } : null;
+        }
         if (sql.includes("SELECT enabled FROM native_public_history_preferences")) {
           const [scope] = this.values;
           return db.historyPrefs.has(scope) ? { enabled: db.historyPrefs.get(scope).enabled } : null;
@@ -127,6 +137,38 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_generation_controls")) {
+          const [scope, chatId, threadId, draftId, expiresAt, createdAt, updatedAt] = this.values;
+          const key = scope + ":" + chatId + ":" + threadId + ":" + draftId;
+          db.generations.set(key, { owner_scope: scope, chat_id: chatId, message_thread_id: threadId, draft_id: draftId, state: "running", expires_at: expiresAt, created_at: createdAt, updated_at: updatedAt });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("UPDATE native_generation_controls SET state = 'stopped'")) {
+          const [updatedAt, scope, chatId, threadId, draftId, expiresAfter] = this.values;
+          const key = scope + ":" + chatId + ":" + threadId + ":" + draftId;
+          const row = db.generations.get(key);
+          if (!row || row.state !== "running" || row.expires_at <= expiresAfter) return { meta: { changes: 0 } };
+          row.state = "stopped";
+          row.updated_at = updatedAt;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_generation_controls WHERE expires_at <=")) {
+          const [nowSeconds] = this.values;
+          let changes = 0;
+          for (const [key, row] of db.generations) {
+            if (row.expires_at <= nowSeconds) {
+              db.generations.delete(key);
+              changes += 1;
+            }
+          }
+          return { meta: { changes } };
+        }
+        if (sql.includes("DELETE FROM native_generation_controls WHERE owner_scope = ?")) {
+          const [scope, chatId, threadId, draftId] = this.values;
+          const key = scope + ":" + chatId + ":" + threadId + ":" + draftId;
+          const removed = db.generations.delete(key);
+          return { meta: { changes: removed ? 1 : 0 } };
+        }
         if (sql.includes("INSERT INTO native_public_history_preferences")) {
           const [scope, updatedAt] = this.values;
           db.historyPrefs.set(scope, { enabled: 1, updated_at: updatedAt });
@@ -543,6 +585,103 @@ test("dashboard widget adds widget_query without dropping pending webhook update
   assert.ok(setWebhook.params.allowed_updates.includes("widget_query"));
   assert.ok(setWebhook.params.allowed_updates.includes("message"));
   assert.equal(setWebhook.params.drop_pending_updates, false);
+});
+
+
+test("Telegram stopped_message_generation cancels only the matching topic draft and preserves partial output", async () => {
+  const db = new MemoryD1();
+  const env = environment(db);
+  let streamController;
+  let draftResolve;
+  const draftSeen = new Promise(resolve => { draftResolve = resolve; });
+  const calls = [];
+  const stream = new ReadableStream({
+    start(controller) {
+      streamController = controller;
+      controller.enqueue(new TextEncoder().encode('data: {"response":"پاسخ نیمه‌کاره"}\\n\\n'));
+    },
+  });
+  const deps = {
+    now: () => 1800000000000,
+    runAIStream: async () => stream,
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "sendRichMessageDraft") draftResolve(params);
+      return true;
+    },
+  };
+  const makeMessage = (id, text) => ({
+    update_id: id,
+    message: {
+      text,
+      from: { id: OWNER_ID },
+      chat: { id: CHAT_ID, type: "private" },
+      message_thread_id: 101,
+    },
+  });
+
+  const generationPromise = handleNativeTelegramUpdate(
+    env,
+    makeMessage(99101, "لطفاً یک پاسخ طولانی تولید کن"),
+    deps,
+  );
+  const draft = await draftSeen;
+  assert.equal(draft.message_thread_id, 101);
+  assert.equal(draft.can_stop, true);
+  assert.equal(draft.keep_on_stop, true);
+  assert.ok(Number.isInteger(draft.draft_id) && draft.draft_id > 0);
+
+  const otherTopicStop = await handleNativeTelegramUpdate(env, {
+    update_id: 99102,
+    stopped_message_generation: {
+      chat: { id: CHAT_ID, type: "private" },
+      message_thread_id: 202,
+      draft_id: draft.draft_id,
+    },
+  }, deps);
+  assert.equal(otherTopicStop.status, "generation_stop_ignored");
+
+  const stopped = await handleNativeTelegramUpdate(env, {
+    update_id: 99103,
+    stopped_message_generation: {
+      chat: { id: CHAT_ID, type: "private" },
+      message_thread_id: 101,
+      draft_id: draft.draft_id,
+    },
+  }, deps);
+  assert.equal(stopped.status, "generation_stop_applied");
+
+  const result = await generationPromise;
+  assert.equal(result.status, "generation_stopped");
+  assert.equal(db.messages.length, 0, "a partial answer must not enter conversation history");
+  assert.equal(db.generations.size, 0, "the control row must be removed after completion");
+  const finalMessage = calls.find(item => item.method === "sendRichMessage");
+  assert.ok(finalMessage);
+  assert.equal(finalMessage.params.message_thread_id, 101);
+  assert.match(finalMessage.params.rich_message.html, /تولید پاسخ متوقف شد/);
+  assert.match(finalMessage.params.rich_message.html, /پاسخ نیمه‌کاره/);
+  try { streamController.close(); } catch { /* the reader may already have cancelled it */ }
+});
+
+test("stopped generation events with malformed or non-private chat data are rejected", async () => {
+  const db = new MemoryD1();
+  const env = environment(db);
+  const valid = {
+    stopped_message_generation: {
+      chat: { id: CHAT_ID, type: "private" },
+      draft_id: 55,
+    },
+  };
+  const invalidChat = await handleNativeTelegramUpdate(env, {
+    ...valid,
+    stopped_message_generation: { ...valid.stopped_message_generation, chat: { id: -1001, type: "supergroup" } },
+  });
+  assert.equal(invalidChat.status, "generation_stop_rejected");
+  const invalidDraft = await handleNativeTelegramUpdate(env, {
+    ...valid,
+    stopped_message_generation: { ...valid.stopped_message_generation, draft_id: 0 },
+  });
+  assert.equal(invalidDraft.status, "generation_stop_rejected");
 });
 
 test("AI streaming sends short-lived rich drafts and persists a final rich message", async () => {
