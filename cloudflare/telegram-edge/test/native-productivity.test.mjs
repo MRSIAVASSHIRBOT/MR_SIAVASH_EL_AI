@@ -11,13 +11,14 @@ const OWNER_ID = 123456789;
 const KEY = Buffer.alloc(32, 9).toString("base64url");
 const NOW = 1_800_000_000_000;
 
-function update(text, updateId = 9001) {
+function update(text, updateId = 9001, messageThreadId = 0) {
   return {
     update_id: updateId,
     message: {
       text,
       from: { id: OWNER_ID },
       chat: { id: OWNER_ID, type: "private" },
+      ...(messageThreadId > 0 ? { message_thread_id: messageThreadId } : {}),
     },
   };
 }
@@ -50,9 +51,16 @@ class ProductivityD1 {
         }
         if (sql.includes("FROM native_reminders")) {
           const [scope] = this.values;
-          const threadId = sql.includes("message_thread_id = ?") ? this.values[1] : 0;
           const dueAt = sql.includes("due_at <= ?") ? this.values[1] : undefined;
-          return { results: db.reminders.filter(row => row.owner_scope === scope && (row.message_thread_id ?? 0) === threadId && row.status === "pending" && (dueAt === undefined || row.due_at <= dueAt)).slice(0, 10) };
+          const threadId = sql.includes("message_thread_id = ?")
+            ? this.values[1]
+            : (dueAt === undefined ? 0 : null);
+          return { results: db.reminders.filter(row =>
+            row.owner_scope === scope &&
+            (threadId === null || (row.message_thread_id ?? 0) === threadId) &&
+            row.status === "pending" &&
+            (dueAt === undefined || row.due_at <= dueAt)
+          ).slice(0, 10) };
         }
         throw new Error("unexpected all query: " + sql);
       },
@@ -196,6 +204,56 @@ test("stores, lists, and forgets encrypted memory entries", async () => {
   const id = db.memories[0].memory_id;
   assert.equal((await handleNativeTelegramUpdate(env, update("/forget " + id, 9003), deps)).status, "memory_forgotten");
   assert.equal(db.memories.length, 0);
+});
+
+
+test("tasks, memories and reminders remain scoped to private topics and reminder delivery returns to its topic", async () => {
+  const db = new ProductivityD1();
+  const env = environment(db);
+  const sent = [];
+  const deps = {
+    now: () => NOW,
+    sendMessage: async (_env, chatId, text, _markup, _parseMode, _ephemeral, threadId) => {
+      sent.push({ chatId, text, threadId: threadId ?? 0 });
+    },
+  };
+
+  const taskA = await handleNativeTelegramUpdate(env, update("/task Topic A only", 9101, 101), deps);
+  const taskB = await handleNativeTelegramUpdate(env, update("/task Topic B only", 9102, 202), deps);
+  assert.equal(taskA.status, "task_created");
+  assert.equal(taskB.status, "task_created");
+  assert.deepEqual(db.tasks.map(row => row.message_thread_id), [101, 202]);
+
+  const aTasks = await handleNativeTelegramUpdate(env, update("/tasks", 9103, 101), deps);
+  assert.equal(aTasks.count, 1);
+  assert.match(sent.at(-1).text, /Topic A only/);
+  assert.doesNotMatch(sent.at(-1).text, /Topic B only/);
+  const crossTopicComplete = await handleNativeTelegramUpdate(env, update("/done " + taskA.id, 9104, 202), deps);
+  assert.equal(crossTopicComplete.status, "task_not_found");
+  const completed = await handleNativeTelegramUpdate(env, update("/done " + taskA.id, 9105, 101), deps);
+  assert.equal(completed.status, "task_completed");
+
+  await handleNativeTelegramUpdate(env, update("/memory Topic A memory", 9111, 101), deps);
+  await handleNativeTelegramUpdate(env, update("/memory Topic B memory", 9112, 202), deps);
+  const aMemories = await handleNativeTelegramUpdate(env, update("/memories", 9113, 101), deps);
+  assert.equal(aMemories.count, 1);
+  assert.match(sent.at(-1).text, /Topic A memory/);
+  assert.doesNotMatch(sent.at(-1).text, /Topic B memory/);
+
+  const due = new Date(NOW + 120000).toISOString();
+  await handleNativeTelegramUpdate(env, update("/remind " + due + " | Topic A reminder", 9121, 101), deps);
+  await handleNativeTelegramUpdate(env, update("/remind " + due + " | Topic B reminder", 9122, 202), deps);
+  const aReminders = await handleNativeTelegramUpdate(env, update("/reminders", 9123, 101), deps);
+  assert.equal(aReminders.count, 1);
+  assert.match(sent.at(-1).text, /Topic A reminder/);
+  assert.doesNotMatch(sent.at(-1).text, /Topic B reminder/);
+
+  await runNativeScheduled(env, NOW + 180000, deps, { cleanup: false });
+  const delivered = sent.filter(item => item.text.startsWith("⏰ یادآوری:"));
+  assert.deepEqual(delivered.map(item => item.threadId).sort((a,b) => a-b), [101, 202]);
+  assert.match(delivered.find(item => item.threadId === 101).text, /Topic A reminder/);
+  assert.match(delivered.find(item => item.threadId === 202).text, /Topic B reminder/);
+  assert.ok(db.reminders.every(row => row.status === "sent"));
 });
 
 test("creates, lists, and cancels timezone-aware reminders", async () => {
