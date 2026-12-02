@@ -447,7 +447,7 @@ test("webhook registration verifies Telegram's read-back before returning succes
   assert.ok(requests[1].url.endsWith("/getWebhookInfo"));
   assert.equal(requests[0].body.url, WEBHOOK_URL);
   assert.equal(requests[0].body.drop_pending_updates, false);
-  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"]);
+  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"]);
 });
 
 test("queues allowlisted owner Hub commands and rejects bridge-only unsupported commands", async () => {
@@ -1244,7 +1244,7 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
       if (method === "getWebhookInfo") {
         return Response.json({ ok: true, result: {
           url: env.TELEGRAM_WEBHOOK_URL,
-          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "stopped_message_generation"],
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"],
         } });
       }
       if (method === "setMySettings") return Response.json({ ok: true, result: true });
@@ -1397,7 +1397,7 @@ test("native runtime keeps /start available when the bridge secret is missing", 
       if (method === "getWebhookInfo") {
         return Response.json({ ok: true, result: {
           url: env.TELEGRAM_WEBHOOK_URL,
-          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "stopped_message_generation"],
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"],
         } });
       }
       if (method === "setMySettings") return Response.json({ ok: true, result: true });
@@ -1531,7 +1531,7 @@ test("minute reminder tick also verifies and repairs the Telegram webhook", asyn
         ok: true,
         result: {
           url: WEBHOOK_URL,
-          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"],
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"],
         },
       });
     },
@@ -1571,7 +1571,7 @@ test("minute reminder tick repairs a webhook missing callback_query updates", as
           url: WEBHOOK_URL,
           allowed_updates: webhookRead === 1
             ? ["message", "inline_query"]
-            : ["message", "inline_query", "callback_query", "widget_query", "stopped_message_generation"],
+            : ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"],
         },
       });
     },
@@ -1585,7 +1585,7 @@ test("minute reminder tick repairs a webhook missing callback_query updates", as
     ["getWebhookInfo", "setWebhook", "getWebhookInfo"],
   );
   const registration = telegramRequests.find(request => request.method === "setWebhook");
-  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"]);
+  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"]);
   assert.ok(logs.some(line => line.includes("telegram_webhook_auto_registered")));
 });
 
@@ -1699,7 +1699,7 @@ test("Bot API accepts a successful HTTP response in manual redirect mode", async
       assert.equal(url, actualUrl);
       return Response.json({
         ok: true,
-        result: { url: WEBHOOK_URL, pending_update_count: 0, allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"] },
+        result: { url: WEBHOOK_URL, pending_update_count: 0, allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"] },
       }, { status: 200 });
     },
     logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
