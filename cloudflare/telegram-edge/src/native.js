@@ -938,17 +938,27 @@ async function handleTaskCommand(env, message, deps, nowMs) {
   }
   const taskId = createRecordId();
   const ciphertext = await encryptConversationPayload(argument, env.QUEUE_ENCRYPTION_KEY);
-  await env.NATIVE_DB.prepare(
-    "INSERT INTO native_tasks (task_id, owner_scope, title_ciphertext, status, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?)",
-  ).bind(taskId, OWNER_SCOPE, ciphertext, nowSeconds, nowSeconds).run();
+  if (message.threadId > 0) {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_tasks (task_id, owner_scope, title_ciphertext, status, created_at, updated_at, message_thread_id) VALUES (?, ?, ?, 'open', ?, ?, ?)",
+    ).bind(taskId, OWNER_SCOPE, ciphertext, nowSeconds, nowSeconds, message.threadId).run();
+  } else {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_tasks (task_id, owner_scope, title_ciphertext, status, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?)",
+    ).bind(taskId, OWNER_SCOPE, ciphertext, nowSeconds, nowSeconds).run();
+  }
   await reply(env, message.chatId, `وظیفه ثبت شد: ${taskId}`, deps);
   return { status: "task_created", id: taskId };
 }
 
 async function listTasks(env, message, deps) {
-  const result = await env.NATIVE_DB.prepare(
-    "SELECT task_id, title_ciphertext, created_at FROM native_tasks WHERE owner_scope = ? AND status = 'open' ORDER BY created_at DESC LIMIT 10",
-  ).bind(OWNER_SCOPE).all();
+  const result = message.threadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "SELECT task_id, title_ciphertext, created_at FROM native_tasks WHERE owner_scope = ? AND message_thread_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 10",
+    ).bind(OWNER_SCOPE, message.threadId).all()
+    : await env.NATIVE_DB.prepare(
+      "SELECT task_id, title_ciphertext, created_at FROM native_tasks WHERE owner_scope = ? AND message_thread_id = 0 AND status = 'open' ORDER BY created_at DESC LIMIT 10",
+    ).bind(OWNER_SCOPE).all();
   const rows = Array.isArray(result?.results) ? result.results : [];
   if (!rows.length) {
     await reply(env, message.chatId, "در حال حاضر وظیفهٔ بازی ثبت نشده است.", deps);
@@ -969,9 +979,13 @@ async function completeTask(env, message, deps, nowMs) {
     await reply(env, message.chatId, "روش استفاده: /done شناسه‌وظیفه", deps);
     return { status: "invalid_task_id" };
   }
-  const result = await env.NATIVE_DB.prepare(
-    "UPDATE native_tasks SET status = 'done', updated_at = ? WHERE task_id = ? AND owner_scope = ? AND status = 'open'",
-  ).bind(Math.floor(nowMs / 1000), taskId, OWNER_SCOPE).run();
+  const result = message.threadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "UPDATE native_tasks SET status = 'done', updated_at = ? WHERE task_id = ? AND owner_scope = ? AND message_thread_id = ? AND status = 'open'",
+    ).bind(Math.floor(nowMs / 1000), taskId, OWNER_SCOPE, message.threadId).run()
+    : await env.NATIVE_DB.prepare(
+      "UPDATE native_tasks SET status = 'done', updated_at = ? WHERE task_id = ? AND owner_scope = ? AND message_thread_id = 0 AND status = 'open'",
+    ).bind(Math.floor(nowMs / 1000), taskId, OWNER_SCOPE).run();
   if (!result?.meta?.changes) {
     await reply(env, message.chatId, "وظیفهٔ بازی با این شناسه پیدا نشد.", deps);
     return { status: "task_not_found" };
@@ -988,17 +1002,27 @@ async function saveMemory(env, message, deps, nowMs) {
   }
   const memoryId = createRecordId();
   const ciphertext = await encryptConversationPayload(content, env.QUEUE_ENCRYPTION_KEY);
-  await env.NATIVE_DB.prepare(
-    "INSERT INTO native_memory_items (memory_id, owner_scope, content_ciphertext, created_at) VALUES (?, ?, ?, ?)",
-  ).bind(memoryId, OWNER_SCOPE, ciphertext, Math.floor(nowMs / 1000)).run();
+  if (message.threadId > 0) {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_memory_items (memory_id, owner_scope, content_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, ?, ?)",
+    ).bind(memoryId, OWNER_SCOPE, ciphertext, Math.floor(nowMs / 1000), message.threadId).run();
+  } else {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_memory_items (memory_id, owner_scope, content_ciphertext, created_at) VALUES (?, ?, ?, ?)",
+    ).bind(memoryId, OWNER_SCOPE, ciphertext, Math.floor(nowMs / 1000)).run();
+  }
   await reply(env, message.chatId, `یادداشت امن ذخیره شد: ${memoryId}`, deps);
   return { status: "memory_saved", id: memoryId };
 }
 
 async function listMemories(env, message, deps) {
-  const result = await env.NATIVE_DB.prepare(
-    "SELECT memory_id, content_ciphertext FROM native_memory_items WHERE owner_scope = ? ORDER BY created_at DESC LIMIT 10",
-  ).bind(OWNER_SCOPE).all();
+  const result = message.threadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "SELECT memory_id, content_ciphertext FROM native_memory_items WHERE owner_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT 10",
+    ).bind(OWNER_SCOPE, message.threadId).all()
+    : await env.NATIVE_DB.prepare(
+      "SELECT memory_id, content_ciphertext FROM native_memory_items WHERE owner_scope = ? AND message_thread_id = 0 ORDER BY created_at DESC LIMIT 10",
+    ).bind(OWNER_SCOPE).all();
   const rows = Array.isArray(result?.results) ? result.results : [];
   if (!rows.length) {
     await reply(env, message.chatId, "یادداشت ذخیره‌شده‌ای وجود ندارد.", deps);
@@ -1019,9 +1043,13 @@ async function forgetMemory(env, message, deps) {
     await reply(env, message.chatId, "روش استفاده: /forget شناسه‌یادداشت", deps);
     return { status: "invalid_memory_id" };
   }
-  const result = await env.NATIVE_DB.prepare(
-    "DELETE FROM native_memory_items WHERE memory_id = ? AND owner_scope = ?",
-  ).bind(memoryId, OWNER_SCOPE).run();
+  const result = message.threadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "DELETE FROM native_memory_items WHERE memory_id = ? AND owner_scope = ? AND message_thread_id = ?",
+    ).bind(memoryId, OWNER_SCOPE, message.threadId).run()
+    : await env.NATIVE_DB.prepare(
+      "DELETE FROM native_memory_items WHERE memory_id = ? AND owner_scope = ? AND message_thread_id = 0",
+    ).bind(memoryId, OWNER_SCOPE).run();
   if (!result?.meta?.changes) {
     await reply(env, message.chatId, "یادداشتی با این شناسه پیدا نشد.", deps);
     return { status: "memory_not_found" };
@@ -1039,17 +1067,27 @@ async function createReminder(env, message, deps, nowMs) {
   const reminderId = createRecordId();
   const ciphertext = await encryptConversationPayload(parsed.content, env.QUEUE_ENCRYPTION_KEY);
   const nowSeconds = Math.floor(nowMs / 1000);
-  await env.NATIVE_DB.prepare(
-    "INSERT INTO native_reminders (reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)",
-  ).bind(reminderId, OWNER_SCOPE, ciphertext, parsed.dueAt, nowSeconds, nowSeconds).run();
+  if (message.threadId > 0) {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_reminders (reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at, message_thread_id) VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?)",
+    ).bind(reminderId, OWNER_SCOPE, ciphertext, parsed.dueAt, nowSeconds, nowSeconds, message.threadId).run();
+  } else {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_reminders (reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)",
+    ).bind(reminderId, OWNER_SCOPE, ciphertext, parsed.dueAt, nowSeconds, nowSeconds).run();
+  }
   await reply(env, message.chatId, `یادآوری ثبت شد: ${reminderId}\nزمان: ${formatUtcTimestamp(parsed.dueAt)}`, deps);
   return { status: "reminder_created", id: reminderId };
 }
 
 async function listReminders(env, message, deps) {
-  const result = await env.NATIVE_DB.prepare(
-    "SELECT reminder_id, payload_ciphertext, due_at FROM native_reminders WHERE owner_scope = ? AND status = 'pending' ORDER BY due_at ASC LIMIT 10",
-  ).bind(OWNER_SCOPE).all();
+  const result = message.threadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "SELECT reminder_id, payload_ciphertext, due_at FROM native_reminders WHERE owner_scope = ? AND message_thread_id = ? AND status = 'pending' ORDER BY due_at ASC LIMIT 10",
+    ).bind(OWNER_SCOPE, message.threadId).all()
+    : await env.NATIVE_DB.prepare(
+      "SELECT reminder_id, payload_ciphertext, due_at FROM native_reminders WHERE owner_scope = ? AND message_thread_id = 0 AND status = 'pending' ORDER BY due_at ASC LIMIT 10",
+    ).bind(OWNER_SCOPE).all();
   const rows = Array.isArray(result?.results) ? result.results : [];
   if (!rows.length) {
     await reply(env, message.chatId, "یادآوری فعالی ثبت نشده است.", deps);
@@ -1070,9 +1108,13 @@ async function cancelReminder(env, message, deps, nowMs) {
     await reply(env, message.chatId, "روش استفاده: /cancelremind شناسه‌یادآوری", deps);
     return { status: "invalid_reminder_id" };
   }
-  const result = await env.NATIVE_DB.prepare(
-    "UPDATE native_reminders SET status = 'cancelled', updated_at = ? WHERE reminder_id = ? AND owner_scope = ? AND status = 'pending'",
-  ).bind(Math.floor(nowMs / 1000), reminderId, OWNER_SCOPE).run();
+  const result = message.threadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "UPDATE native_reminders SET status = 'cancelled', updated_at = ? WHERE reminder_id = ? AND owner_scope = ? AND message_thread_id = ? AND status = 'pending'",
+    ).bind(Math.floor(nowMs / 1000), reminderId, OWNER_SCOPE, message.threadId).run()
+    : await env.NATIVE_DB.prepare(
+      "UPDATE native_reminders SET status = 'cancelled', updated_at = ? WHERE reminder_id = ? AND owner_scope = ? AND message_thread_id = 0 AND status = 'pending'",
+    ).bind(Math.floor(nowMs / 1000), reminderId, OWNER_SCOPE).run();
   if (!result?.meta?.changes) {
     await reply(env, message.chatId, "یادآوری فعال با این شناسه پیدا نشد.", deps);
     return { status: "reminder_not_found" };
