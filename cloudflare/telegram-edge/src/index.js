@@ -1,4 +1,4 @@
-import { authorizeNativeMessage, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
+import { authorizeNativeMessage, checkNativeSchema, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_NETWORK_ERROR_CODES = new Set([
@@ -1626,8 +1626,9 @@ export default {
       return json({ status: "ok", service: "mr-siavash-el-ir-bot-edge" });
     }
     if (request.method === "GET" && url.pathname === "/ready") {
-      const nativeReady = env.TELEGRAM_RUNTIME_MODE !== "native" || validateNativeEnvironment(env) === null;
-      const ready = validateTelegramEnvironment(env) === null && nativeReady;
+      const nativeConfigReady = env.TELEGRAM_RUNTIME_MODE !== "native" || validateNativeEnvironment(env) === null;
+      const nativeSchemaReady = env.TELEGRAM_RUNTIME_MODE !== "native" || await checkNativeSchema(env);
+      const ready = validateTelegramEnvironment(env) === null && nativeConfigReady && nativeSchemaReady;
       return json(
         { status: ready ? "ready" : "not_ready", service: "mr-siavash-el-ai-edge" },
         ready ? 200 : 503,
