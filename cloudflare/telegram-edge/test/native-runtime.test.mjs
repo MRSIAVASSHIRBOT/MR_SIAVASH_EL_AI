@@ -1330,7 +1330,8 @@ test("private topic settings are owner-only and require the complete topic schem
   const baseDb = env.NATIVE_DB;
   env.NATIVE_DB = {
     prepare(sql) {
-      if (sql.startsWith("SELECT message_thread_id FROM native_")) {
+      if (sql.startsWith("SELECT message_thread_id FROM native_") ||
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")) {
         return { all: async () => ({ results: [] }) };
       }
       return baseDb.prepare(sql);
