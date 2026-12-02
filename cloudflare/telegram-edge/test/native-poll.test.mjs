@@ -398,7 +398,7 @@ test("poll question and option entities follow custom emoji and parse-mode exclu
       text: "الف",
       text_entities: [{
         type: "custom_emoji",
-        offset: 2,
+        offset: 3,
         length: 1,
         custom_emoji_id: "987654321",
       }],
