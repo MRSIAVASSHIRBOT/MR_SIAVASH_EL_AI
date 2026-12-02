@@ -1942,7 +1942,7 @@ async function handleNativeTopicsSettings(env, message, deps = {}) {
       "Topic Mode: " + (topicsEnabled ? "فعال" : "خاموش"),
       "ساخت Topic توسط کاربر: " + (usersMayCreate ? "فعال" : "خاموش"),
       "Topic Sidebar: " + (sidebarEnabled ? "فعال" : "خاموش"),
-      "جداسازی داده‌ها: " + (schemaReady ? "آماده" : "نیازمند اجرای migration 0005"),
+      "جداسازی داده‌ها و تأیید حذف: " + (schemaReady ? "آماده" : "نیازمند اجرای migrationهای 0005 و 0006"),
       "دستورها: /topics on | off | sidebar on | sidebar off | status",
     ].join("\n"), deps);
     return { status: "topics_status_shown", topicsEnabled, sidebarEnabled, schemaReady };
@@ -1951,7 +1951,7 @@ async function handleNativeTopicsSettings(env, message, deps = {}) {
   if (action[0] === "on" && action.length === 1) {
     if (!schemaReady) {
       await reply(env, message.chatId,
-        "Topic Mode فعال نشد؛ migration 0005 هنوز روی D1 اجرا نشده یا کامل نیست. ابتدا مهاجرت را روی دیتابیس همین محیط اعمال و ستون‌های Topic را بررسی کن.",
+        "Topic Mode فعال نشد؛ migrationهای 0005 و 0006 هنوز روی D1 اجرا نشده یا کامل نیستند. ابتدا مهاجرت‌ها را روی دیتابیس همین محیط اعمال و ستون‌ها و جدول تأیید حذف را بررسی کن.",
         deps);
       return { status: "topic_schema_not_ready" };
     }
@@ -1994,7 +1994,7 @@ async function handleNativeTopicsSettings(env, message, deps = {}) {
   if (action[0] === "sidebar" && action.length === 2 && (action[1] === "on" || action[1] === "off")) {
     if (action[1] === "on" && (!topicsEnabled || !schemaReady)) {
       await reply(env, message.chatId,
-        "Sidebar فقط پس از فعال‌شدن Topic Mode و آماده‌بودن migration 0005 قابل فعال‌سازی است.",
+        "Sidebar فقط پس از فعال‌شدن Topic Mode و آماده‌بودن migrationهای 0005 و 0006 قابل فعال‌سازی است.",
         deps);
       return { status: "topic_sidebar_prerequisite_missing" };
     }
