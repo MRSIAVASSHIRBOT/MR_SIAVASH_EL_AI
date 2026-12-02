@@ -687,6 +687,34 @@ export function authorizeNativeSharedWidgetQuery(update) {
   };
 }
 
+export function authorizeNativeOwnerInviteAccess(update, ownerId) {
+  const message = update?.message;
+  const grant = message?.write_access_allowed;
+  const userId = message?.from?.id;
+  const chat = message?.chat;
+  const updateId = update?.update_id;
+  const expectedOwnerId = typeof ownerId === "string" && /^\d{1,20}$/.test(ownerId)
+    ? Number(ownerId)
+    : Number.NaN;
+  const inviterId = grant?.inviter?.id;
+  if (
+    !grant || typeof grant !== "object" || Array.isArray(grant) ||
+    !Number.isSafeInteger(expectedOwnerId) || expectedOwnerId <= 0 ||
+    !Number.isSafeInteger(userId) || userId <= 0 ||
+    message.from?.is_bot === true ||
+    chat?.type !== "private" ||
+    !Number.isSafeInteger(chat.id) || chat.id !== userId ||
+    !Number.isSafeInteger(updateId) || updateId < 0 ||
+    !Number.isSafeInteger(inviterId) || inviterId !== expectedOwnerId
+  ) return null;
+  return {
+    updateId,
+    invitedUserId: userId,
+    chatId: chat.id,
+    inviterUserId: inviterId,
+  };
+}
+
 export function authorizeNativeGuestMessage(update) {
   const message = update?.guest_message;
   const queryId = message?.guest_query_id;
@@ -3405,6 +3433,57 @@ async function handleNativeBotInviteLink(env, message, deps = {}) {
   return { status: "bot_invite_link_shown", username, url: inviteUrl };
 }
 
+async function handleNativeInviteAudit(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "گزارش دعوت‌ها فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره‌سازی گزارش دعوت‌ها پیکربندی نشده است.", deps);
+    return { status: "invite_audit_unavailable" };
+  }
+
+  let total;
+  let recent;
+  try {
+    total = await env.NATIVE_DB.prepare(
+      "SELECT COUNT(*) AS total FROM native_bot_invite_audit WHERE inviter_user_id = ?",
+    ).bind(message.userId).first();
+    recent = await env.NATIVE_DB.prepare(
+      "SELECT invited_user_id, created_at FROM native_bot_invite_audit " +
+      "WHERE inviter_user_id = ? ORDER BY created_at DESC LIMIT 10",
+    ).bind(message.userId).all();
+  } catch {
+    await reply(env, message.chatId,
+      "جدول گزارش دعوت‌ها وجود ندارد؛ ابتدا migration شمارهٔ 0008 را روی D1 آزمایشی اعمال کن.",
+      deps);
+    return { status: "invite_audit_schema_not_ready" };
+  }
+
+  const rows = Array.isArray(recent?.results) ? recent.results : [];
+  const lines = [
+    "گزارش دعوت کاربران به گفت‌وگوی خصوصی",
+    "تعداد رویدادهای ثبت‌شده: " + String(Number(total?.total) || 0),
+    "",
+    "آخرین دعوت‌ها:",
+  ];
+  if (!rows.length) {
+    lines.push("هنوز رویدادی با لینک دعوت مالک ثبت نشده است.");
+  } else {
+    for (const row of rows) {
+      const invitedUserId = Number(row.invited_user_id);
+      const createdAt = Number(row.created_at);
+      if (!Number.isSafeInteger(invitedUserId) || invitedUserId <= 0 ||
+          !Number.isSafeInteger(createdAt) || createdAt <= 0) continue;
+      const timestamp = new Date(createdAt * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+      lines.push("کاربر " + String(invitedUserId) + " · " + timestamp);
+    }
+  }
+  lines.push("", "فقط شناسهٔ عددی و زمان رویداد ذخیره می‌شود؛ نام، پیام و محتوای حساب نگهداری نمی‌شود.");
+  await reply(env, message.chatId, lines.join("\n"), deps);
+  return { status: "invite_audit_reported", total: Number(total?.total) || 0 };
+}
+
 async function handleNativeCallbackMode(env, message, deps = {}) {
   if (!message.isOwner) {
     await reply(env, message.chatId, "تغییر Callback Mode فقط در اختیار مالک ربات است.", deps);
@@ -3522,6 +3601,31 @@ async function handleNativeGuestSettings(env, message, deps = {}) {
 }
 
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
+  if (update?.message?.write_access_allowed?.inviter) {
+    const invited = authorizeNativeOwnerInviteAccess(update, env.ALLOWED_TELEGRAM_USER_ID);
+    if (!invited) return { status: "owner_invite_event_rejected" };
+    if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+      return { status: "owner_invite_audit_unavailable" };
+    }
+    const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+    const createdAt = Math.floor(nowMs / 1000);
+    if (!Number.isSafeInteger(createdAt) || createdAt <= 0) {
+      return { status: "owner_invite_audit_invalid_time" };
+    }
+    const inserted = await env.NATIVE_DB.prepare(
+      "INSERT OR IGNORE INTO native_bot_invite_audit " +
+      "(update_id, invited_user_id, chat_id, inviter_user_id, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind(
+      invited.updateId,
+      invited.invitedUserId,
+      invited.chatId,
+      invited.inviterUserId,
+      createdAt,
+    ).run();
+    return Number(inserted?.meta?.changes || 0) === 1
+      ? { status: "owner_invite_audited", invited_user_id: invited.invitedUserId }
+      : { status: "owner_invite_duplicate" };
+  }
   if (update?.stopped_message_generation) return handleNativeGenerationStopped(env, update, deps);
   if (update?.guest_message) return handleNativeGuestMessage(env, update, deps);
   if (update?.shared_widget_query) return handleNativeSharedWidgetQuery(env, update, deps);
@@ -3558,7 +3662,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/botinvite — دریافت لینک رسمی دعوت حداکثر ۱۰ نفر\n/sharedwidget create|send|data — مدیریت ویجت اشتراکی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/pollmedia JSON و /quizmedia JSON — نظرسنجی و آزمون چندرسانه‌ای";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/botinvite — دریافت لینک رسمی دعوت حداکثر ۱۰ نفر\n/inviteaudit — گزارش دعوت‌های انجام‌شده با لینک مالک\n/sharedwidget create|send|data — مدیریت ویجت اشتراکی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/pollmedia JSON و /quizmedia JSON — نظرسنجی و آزمون چندرسانه‌ای";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -3572,6 +3676,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
   if (command === "/botinvite") return handleNativeBotInviteLink(env, message, deps);
+  if (command === "/inviteaudit") return handleNativeInviteAudit(env, message, deps);
   if (command === "/sharedwidget") return handleNativeSharedWidgetCommand(env, message, deps);
   if (command === "/callbackmode") return handleNativeCallbackMode(env, message, deps);
   if (command === "/topic") return handlePrivateTopicCommand(env, message, deps);
