@@ -834,6 +834,7 @@ test("owner PDF attachment crosses encrypted queue and signed binary bridge with
     assert.equal(db.jobs[0].output_sha256, outputSha);
     const sentDocument = telegramCalls.find(call => call.method === "sendDocument");
     assert.ok(sentDocument);
+    assert.equal(sentDocument.url.pathname, "/bot987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk/sendDocument");
     assert.equal(sentDocument.upload.chat_id, String(OWNER_ID));
     assert.equal(sentDocument.upload.filename, "compressed-9010.pdf");
     assert.equal(sentDocument.upload.caption, "نسخهٔ فشرده");
@@ -1119,6 +1120,7 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
     if (method === "sendDocument") {
       telegramCalls.push({
         method,
+        url,
         chat_id: init.body.get("chat_id"),
         caption: init.body.get("caption"),
         document: init.body.get("document"),
@@ -1259,6 +1261,7 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
 
     const deliveries = telegramCalls.filter(call => call.method === "sendDocument");
     assert.equal(deliveries.length, 1);
+    assert.equal(deliveries[0].url.pathname, "/bot987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk/sendDocument");
     assert.equal(deliveries[0].chat_id, String(OWNER_ID));
     assert.match(deliveries[0].caption, /سه‌بعدی/);
     assert.equal(deliveries[0].document.type, "audio/wav");
