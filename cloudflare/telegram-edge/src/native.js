@@ -8,7 +8,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendRichMessage", "sendRichMessageDraft"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "sendSharedWidget", "editSharedWidgetData", "editMessageReplyMarkup", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendPhoto", "sendVideo", "sendAnimation", "sendAudio", "sendDocument", "sendLivePhoto", "sendRichMessage", "sendRichMessageDraft", "editEphemeralMessageText", "editEphemeralMessageMedia", "editEphemeralMessageCaption", "editEphemeralMessageReplyMarkup", "deleteEphemeralMessage"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -456,14 +456,223 @@ export function buildAiMessages(history, currentText) {
   ];
 }
 
-async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined, ephemeralMessageParameters = undefined, messageThreadId = 0) {
+
+function nativeEphemeralTargetPayload(target) {
+  const chatId = target?.chatId;
+  const validChatId = (Number.isSafeInteger(chatId) && chatId !== 0) ||
+    (typeof chatId === "string" && chatId.length > 0 && chatId.length <= 128 &&
+      (/^-?\\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
+  const receiverUserId = target?.receiverUserId;
+  const ephemeralMessageId = target?.ephemeralMessageId;
+  if (!validChatId || !Number.isSafeInteger(receiverUserId) || receiverUserId <= 0 ||
+      !Number.isSafeInteger(ephemeralMessageId) || ephemeralMessageId <= 0) {
+    throw new Error("ephemeral_message_target_invalid");
+  }
+  return { chat_id: chatId, receiver_user_id: receiverUserId, ephemeral_message_id: ephemeralMessageId };
+}
+
+function nativeEphemeralParseOptions(options = {}) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("ephemeral_message_options_invalid");
+  }
+  const result = {};
+  if (options.parseMode !== undefined) {
+    if (!["HTML", "Markdown", "MarkdownV2"].includes(options.parseMode)) throw new Error("ephemeral_message_parse_mode_invalid");
+    result.parse_mode = options.parseMode;
+  }
+  for (const [source, target] of [["entities", "entities"], ["captionEntities", "caption_entities"]]) {
+    if (options[source] !== undefined) {
+      const value = options[source];
+      if (!Array.isArray(value) || value.length > 100 ||
+          value.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+        throw new Error("ephemeral_message_entities_invalid");
+      }
+      result[target] = value;
+    }
+  }
+  if (options.replyMarkup !== undefined) {
+    const markup = options.replyMarkup;
+    if (!markup || typeof markup !== "object" || Array.isArray(markup) ||
+        !Array.isArray(markup.inline_keyboard) || markup.inline_keyboard.length > 8 ||
+        markup.inline_keyboard.some(row => !Array.isArray(row) || row.length > 8 ||
+          row.some(button => !button || typeof button !== "object" || Array.isArray(button)))) {
+      throw new Error("ephemeral_message_reply_markup_invalid");
+    }
+    result.reply_markup = markup;
+  }
+  if (options.linkPreviewOptions !== undefined) {
+    if (!options.linkPreviewOptions || typeof options.linkPreviewOptions !== "object" ||
+        Array.isArray(options.linkPreviewOptions)) throw new Error("ephemeral_message_link_preview_invalid");
+    result.link_preview_options = options.linkPreviewOptions;
+  }
+  if (options.showCaptionAboveMedia !== undefined) {
+    if (typeof options.showCaptionAboveMedia !== "boolean") throw new Error("ephemeral_message_caption_position_invalid");
+    result.show_caption_above_media = options.showCaptionAboveMedia;
+  }
+  if (options.hasSpoiler !== undefined) {
+    if (typeof options.hasSpoiler !== "boolean") throw new Error("ephemeral_message_spoiler_invalid");
+    result.has_spoiler = options.hasSpoiler;
+  }
+  return result;
+}
+
+function nativeInputMedia(media) {
+  const allowedTypes = new Set(["photo", "video", "animation", "audio", "document", "live_photo"]);
+  if (!media || typeof media !== "object" || Array.isArray(media) || !allowedTypes.has(media.type)) {
+    throw new Error("ephemeral_media_type_invalid");
+  }
+  if (typeof media.media !== "string" || media.media.length < 1 || media.media.length > 2048 ||
+      /[\\u0000-\\u0020\\u007f]/.test(media.media) ||
+      /^(https?:|attach:\/\/)/i.test(media.media)) throw new Error("ephemeral_media_file_id_invalid");
+  const result = { type: media.type, media: media.media };
+  if (media.caption !== undefined) {
+    if (typeof media.caption !== "string" || media.caption.length > 1024) throw new Error("ephemeral_media_caption_invalid");
+    result.caption = media.caption;
+  }
+  if (media.parse_mode !== undefined) {
+    if (!["HTML", "Markdown", "MarkdownV2"].includes(media.parse_mode)) throw new Error("ephemeral_media_parse_mode_invalid");
+    result.parse_mode = media.parse_mode;
+  }
+  if (media.caption_entities !== undefined) {
+    if (!Array.isArray(media.caption_entities) || media.caption_entities.length > 100 ||
+        media.caption_entities.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+      throw new Error("ephemeral_media_caption_entities_invalid");
+    }
+    result.caption_entities = media.caption_entities;
+  }
+  for (const field of ["show_caption_above_media", "has_spoiler", "supports_streaming"]) {
+    if (media[field] !== undefined) {
+      if (typeof media[field] !== "boolean") throw new Error("ephemeral_media_option_invalid");
+      result[field] = media[field];
+    }
+  }
+  for (const field of ["width", "height", "duration"]) {
+    if (media[field] !== undefined) {
+      if (!Number.isSafeInteger(media[field]) || media[field] <= 0 || media[field] > 100000) {
+        throw new Error("ephemeral_media_dimension_invalid");
+      }
+      result[field] = media[field];
+    }
+  }
+  return result;
+}
+
+export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
+  if (!target || typeof target !== "object" || Array.isArray(target)) throw new Error("ephemeral_delivery_target_invalid");
+  const callbackQueryId = target.callbackQueryId;
+  const receiverUserId = target.receiverUserId;
+  const chatId = target.chatId;
+  const isCallbackReply = typeof callbackQueryId === "string" && callbackQueryId.length > 0 &&
+    callbackQueryId.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(callbackQueryId);
+  const validChatId = (Number.isSafeInteger(chatId) && chatId !== 0) ||
+    (typeof chatId === "string" && chatId.length > 0 && chatId.length <= 128 &&
+      (/^-?\\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
+  const isReceiverReply = Number.isSafeInteger(receiverUserId) && receiverUserId > 0 && validChatId;
+  if (isCallbackReply === isReceiverReply) throw new Error("ephemeral_delivery_target_ambiguous");
+
+  if (!media || typeof media !== "object" || Array.isArray(media)) throw new Error("ephemeral_media_invalid");
+  const methods = {
+    photo: ["sendPhoto", "photo"],
+    video: ["sendVideo", "video"],
+    animation: ["sendAnimation", "animation"],
+    audio: ["sendAudio", "audio"],
+    document: ["sendDocument", "document"],
+  };
+  const payload = {
+    ...(isReceiverReply ? { chat_id: chatId } : {}),
+    ephemeral_message_parameters: isCallbackReply
+      ? { callback_query_id: callbackQueryId }
+      : { receiver_user_id: receiverUserId },
+  };
+  let method;
+  if (media.type === "live_photo") {
+    for (const value of [media.livePhoto, media.photo]) {
+      if (typeof value !== "string" || value.length < 1 || value.length > 2048 ||
+          /[\\u0000-\\u0020\\u007f]/.test(value) || /^(https?:|attach:\/\/)/i.test(value)) {
+        throw new Error("ephemeral_live_photo_file_id_invalid");
+      }
+    }
+    payload.live_photo = media.livePhoto;
+    payload.photo = media.photo;
+    method = "sendLivePhoto";
+  } else {
+    const entry = methods[media.type];
+    if (!entry || typeof media.fileId !== "string" || media.fileId.length < 1 ||
+        media.fileId.length > 2048 || /[\\u0000-\\u0020\\u007f]/.test(media.fileId) ||
+        /^(https?:|attach:\/\/)/i.test(media.fileId)) throw new Error("ephemeral_media_file_id_invalid");
+    payload[entry[1]] = media.fileId;
+    method = entry[0];
+  }
+  if (media.caption !== undefined) {
+    if (typeof media.caption !== "string" || media.caption.length > 1024) throw new Error("ephemeral_media_caption_invalid");
+    payload.caption = media.caption;
+  }
+  if (media.parseMode !== undefined) {
+    if (!["HTML", "Markdown", "MarkdownV2"].includes(media.parseMode)) throw new Error("ephemeral_media_parse_mode_invalid");
+    payload.parse_mode = media.parseMode;
+  }
+  if (media.showCaptionAboveMedia !== undefined) {
+    if (typeof media.showCaptionAboveMedia !== "boolean") throw new Error("ephemeral_media_option_invalid");
+    payload.show_caption_above_media = media.showCaptionAboveMedia;
+  }
+  if (media.hasSpoiler !== undefined) {
+    if (typeof media.hasSpoiler !== "boolean") throw new Error("ephemeral_media_option_invalid");
+    payload.has_spoiler = media.hasSpoiler;
+  }
+  if (media.replyMarkup !== undefined) {
+    payload.reply_markup = nativeEphemeralParseOptions({ replyMarkup: media.replyMarkup }).reply_markup;
+  }
+  return callTelegramLookupApi(env, method, payload, deps);
+}
+
+export async function editNativeEphemeralMessageText(env, target, text, options = {}, deps = {}) {
+  if (typeof text !== "string" || text.length < 1 || text.length > 4096) throw new Error("ephemeral_message_text_invalid");
+  return callTelegramLookupApi(env, "editEphemeralMessageText", {
+    ...nativeEphemeralTargetPayload(target), text, ...nativeEphemeralParseOptions(options),
+  }, deps);
+}
+
+export async function editNativeEphemeralMessageMedia(env, target, media, options = {}, deps = {}) {
+  return callTelegramLookupApi(env, "editEphemeralMessageMedia", {
+    ...nativeEphemeralTargetPayload(target), media: nativeInputMedia(media), ...nativeEphemeralParseOptions(options),
+  }, deps);
+}
+
+export async function editNativeEphemeralMessageCaption(env, target, caption, options = {}, deps = {}) {
+  if (typeof caption !== "string" || caption.length > 1024) throw new Error("ephemeral_message_caption_invalid");
+  return callTelegramLookupApi(env, "editEphemeralMessageCaption", {
+    ...nativeEphemeralTargetPayload(target), caption, ...nativeEphemeralParseOptions(options),
+  }, deps);
+}
+
+export async function editNativeEphemeralMessageReplyMarkup(env, target, replyMarkup = { inline_keyboard: [] }, deps = {}) {
+  const markup = nativeEphemeralParseOptions({ replyMarkup }).reply_markup;
+  return callTelegramLookupApi(env, "editEphemeralMessageReplyMarkup", {
+    ...nativeEphemeralTargetPayload(target), reply_markup: markup,
+  }, deps);
+}
+
+export async function deleteNativeEphemeralMessage(env, target, deps = {}) {
+  return callTelegramLookupApi(env, "deleteEphemeralMessage", nativeEphemeralTargetPayload(target), deps);
+}
+
+export async function editNativeInlineMessageReplyMarkup(env, inlineMessageId, replyMarkup, deps = {}) {
+  if (typeof inlineMessageId !== "string" || inlineMessageId.length < 1 || inlineMessageId.length > 256 ||
+      /[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId)) throw new Error("inline_message_id_invalid");
+  const markup = nativeEphemeralParseOptions({ replyMarkup }).reply_markup;
+  return callTelegramLookupApi(env, "editMessageReplyMarkup", {
+    inline_message_id: inlineMessageId, reply_markup: markup,
+  }, deps);
+}
+
+async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined, ephemeralMessageParameters = undefined, messageThreadId = 0, omitChatId = false) {
   const response = await fetch(
     `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        chat_id: chatId,
+        ...(!omitChatId ? { chat_id: chatId } : {}),
         ...(Number.isSafeInteger(messageThreadId) && messageThreadId > 0 ? { message_thread_id: messageThreadId } : {}),
         text: String(text).slice(0, MAX_REPLY_CHARS),
         disable_web_page_preview: true,
@@ -481,6 +690,7 @@ async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, p
   }
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.ok) throw new Error("telegram_delivery_failed");
+  return data.result ?? true;
 }
 
 async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode = undefined) {
@@ -490,7 +700,7 @@ async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode
     : 0;
   if (ephemeralMessageParameters && typeof deps?.telegramMethod === "function") {
     await callTelegramLookupApi(env, "sendMessage", {
-      chat_id: chatId,
+      ...(!deps?.ephemeralCallbackQueryId ? { chat_id: chatId } : {}),
       ...(messageThreadId > 0 ? { message_thread_id: messageThreadId } : {}),
       text: String(text).slice(0, MAX_REPLY_CHARS),
       disable_web_page_preview: true,
@@ -501,12 +711,21 @@ async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode
     return;
   }
   const sender = deps?.sendMessage || sendTelegramMessage;
-  await sender(env, chatId, text, replyMarkup, parseMode, ephemeralMessageParameters, messageThreadId);
+  await sender(
+    env,
+    chatId,
+    text,
+    replyMarkup,
+    parseMode,
+    ephemeralMessageParameters,
+    messageThreadId,
+    Boolean(deps?.ephemeralCallbackQueryId),
+  );
 }
 
 async function sendRichHtml(env, chatId, html, deps, replyMarkup = undefined) {
   const payload = {
-    chat_id: chatId,
+    ...(!deps?.ephemeralCallbackQueryId ? { chat_id: chatId } : {}),
     ...(Number.isSafeInteger(deps?.messageThreadId) && deps.messageThreadId > 0
       ? { message_thread_id: deps.messageThreadId }
       : {}),
@@ -623,6 +842,11 @@ async function ensureGuestWebhookUpdates(env, deps) {
 
 async function sendDashboardWidget(env, message, deps) {
   const html = buildDashboardWidgetHtml();
+  // Inline callbacks have no destination chat_id; answer with an ephemeral Rich Message.
+  if (deps?.ephemeralCallbackQueryId) {
+    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(), deps, PUBLIC_MENU_REPLY_MARKUP);
+    return { status: "menu_shown", presentation: "ephemeral_rich_message" };
+  }
   if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) {
     await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(), deps, PUBLIC_MENU_REPLY_MARKUP);
     return { status: "menu_shown", presentation: "rich_message_fallback" };
@@ -2205,9 +2429,40 @@ async function handleNativeBotSettings(env, message, deps = {}) {
     "",
     "این گزارش فقط خواندنی است. هیچ‌یک از تنظیمات حریم خصوصی یا گروهی تغییر نکرده‌اند.",
     "Topic Sidebar فقط با دستور جداگانه /topics sidebar on فعال می‌شود و به‌صورت خودکار تغییر نمی‌کند.",
+    "مدیریت Callback Mode: /callbackmode status|default|auto|inline",
   ];
   await reply(env, message.chatId, lines.join("\n"), deps);
   return { status: "bot_settings_reported" };
+}
+
+async function handleNativeCallbackMode(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "تغییر Callback Mode فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+  const parts = commandArgumentText(message.text).toLowerCase().split(/\\s+/).filter(Boolean);
+  const mode = parts[0] || "status";
+  if (parts.length > 1 || !["status", "default", "auto", "inline"].includes(mode)) {
+    await reply(env, message.chatId, "روش استفاده: /callbackmode status | default | auto | inline", deps);
+    return { status: "invalid_callback_mode" };
+  }
+
+  const before = await callTelegramLookupApi(env, "getMe", {}, deps);
+  if (mode === "status") {
+    const current = typeof before?.callback_query_mode === "string" ? before.callback_query_mode : "unknown";
+    await reply(env, message.chatId, "Callback Query Mode فعلی: " + current, deps);
+    return { status: "callback_mode_reported", mode: current };
+  }
+
+  const accepted = await callTelegramLookupApi(env, "setMySettings", { callback_query_mode: mode }, deps);
+  if (accepted !== true) throw new Error("telegram_callback_mode_update_not_confirmed");
+  const after = await callTelegramLookupApi(env, "getMe", {}, deps);
+  const verifiedMode = typeof after?.callback_query_mode === "string" ? after.callback_query_mode : "unknown";
+  const verified = verifiedMode === mode;
+  await reply(env, message.chatId, verified
+    ? "Callback Query Mode با موفقیت روی «" + mode + "» تنظیم و از Bot API تأیید شد."
+    : "تغییر Callback Mode تأیید نشد. مقدار بازخوانی‌شده: " + verifiedMode, deps);
+  return { status: verified ? "callback_mode_updated" : "callback_mode_unverified", mode: verifiedMode };
 }
 
 async function handleNativeGuestMessage(env, update, deps = {}) {
@@ -2344,6 +2599,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return handleUniqueGiftInfo(env, message, deps);
   }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
+  if (command === "/callbackmode") return handleNativeCallbackMode(env, message, deps);
   if (command === "/topic") return handlePrivateTopicCommand(env, message, deps);
   if (command === "/topics") return handleNativeTopicsSettings(env, message, deps);
   if (command === "/guest") return handleNativeGuestSettings(env, message, deps);
@@ -2536,38 +2792,39 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
   ]);
   const command = routes.get(callback.data);
   const userId = Number(callback.from?.id);
-  const chat = callback.message?.chat;
-  if (
-    !command ||
-    typeof callback.id !== "string" ||
-    !Number.isSafeInteger(userId) ||
-    userId <= 0 ||
-    chat?.type !== "private" ||
-    Number(chat.id) !== userId
-  ) {
-    await callTelegramLookupApi(env, "answerCallbackQuery", {
-      callback_query_id: String(callback.id || ""),
-      text: "این دکمه معتبر نیست یا فقط در گفت‌وگوی خصوصی قابل استفاده است.",
-      show_alert: false,
-    }, deps);
+  const inlineMessageId = callback.inline_message_id;
+  const isInlineCallback = typeof inlineMessageId === "string" &&
+    inlineMessageId.length > 0 && inlineMessageId.length <= 256 &&
+    !/[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId);
+  const chat = isInlineCallback ? { id: userId, type: "private" } : callback.message?.chat;
+  const validCallbackId = typeof callback.id === "string" && callback.id.length > 0 &&
+    callback.id.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(callback.id);
+
+  if (!command || !validCallbackId || !Number.isSafeInteger(userId) || userId <= 0 ||
+      (isInlineCallback ? !inlineMessageId : chat?.type !== "private" || Number(chat.id) !== userId)) {
+    if (validCallbackId) {
+      await callTelegramLookupApi(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "این دکمه معتبر نیست یا فقط در گفت‌وگوی خصوصی قابل استفاده است.",
+        show_alert: false,
+      }, deps);
+    }
     return { status: "callback_rejected" };
   }
-  await callTelegramLookupApi(env, "answerCallbackQuery", {
-    callback_query_id: callback.id,
-  }, deps);
+
+  await callTelegramLookupApi(env, "answerCallbackQuery", { callback_query_id: callback.id }, deps);
   return handleNativeTelegramUpdate(env, {
     update_id: Number.isSafeInteger(update.update_id) ? update.update_id : 0,
     message: {
       text: command,
       from: callback.from,
       chat,
-      ...(Number.isSafeInteger(callback.message?.message_thread_id) && callback.message.message_thread_id > 0
-        ? { message_thread_id: callback.message.message_thread_id }
-        : {}),
+      ...(!isInlineCallback && Number.isSafeInteger(callback.message?.message_thread_id) &&
+        callback.message.message_thread_id > 0 ? { message_thread_id: callback.message.message_thread_id } : {}),
     },
   }, {
     ...deps,
-    // Telegram delivers this response only to the person who pressed the button.
+    ...(isInlineCallback ? { ephemeralCallbackQueryId: callback.id } : {}),
     ephemeralMessageParameters: { callback_query_id: callback.id },
   });
 }
