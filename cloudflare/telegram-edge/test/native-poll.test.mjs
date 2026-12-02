@@ -144,7 +144,7 @@ test("sends a native poll once and persists only its digest", async () => {
   assert.deepEqual(calls[0], {
     chat_id: OWNER_ID,
     question: "Best language?",
-    options: ["Python", "Rust"],
+    options: [{ text: "Python" }, { text: "Rust" }],
     type: "regular",
     is_anonymous: true,
     allows_multiple_answers: false,
@@ -177,7 +177,12 @@ test("sends a native quiz with the first option marked correct", async () => {
   );
   assert.equal(result.status, "poll_created");
   assert.equal(calls[0].type, "quiz");
-  assert.equal(calls[0].correct_option_id, 0);
+  assert.deepEqual(calls[0].options, [
+    { text: "4" },
+    { text: "5" },
+    { text: "3" },
+  ]);
+  assert.deepEqual(calls[0].correct_option_ids, [0]);
   assert.equal(calls[0].allows_multiple_answers, false);
 });
 
