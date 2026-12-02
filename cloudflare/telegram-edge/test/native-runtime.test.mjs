@@ -283,6 +283,9 @@ test("owner /botsettings reports BotFullInfo without changing bot permissions", 
         inline_query_placeholder: "جست‌وجو در ابزارها",
         needs_inline_query_location: false,
         supports_guest_queries: true,
+        supports_join_request_queries: true,
+        can_communicate_with_bots: false,
+        inline_feedback_share_denominator: 10,
         can_join_groups: false,
         can_read_all_group_messages: false,
         can_connect_to_business: false,
@@ -299,6 +302,9 @@ test("owner /botsettings reports BotFullInfo without changing bot permissions", 
   assert.equal(calls.length, 1);
   assert.match(sent[0], /BotFullInfo/);
   assert.match(sent[0], /Guest Mode: فعال/);
+  assert.match(sent[0], /پردازش درخواست عضویت گروه: فعال/);
+  assert.match(sent[0], /ارتباط ربات با ربات‌های دیگر: غیرفعال/);
+  assert.match(sent[0], /۱ از 10/);
   assert.match(sent[0], /Topic Sidebar: غیرفعال/);
   assert.match(sent[0], /Inline placeholder: جست‌وجو در ابزارها/);
   assert.doesNotMatch(sent[0], /token|secret/i);
