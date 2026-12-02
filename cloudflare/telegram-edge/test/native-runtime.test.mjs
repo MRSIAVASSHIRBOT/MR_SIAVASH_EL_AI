@@ -53,7 +53,8 @@ class MemoryD1 {
       async all() {
         if (
           sql.startsWith("SELECT message_thread_id FROM native_") ||
-          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
+          sql.startsWith("SELECT draft_id FROM native_generation_controls")
         ) return { results: [] };
         if (sql.includes("FROM native_public_conversation_messages")) {
           const [scope] = this.values;
@@ -1172,7 +1173,8 @@ test("private topic manager creates, renames, links and deletes only after expli
   env.NATIVE_DB = {
     prepare(sql) {
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
-          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")) {
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
+          sql.startsWith("SELECT draft_id FROM native_generation_controls")) {
         return { all: async () => ({ results: [] }) };
       }
       if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
@@ -1314,7 +1316,8 @@ test("public user topic deletion clears only that user's topic archive", async (
   env.NATIVE_DB = {
     prepare(sql) {
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
-          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")) {
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
+          sql.startsWith("SELECT draft_id FROM native_generation_controls")) {
         return { all: async () => ({ results: [] }) };
       }
       if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
@@ -1514,7 +1517,8 @@ test("private topic settings are owner-only and require the complete topic schem
   env.NATIVE_DB = {
     prepare(sql) {
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
-          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")) {
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
+          sql.startsWith("SELECT draft_id FROM native_generation_controls")) {
         return { all: async () => ({ results: [] }) };
       }
       return baseDb.prepare(sql);
