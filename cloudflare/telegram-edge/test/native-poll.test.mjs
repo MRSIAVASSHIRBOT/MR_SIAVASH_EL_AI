@@ -323,3 +323,42 @@ test("owner help lists native poll and quiz commands", async () => {
   assert.ok(sent[0].includes("/poll پرسش | گزینه ۱ ; گزینه ۲"));
   assert.ok(sent[0].includes("/quiz پرسش | پاسخ درست ; گزینه دیگر"));
 });
+
+
+test("poll media validation rejects fields unsupported by the selected InputMedia type", () => {
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [
+      { text: "گزینهٔ یک", media: { type: "photo", media: "telegram-photo-id", duration: 12 } },
+      { text: "گزینهٔ دو" },
+    ],
+    correct_option_ids: [0],
+  })), /.*./);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+    media: {
+      type: "audio",
+      media: "telegram-audio-id",
+      show_caption_above_media: true,
+    },
+  })), /.*./);
+
+  const validVideo = parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+    media: {
+      type: "video",
+      media: "telegram-video-id",
+      width: 1280,
+      height: 720,
+      duration: 20,
+      supports_streaming: true,
+      cover: "telegram-cover-id",
+      start_timestamp: 2,
+    },
+  }));
+  assert.equal(validVideo.media.supports_streaming, true);
+  assert.equal(validVideo.media.cover, "telegram-cover-id");
+});
