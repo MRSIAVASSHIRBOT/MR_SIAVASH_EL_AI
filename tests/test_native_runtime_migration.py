@@ -34,6 +34,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_public_conversation_messages",
             "native_topic_delete_confirmations",
             "native_generation_controls",
+            "native_bot_invite_audit",
         }
 
         indexes = {
@@ -57,6 +58,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_reminders_scope_thread_due",
             "idx_native_topic_delete_confirmations_expiry",
             "idx_native_generation_controls_expiry",
+            "idx_native_bot_invite_audit_inviter_created",
         }
 
         database.execute(
@@ -477,3 +479,58 @@ def test_private_topic_migration_preserves_legacy_rows_and_isolates_all_private_
                     f"INSERT INTO {table} {columns} VALUES (?, ?, ?, ?, ?, ?, ?)",
                     values,
                 )
+
+
+def test_bot_invite_audit_is_minimal_private_and_update_idempotent():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_bot_invite_audit)")
+        }
+        assert columns == {
+            "update_id",
+            "invited_user_id",
+            "chat_id",
+            "inviter_user_id",
+            "created_at",
+        }
+        assert "username" not in columns
+        assert "message_text" not in columns
+        assert "payload_ciphertext" not in columns
+
+        database.execute(
+            "INSERT INTO native_bot_invite_audit "
+            "(update_id, invited_user_id, chat_id, inviter_user_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (9001, 987654321, 987654321, 123456789, 1800000000),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_bot_invite_audit "
+                "(update_id, invited_user_id, chat_id, inviter_user_id, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (9001, 987654321, 987654321, 123456789, 1800000001),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_bot_invite_audit "
+                "(update_id, invited_user_id, chat_id, inviter_user_id, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (9002, 0, 987654321, 123456789, 1800000000),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_bot_invite_audit "
+                "(update_id, invited_user_id, chat_id, inviter_user_id, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (9003, 987654321, 987654322, 123456789, 1800000000),
+            )
+
+        assert database.execute(
+            "SELECT invited_user_id, inviter_user_id FROM native_bot_invite_audit "
+            "WHERE update_id = ?",
+            (9001,),
+        ).fetchone() == (987654321, 123456789)
