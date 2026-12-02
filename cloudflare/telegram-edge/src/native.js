@@ -828,9 +828,13 @@ async function createNativePoll(env, message, deps, nowMs) {
 }
 
 async function readConversation(env, messageThreadId = 0) {
-  const result = await env.NATIVE_DB.prepare(
-    "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
-  ).bind(OWNER_SCOPE, messageThreadId, MAX_CONTEXT_MESSAGES).all();
+  const result = messageThreadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
+    ).bind(OWNER_SCOPE, messageThreadId, MAX_CONTEXT_MESSAGES).all()
+    : await env.NATIVE_DB.prepare(
+      "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = 0 ORDER BY created_at DESC LIMIT ?",
+    ).bind(OWNER_SCOPE, MAX_CONTEXT_MESSAGES).all();
   const rows = Array.isArray(result?.results) ? result.results.slice().reverse() : [];
   const history = [];
   for (const row of rows) {
@@ -848,7 +852,7 @@ async function readSavedAssistantResponse(env, updateId, messageThreadId = 0) {
       "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? AND update_id = ? AND role = 'assistant'",
     ).bind(OWNER_SCOPE, messageThreadId, updateId).first()
     : await env.NATIVE_DB.prepare(
-      "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND update_id = ? AND role = 'assistant'",
+      "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = 0 AND update_id = ? AND role = 'assistant'",
     ).bind(OWNER_SCOPE, updateId).first();
   if (!row) return null;
   return decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
@@ -1192,9 +1196,13 @@ async function isPublicHistoryEnabled(env, scope) {
 }
 
 async function readPublicConversation(env, scope, messageThreadId = 0) {
-  const result = await env.NATIVE_DB.prepare(
-    "SELECT role, payload_ciphertext FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
-  ).bind(scope, messageThreadId, MAX_CONTEXT_MESSAGES).all();
+  const result = messageThreadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "SELECT role, payload_ciphertext FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
+    ).bind(scope, messageThreadId, MAX_CONTEXT_MESSAGES).all()
+    : await env.NATIVE_DB.prepare(
+      "SELECT role, payload_ciphertext FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = 0 ORDER BY created_at DESC LIMIT ?",
+    ).bind(scope, MAX_CONTEXT_MESSAGES).all();
   const rows = Array.isArray(result?.results) ? result.results.slice().reverse() : [];
   const history = [];
   for (const row of rows) {
@@ -1708,7 +1716,7 @@ async function handleNativeTopicsSettings(env, message, deps = {}) {
     await reply(env, message.chatId, "مدیریت Topic Mode فقط در اختیار مالک ربات است.", deps);
     return { status: "owner_only" };
   }
-  const action = commandArgumentText(message.text).toLowerCase().split(/\\s+/).filter(Boolean);
+  const action = commandArgumentText(message.text).toLowerCase().split(/\s+/).filter(Boolean);
   const info = await callTelegramLookupApi(env, "getMe", {}, deps);
   const topicsEnabled = info?.has_topics_enabled === true;
   const sidebarEnabled = info?.has_topic_sidebar === true;
@@ -2179,7 +2187,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
   ).bind(nowSeconds, OWNER_SCOPE, nowSeconds).run();
 
   const due = await db.prepare(
-    "SELECT reminder_id, payload_ciphertext FROM native_reminders WHERE owner_scope = ? AND status = 'pending' AND due_at <= ? ORDER BY due_at ASC LIMIT 10",
+    "SELECT reminder_id, payload_ciphertext, message_thread_id FROM native_reminders WHERE owner_scope = ? AND status = 'pending' AND due_at <= ? ORDER BY due_at ASC LIMIT 10",
   ).bind(OWNER_SCOPE, nowSeconds).all();
   const rows = Array.isArray(due?.results) ? due.results : [];
 
@@ -2193,7 +2201,12 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       const content = await decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
       const ownerChatId = Number(env.ALLOWED_TELEGRAM_USER_ID);
       if (!Number.isSafeInteger(ownerChatId)) throw new Error("owner_chat_id_invalid");
-      await reply(env, ownerChatId, `⏰ یادآوری: ${content}`, deps);
+      await reply(env, ownerChatId, `⏰ یادآوری: ${content}`, {
+        ...deps,
+        messageThreadId: Number.isSafeInteger(row.message_thread_id) && row.message_thread_id > 0
+          ? row.message_thread_id
+          : 0,
+      });
       await db.prepare(
         "UPDATE native_reminders SET status = 'sent', updated_at = ?, sent_at = ?, lease_until = 0 WHERE reminder_id = ? AND status = 'sending'",
       ).bind(nowSeconds, nowSeconds, row.reminder_id).run();
