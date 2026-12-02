@@ -2406,3 +2406,80 @@ test("Mini App web_app_data is routed through normal private command authorizati
   assert.equal(sent.length, 1);
   assert.match(sent[0], /دستورهای عمومی/);
 });
+
+
+test("ephemeral Live Photo media edits require both Telegram media file identifiers", async () => {
+  const calls = [];
+  const target = { chatId: 12345, receiverUserId: 12345, ephemeralMessageId: 98 };
+  await editNativeEphemeralMessageMedia(environment(), target, {
+    type: "live_photo",
+    media: "telegram-live-photo-id",
+    photo: "telegram-live-photo-still-id",
+    caption: "لحظه",
+  }, {}, {
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+  });
+  assert.equal(calls[0].method, "editEphemeralMessageMedia");
+  assert.deepEqual(calls[0].params.media, {
+    type: "live_photo",
+    media: "telegram-live-photo-id",
+    photo: "telegram-live-photo-still-id",
+    caption: "لحظه",
+  });
+
+  await assert.rejects(
+    editNativeEphemeralMessageMedia(environment(), target, {
+      type: "live_photo",
+      media: "telegram-live-photo-id",
+    }, {}, { telegramMethod: async () => true }),
+    /ephemeral_media_file_id_invalid/,
+  );
+  await assert.rejects(
+    editNativeEphemeralMessageMedia(environment(), target, {
+      type: "live_photo",
+      media: "telegram-live-photo-id",
+      photo: "https://example.invalid/live-photo.jpg",
+    }, {}, { telegramMethod: async () => true }),
+    /ephemeral_media_file_id_invalid/,
+  );
+});
+
+test("ephemeral location sends validate Bot API accuracy and heading bounds", async () => {
+  const calls = [];
+  await sendNativeEphemeralMedia(environment(), {
+    callbackQueryId: "location-callback",
+  }, {
+    type: "location",
+    latitude: 52.52,
+    longitude: 13.405,
+    horizontalAccuracy: 10,
+    heading: 360,
+    proximityAlertRadius: 1000,
+  }, {
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+  });
+
+  assert.equal(calls[0].method, "sendLocation");
+  assert.equal(calls[0].params.horizontal_accuracy, 10);
+  assert.equal(calls[0].params.heading, 360);
+  assert.equal(calls[0].params.proximity_alert_radius, 1000);
+
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "bad-heading" }, {
+      type: "location",
+      latitude: 52.52,
+      longitude: 13.405,
+      heading: 361,
+    }, { telegramMethod: async () => true }),
+    /ephemeral_location_option_invalid/,
+  );
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "bad-accuracy" }, {
+      type: "location",
+      latitude: 52.52,
+      longitude: 13.405,
+      horizontalAccuracy: 1501,
+    }, { telegramMethod: async () => true }),
+    /ephemeral_location_option_invalid/,
+  );
+});
