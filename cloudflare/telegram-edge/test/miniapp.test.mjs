@@ -117,10 +117,10 @@ test("rejects missing user, bot identities, malformed token and oversized initDa
 test("Mini App HTML uses Telegram WebApp SDK and does not trust initDataUnsafe", () => {
   const html = buildTelegramMiniAppHtml();
 
-  assert.match(html, /telegram-web-app\\.js/);
+  assert.match(html, /telegram-web-app\.js/);
   assert.match(html, /X-Telegram-Init-Data/);
-  assert.match(html, /\\/miniapp\\/session/);
-  assert.match(html, /WebApp\\.sendData/);
+  assert.match(html, /\/miniapp\/session/);
+  assert.match(html, /WebApp\.sendData/);
   assert.doesNotMatch(html, /initDataUnsafe/);
   assert.doesNotMatch(html, /localStorage|sessionStorage/);
 });
