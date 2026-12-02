@@ -1120,9 +1120,12 @@ test("private topic manager creates, renames, links and deletes only after expli
   assert.equal(preview.expires_in_seconds, 300);
   assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
   assert.equal(cleanup.length, 0);
-  const previewCommand = sent.at(-1).text.match(/\/topic delete confirm 501 ([a-f0-9]{32})/);
-  assert.ok(previewCommand);
-  const confirmationToken = previewCommand[1];
+  const confirmationPrefix = "/topic delete confirm 501 ";
+  const previewText = sent.at(-1).text;
+  const previewIndex = previewText.indexOf(confirmationPrefix);
+  assert.notEqual(previewIndex, -1);
+  const confirmationToken = previewText.slice(previewIndex + confirmationPrefix.length).trim();
+  assert.match(confirmationToken, /^[a-f0-9]{32}$/);
 
   const skippedPreview = await handleNativeTelegramUpdate(
     env,
@@ -1239,9 +1242,12 @@ test("public user topic deletion clears only that user's topic archive", async (
   const preview = await handleNativeTelegramUpdate(env, userUpdate(8211, "/topic delete preview 707"), deps);
   assert.equal(preview.status, "topic_delete_previewed");
   assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
-  const previewCommand = sent.at(-1).match(/\/topic delete confirm 707 ([a-f0-9]{32})/);
-  assert.ok(previewCommand);
-  const confirmationToken = previewCommand[1];
+  const confirmationPrefix = "/topic delete confirm 707 ";
+  const previewText = sent.at(-1);
+  const previewIndex = previewText.indexOf(confirmationPrefix);
+  assert.notEqual(previewIndex, -1);
+  const confirmationToken = previewText.slice(previewIndex + confirmationPrefix.length).trim();
+  assert.match(confirmationToken, /^[a-f0-9]{32}$/);
 
   const noToken = await handleNativeTelegramUpdate(env, userUpdate(82115, "/topic delete confirm 707"), deps);
   assert.equal(noToken.status, "invalid_topic_delete");
@@ -1258,13 +1264,15 @@ test("public user topic deletion clears only that user's topic archive", async (
 
   const freshPreview = await handleNativeTelegramUpdate(env, userUpdate(82117, "/topic delete preview 707"), deps);
   assert.equal(freshPreview.status, "topic_delete_previewed");
-  const freshCommand = sent.at(-1).match(/\\/topic delete confirm 707 ([a-f0-9]{32})/);
-  assert.ok(freshCommand);
-  nowMs += 1000;
+  const freshText = sent.at(-1);
+  const freshIndex = freshText.indexOf(confirmationPrefix);
+  assert.notEqual(freshIndex, -1);
+  const freshToken = freshText.slice(freshIndex + confirmationPrefix.length).trim();
+  assert.match(freshToken, /^[a-f0-9]{32}$/);
 
   const deleted = await handleNativeTelegramUpdate(
     env,
-    userUpdate(8212, "/topic delete confirm 707 " + freshCommand[1]),
+    userUpdate(8212, "/topic delete confirm 707 " + freshToken),
     deps,
   );
   assert.equal(deleted.status, "topic_deleted");
