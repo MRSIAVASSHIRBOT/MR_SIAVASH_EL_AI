@@ -1681,6 +1681,119 @@ async function handleUniqueGiftInfo(env, message, deps = {}) {
   return { status: "gift_info_shown", name: gift.name };
 }
 
+async function privateTopicSchemaReady(env) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return false;
+  const tables = [
+    "native_conversation_messages",
+    "native_public_conversation_messages",
+    "native_tasks",
+    "native_memory_items",
+    "native_reminders",
+  ];
+  try {
+    for (const table of tables) {
+      // Table names are fixed constants, never user-controlled.
+      await env.NATIVE_DB.prepare(
+        "SELECT message_thread_id FROM " + table + " LIMIT 1",
+      ).all();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function handleNativeTopicsSettings(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "مدیریت Topic Mode فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+  const action = commandArgumentText(message.text).toLowerCase().split(/\\s+/).filter(Boolean);
+  const info = await callTelegramLookupApi(env, "getMe", {}, deps);
+  const topicsEnabled = info?.has_topics_enabled === true;
+  const sidebarEnabled = info?.has_topic_sidebar === true;
+  const usersMayCreate = info?.allows_users_to_create_topics === true;
+  const schemaReady = await privateTopicSchemaReady(env);
+
+  if (action.length === 0 || (action.length === 1 && action[0] === "status")) {
+    await reply(env, message.chatId, [
+      "وضعیت Private Topics",
+      "Topic Mode: " + (topicsEnabled ? "فعال" : "خاموش"),
+      "ساخت Topic توسط کاربر: " + (usersMayCreate ? "فعال" : "خاموش"),
+      "Topic Sidebar: " + (sidebarEnabled ? "فعال" : "خاموش"),
+      "جداسازی داده‌ها: " + (schemaReady ? "آماده" : "نیازمند اجرای migration 0005"),
+      "دستورها: /topics on | off | sidebar on | sidebar off | status",
+    ].join("\\n"), deps);
+    return { status: "topics_status_shown", topicsEnabled, sidebarEnabled, schemaReady };
+  }
+
+  if (action[0] === "on" && action.length === 1) {
+    if (!schemaReady) {
+      await reply(env, message.chatId,
+        "Topic Mode فعال نشد؛ migration 0005 هنوز روی D1 اجرا نشده یا کامل نیست. ابتدا مهاجرت را روی دیتابیس همین محیط اعمال و ستون‌های Topic را بررسی کن.",
+        deps);
+      return { status: "topic_schema_not_ready" };
+    }
+    await callTelegramLookupApi(env, "setMySettings", {
+      has_topics_enabled: true,
+      allows_users_to_create_topics: true,
+    }, deps);
+    const verified = await callTelegramLookupApi(env, "getMe", {}, deps);
+    const enabled = verified?.has_topics_enabled === true;
+    const canCreate = verified?.allows_users_to_create_topics === true;
+    if (!enabled || !canCreate) {
+      await reply(env, message.chatId, "فعال‌سازی Topic Mode از طریق Bot API تأیید نشد؛ وضعیت را با /topics status بررسی کن.", deps);
+      return { status: "topic_setting_unverified", enabled, canCreate };
+    }
+    await reply(env, message.chatId,
+      "Private Topic Mode فعال شد. تاریخچه، وظایف، یادداشت‌ها و یادآورها از این پس بر اساس message_thread_id جدا می‌شوند. Sidebar هنوز خاموش است؛ برای فعال‌سازی جداگانه /topics sidebar on را اجرا کن.",
+      deps);
+    return { status: "topics_enabled" };
+  }
+
+  if (action[0] === "off" && action.length === 1) {
+    await callTelegramLookupApi(env, "setMySettings", {
+      has_topic_sidebar: false,
+      allows_users_to_create_topics: false,
+      has_topics_enabled: false,
+    }, deps);
+    const verified = await callTelegramLookupApi(env, "getMe", {}, deps);
+    const enabled = verified?.has_topics_enabled === true;
+    const sidebar = verified?.has_topic_sidebar === true;
+    if (enabled || sidebar) {
+      await reply(env, message.chatId, "خاموش‌کردن Topic Mode از طریق Bot API تأیید نشد؛ /topics status را بررسی کن.", deps);
+      return { status: "topic_disable_unverified", enabled, sidebar };
+    }
+    await reply(env, message.chatId,
+      "Topic Mode و Sidebar خاموش شدند. داده‌های Topicها پاک نشده‌اند و در دیتابیس باقی می‌مانند.",
+      deps);
+    return { status: "topics_disabled" };
+  }
+
+  if (action[0] === "sidebar" && action.length === 2 && (action[1] === "on" || action[1] === "off")) {
+    if (action[1] === "on" && (!topicsEnabled || !schemaReady)) {
+      await reply(env, message.chatId,
+        "Sidebar فقط پس از فعال‌شدن Topic Mode و آماده‌بودن migration 0005 قابل فعال‌سازی است.",
+        deps);
+      return { status: "topic_sidebar_prerequisite_missing" };
+    }
+    await callTelegramLookupApi(env, "setMySettings", {
+      has_topic_sidebar: action[1] === "on",
+    }, deps);
+    const verified = await callTelegramLookupApi(env, "getMe", {}, deps);
+    const enabled = verified?.has_topic_sidebar === true;
+    if (enabled !== (action[1] === "on")) {
+      await reply(env, message.chatId, "تنظیم Sidebar از طریق Bot API تأیید نشد؛ /topics status را بررسی کن.", deps);
+      return { status: "topic_sidebar_unverified", enabled };
+    }
+    await reply(env, message.chatId, enabled ? "Topic Sidebar فعال شد." : "Topic Sidebar خاموش شد.", deps);
+    return { status: "topic_sidebar_updated", enabled };
+  }
+
+  await reply(env, message.chatId, "روش استفاده: /topics on | off | sidebar on | sidebar off | status", deps);
+  return { status: "invalid_topics_setting" };
+}
+
 async function handleNativeBotSettings(env, message, deps = {}) {
   if (!message.isOwner) {
     await reply(env, message.chatId, "این گزارش فقط در اختیار مالک ربات است.", deps);
@@ -1710,7 +1823,7 @@ async function handleNativeBotSettings(env, message, deps = {}) {
     "حالت Callback: " + (typeof info?.callback_query_mode === "string" ? info.callback_query_mode : "اعلام نشده"),
     "",
     "این گزارش فقط خواندنی است. هیچ‌یک از تنظیمات حریم خصوصی یا گروهی تغییر نکرده‌اند.",
-    "Topic Sidebar تا زمان تکمیل جداسازی داده‌های thread فعال نخواهد شد.",
+    "Topic Sidebar فقط با دستور جداگانه /topics sidebar on فعال می‌شود و به‌صورت خودکار تغییر نمی‌کند.",
   ];
   await reply(env, message.chatId, lines.join("\\n"), deps);
   return { status: "bot_settings_reported" };
@@ -1836,7 +1949,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -1849,6 +1962,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return handleUniqueGiftInfo(env, message, deps);
   }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
+  if (command === "/topics") return handleNativeTopicsSettings(env, message, deps);
   if (command === "/guest") return handleNativeGuestSettings(env, message, deps);
   if (command === "/status") {
     const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function" && env.QUEUE_ENCRYPTION_KEY);
