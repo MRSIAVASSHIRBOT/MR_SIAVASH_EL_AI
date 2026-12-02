@@ -864,8 +864,13 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
   const validChatId = (Number.isSafeInteger(chatId) && chatId !== 0) ||
     (typeof chatId === "string" && chatId.length > 0 && chatId.length <= 128 &&
       (/^-?\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
+  const hasCallbackTarget = target.callbackQueryId !== undefined;
+  const hasReceiverTarget = target.receiverUserId !== undefined || target.chatId !== undefined;
   const isReceiverReply = Number.isSafeInteger(receiverUserId) && receiverUserId > 0 && validChatId;
-  if (isCallbackReply === isReceiverReply) {
+  if (
+    (hasCallbackTarget && (!isCallbackReply || hasReceiverTarget)) ||
+    (!hasCallbackTarget && (!hasReceiverTarget || !isReceiverReply))
+  ) {
     throw new Error("ephemeral_delivery_target_ambiguous");
   }
   if (!media || typeof media !== "object" || Array.isArray(media)) {
@@ -928,11 +933,9 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
       payload[destination] = value;
     }
     if (media.livePeriod !== undefined) {
-      if (!Number.isSafeInteger(media.livePeriod) ||
-          !((media.livePeriod >= 60 && media.livePeriod <= 86400) || media.livePeriod === 0x7fffffff)) {
-        throw new Error("ephemeral_location_live_period_invalid");
-      }
-      payload.live_period = media.livePeriod;
+      // Telegram requires live_period=0 on every ephemeral location message.
+      if (media.livePeriod !== 0) throw new Error("ephemeral_location_live_period_invalid");
+      payload.live_period = 0;
     }
   } else if (kind === "venue") {
     if (
