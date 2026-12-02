@@ -3055,6 +3055,7 @@ export async function checkNativeSchema(env) {
     "SELECT message_thread_id FROM native_reminders LIMIT 1",
     "SELECT confirmation_id FROM native_topic_delete_confirmations LIMIT 1",
     "SELECT draft_id FROM native_generation_controls LIMIT 1",
+    "SELECT update_id FROM native_bot_invite_audit LIMIT 1",
   ];
   try {
     for (const sql of probes) {
