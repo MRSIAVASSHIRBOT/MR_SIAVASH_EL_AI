@@ -830,20 +830,48 @@ function nativeInputMedia(media) {
   return result;
 }
 
+function nativeEphemeralFileId(value, errorCode = "ephemeral_media_file_id_invalid") {
+  if (
+    typeof value !== "string" ||
+    value.length < 1 ||
+    value.length > 2048 ||
+    /[\u0000-\u0020\u007f]/.test(value) ||
+    /^(https?:|attach:\/\/)/i.test(value)
+  ) {
+    throw new Error(errorCode);
+  }
+  return value;
+}
+
+function nativeEphemeralEntities(value, errorCode) {
+  if (!Array.isArray(value) || value.length > 100 ||
+      value.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+    throw new Error(errorCode);
+  }
+  return value;
+}
+
 export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
-  if (!target || typeof target !== "object" || Array.isArray(target)) throw new Error("ephemeral_delivery_target_invalid");
+  if (!target || typeof target !== "object" || Array.isArray(target)) {
+    throw new Error("ephemeral_delivery_target_invalid");
+  }
   const callbackQueryId = target.callbackQueryId;
   const receiverUserId = target.receiverUserId;
   const chatId = target.chatId;
-  const isCallbackReply = typeof callbackQueryId === "string" && callbackQueryId.length > 0 &&
-    callbackQueryId.length <= 256 && !/[\s\u0000-\u001f\u007f]/.test(callbackQueryId);
+  const isCallbackReply = typeof callbackQueryId === "string" &&
+    callbackQueryId.length > 0 && callbackQueryId.length <= 256 &&
+    !/[\s\u0000-\u001f\u007f]/.test(callbackQueryId);
   const validChatId = (Number.isSafeInteger(chatId) && chatId !== 0) ||
     (typeof chatId === "string" && chatId.length > 0 && chatId.length <= 128 &&
       (/^-?\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
   const isReceiverReply = Number.isSafeInteger(receiverUserId) && receiverUserId > 0 && validChatId;
-  if (isCallbackReply === isReceiverReply) throw new Error("ephemeral_delivery_target_ambiguous");
+  if (isCallbackReply === isReceiverReply) {
+    throw new Error("ephemeral_delivery_target_ambiguous");
+  }
+  if (!media || typeof media !== "object" || Array.isArray(media)) {
+    throw new Error("ephemeral_media_invalid");
+  }
 
-  if (!media || typeof media !== "object" || Array.isArray(media)) throw new Error("ephemeral_media_invalid");
   const methods = {
     photo: ["sendPhoto", "photo"],
     video: ["sendVideo", "video"],
@@ -860,97 +888,199 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
       ? { callback_query_id: callbackQueryId }
       : { receiver_user_id: receiverUserId },
   };
+  const kind = media.type;
   let method;
-  if (media.type === "live_photo") {
-    for (const value of [media.livePhoto, media.photo]) {
-      if (typeof value !== "string" || value.length < 1 || value.length > 2048 ||
-          /[\u0000-\u0020\u007f]/.test(value) || /^(https?:|attach:\/\/)/i.test(value)) {
-        throw new Error("ephemeral_live_photo_file_id_invalid");
-      }
-    }
-    payload.live_photo = media.livePhoto;
-    payload.photo = media.photo;
+
+  if (kind === "live_photo") {
+    payload.live_photo = nativeEphemeralFileId(
+      media.livePhoto,
+      "ephemeral_live_photo_file_id_invalid",
+    );
+    payload.photo = nativeEphemeralFileId(
+      media.photo,
+      "ephemeral_live_photo_file_id_invalid",
+    );
     method = "sendLivePhoto";
-  } else if (media.type === "location") {
-    if (!Number.isFinite(media.latitude) || media.latitude < -90 || media.latitude > 90 ||
-        !Number.isFinite(media.longitude) || media.longitude < -180 || media.longitude > 180) {
+  } else if (kind === "location") {
+    if (
+      !Number.isFinite(media.latitude) || media.latitude < -90 || media.latitude > 90 ||
+      !Number.isFinite(media.longitude) || media.longitude < -180 || media.longitude > 180
+    ) {
       throw new Error("ephemeral_location_invalid");
     }
     payload.latitude = media.latitude;
     payload.longitude = media.longitude;
     method = "sendLocation";
-    for (const field of ["horizontalAccuracy", "heading", "proximityAlertRadius"]) {
-      const fieldMap = { horizontalAccuracy: "horizontal_accuracy", heading: "heading", proximityAlertRadius: "proximity_alert_radius" };
-      const value = media[field];
-      if (value !== undefined) {
-        const valid = field === "horizontalAccuracy"
-          ? Number.isFinite(value) && value >= 0 && value <= 1500
-          : field === "heading"
-            ? Number.isSafeInteger(value) && value >= 1 && value <= 360
-            : Number.isSafeInteger(value) && value >= 1 && value <= 100000;
-        if (!valid) throw new Error("ephemeral_location_option_invalid");
-        payload[fieldMap[field]] = value;
-      }
+
+    for (const [source, destination] of [
+      ["horizontalAccuracy", "horizontal_accuracy"],
+      ["heading", "heading"],
+      ["proximityAlertRadius", "proximity_alert_radius"],
+    ]) {
+      const value = media[source];
+      if (value === undefined) continue;
+      const valid = source === "horizontalAccuracy"
+        ? Number.isFinite(value) && value >= 0 && value <= 1500
+        : source === "heading"
+          ? Number.isSafeInteger(value) && value >= 1 && value <= 360
+          : Number.isSafeInteger(value) && value >= 1 && value <= 100000;
+      if (!valid) throw new Error("ephemeral_location_option_invalid");
+      payload[destination] = value;
     }
-  } else if (media.type === "venue") {
-    if (!Number.isFinite(media.latitude) || media.latitude < -90 || media.latitude > 90 ||
-        !Number.isFinite(media.longitude) || media.longitude < -180 || media.longitude > 180 ||
-        typeof media.title !== "string" || media.title.trim().length < 1 || media.title.length > 256 ||
-        typeof media.address !== "string" || media.address.trim().length < 1 || media.address.length > 256) {
+    if (media.livePeriod !== undefined) {
+      if (!Number.isSafeInteger(media.livePeriod) ||
+          !((media.livePeriod >= 60 && media.livePeriod <= 86400) || media.livePeriod === 0x7fffffff)) {
+        throw new Error("ephemeral_location_live_period_invalid");
+      }
+      payload.live_period = media.livePeriod;
+    }
+  } else if (kind === "venue") {
+    if (
+      !Number.isFinite(media.latitude) || media.latitude < -90 || media.latitude > 90 ||
+      !Number.isFinite(media.longitude) || media.longitude < -180 || media.longitude > 180 ||
+      typeof media.title !== "string" || !media.title.trim() || media.title.length > 256 ||
+      typeof media.address !== "string" || !media.address.trim() || media.address.length > 256
+    ) {
       throw new Error("ephemeral_venue_invalid");
     }
     payload.latitude = media.latitude;
     payload.longitude = media.longitude;
     payload.title = media.title;
     payload.address = media.address;
+    for (const field of ["foursquare_id", "foursquare_type", "google_place_id", "google_place_type"]) {
+      if (media[field] !== undefined) {
+        if (typeof media[field] !== "string" || media[field].length > 256) {
+          throw new Error("ephemeral_venue_invalid");
+        }
+        payload[field] = media[field];
+      }
+    }
     method = "sendVenue";
-  } else if (media.type === "contact") {
-    if (typeof media.phoneNumber !== "string" || media.phoneNumber.length < 1 || media.phoneNumber.length > 64 ||
-        typeof media.firstName !== "string" || media.firstName.trim().length < 1 || media.firstName.length > 64) {
+  } else if (kind === "contact") {
+    if (
+      typeof media.phoneNumber !== "string" || media.phoneNumber.length < 1 || media.phoneNumber.length > 64 ||
+      typeof media.firstName !== "string" || !media.firstName.trim() || media.firstName.length > 64
+    ) {
       throw new Error("ephemeral_contact_invalid");
     }
     payload.phone_number = media.phoneNumber;
     payload.first_name = media.firstName;
     if (media.lastName !== undefined) {
-      if (typeof media.lastName !== "string" || media.lastName.length > 64) throw new Error("ephemeral_contact_invalid");
+      if (typeof media.lastName !== "string" || media.lastName.length > 64) {
+        throw new Error("ephemeral_contact_invalid");
+      }
       payload.last_name = media.lastName;
     }
     if (media.vcard !== undefined) {
-      if (typeof media.vcard !== "string" || media.vcard.length > 2048) throw new Error("ephemeral_contact_invalid");
+      if (typeof media.vcard !== "string" || media.vcard.length > 2048) {
+        throw new Error("ephemeral_contact_invalid");
+      }
       payload.vcard = media.vcard;
     }
     method = "sendContact";
   } else {
-    const entry = methods[media.type];
-    if (!entry || typeof media.fileId !== "string" || media.fileId.length < 1 ||
-        media.fileId.length > 2048 || /[\u0000-\u0020\u007f]/.test(media.fileId) ||
-        /^(https?:|attach:\/\/)/i.test(media.fileId)) throw new Error("ephemeral_media_file_id_invalid");
-    payload[entry[1]] = media.fileId;
+    const entry = methods[kind];
+    if (!entry) throw new Error("ephemeral_media_type_invalid");
+    payload[entry[1]] = nativeEphemeralFileId(media.fileId);
     method = entry[0];
   }
+
+  const captionTypes = new Set(["photo", "video", "animation", "audio", "document", "live_photo", "voice"]);
+  const captionPositionTypes = new Set(["photo", "video", "animation", "live_photo"]);
+  const spoilerTypes = new Set(["photo", "video", "animation", "live_photo"]);
+
   if (media.caption !== undefined) {
-    if (typeof media.caption !== "string" || media.caption.length > 1024) throw new Error("ephemeral_media_caption_invalid");
+    if (!captionTypes.has(kind) || typeof media.caption !== "string" || media.caption.length > 1024) {
+      throw new Error("ephemeral_media_caption_invalid");
+    }
     payload.caption = media.caption;
   }
   if (media.parseMode !== undefined) {
-    if (!["HTML", "Markdown", "MarkdownV2"].includes(media.parseMode)) throw new Error("ephemeral_media_parse_mode_invalid");
+    if (!captionTypes.has(kind) || !["HTML", "Markdown", "MarkdownV2"].includes(media.parseMode)) {
+      throw new Error("ephemeral_media_parse_mode_invalid");
+    }
     payload.parse_mode = media.parseMode;
   }
+  if (media.captionEntities !== undefined) {
+    if (!captionTypes.has(kind) || media.parseMode !== undefined) {
+      throw new Error("ephemeral_media_caption_entities_invalid");
+    }
+    payload.caption_entities = nativeEphemeralEntities(
+      media.captionEntities,
+      "ephemeral_media_caption_entities_invalid",
+    );
+  }
   if (media.showCaptionAboveMedia !== undefined) {
-    if (typeof media.showCaptionAboveMedia !== "boolean") throw new Error("ephemeral_media_option_invalid");
+    if (!captionPositionTypes.has(kind) || typeof media.showCaptionAboveMedia !== "boolean") {
+      throw new Error("ephemeral_media_option_invalid");
+    }
     payload.show_caption_above_media = media.showCaptionAboveMedia;
   }
   if (media.hasSpoiler !== undefined) {
-    if (typeof media.hasSpoiler !== "boolean") throw new Error("ephemeral_media_option_invalid");
+    if (!spoilerTypes.has(kind) || typeof media.hasSpoiler !== "boolean") {
+      throw new Error("ephemeral_media_option_invalid");
+    }
     payload.has_spoiler = media.hasSpoiler;
   }
-  for (const field of ["duration", "length"]) {
-    if (media[field] !== undefined) {
-      if (!Number.isSafeInteger(media[field]) || media[field] <= 0 || media[field] > 100000) {
-        throw new Error("ephemeral_media_dimension_invalid");
-      }
-      payload[field] = media[field];
+  if (media.supportsStreaming !== undefined) {
+    if (kind !== "video" || typeof media.supportsStreaming !== "boolean") {
+      throw new Error("ephemeral_media_option_invalid");
     }
+    payload.supports_streaming = media.supportsStreaming;
+  }
+  if (media.duration !== undefined) {
+    if (!["video", "animation", "audio", "voice", "video_note"].includes(kind) ||
+        !Number.isSafeInteger(media.duration) || media.duration <= 0 || media.duration > 100000) {
+      throw new Error("ephemeral_media_duration_invalid");
+    }
+    payload.duration = media.duration;
+  }
+  if (media.length !== undefined) {
+    if (kind !== "video_note" ||
+        !Number.isSafeInteger(media.length) || media.length < 1 || media.length > 100000) {
+      throw new Error("ephemeral_media_length_invalid");
+    }
+    payload.length = media.length;
+  }
+  if (media.width !== undefined || media.height !== undefined) {
+    if (!["video", "animation"].includes(kind)) {
+      throw new Error("ephemeral_media_dimensions_invalid");
+    }
+    for (const field of ["width", "height"]) {
+      if (media[field] !== undefined) {
+        if (!Number.isSafeInteger(media[field]) || media[field] < 1 || media[field] > 100000) {
+          throw new Error("ephemeral_media_dimensions_invalid");
+        }
+        payload[field] = media[field];
+      }
+    }
+  }
+  if (media.title !== undefined || media.performer !== undefined) {
+    if (kind !== "audio") throw new Error("ephemeral_audio_metadata_invalid");
+    for (const field of ["title", "performer"]) {
+      if (media[field] !== undefined) {
+        if (typeof media[field] !== "string" || media[field].length > 256) {
+          throw new Error("ephemeral_audio_metadata_invalid");
+        }
+        payload[field] = media[field];
+      }
+    }
+  }
+  if (media.disableContentTypeDetection !== undefined) {
+    if (kind !== "document" || typeof media.disableContentTypeDetection !== "boolean") {
+      throw new Error("ephemeral_document_option_invalid");
+    }
+    payload.disable_content_type_detection = media.disableContentTypeDetection;
+  }
+  if (media.cover !== undefined) {
+    if (kind !== "video") throw new Error("ephemeral_video_cover_invalid");
+    payload.cover = nativeEphemeralFileId(media.cover, "ephemeral_video_cover_invalid");
+  }
+  if (media.startTimestamp !== undefined) {
+    if (kind !== "video" || !Number.isSafeInteger(media.startTimestamp) || media.startTimestamp < 0) {
+      throw new Error("ephemeral_video_start_timestamp_invalid");
+    }
+    payload.start_timestamp = media.startTimestamp;
   }
   if (media.replyMarkup !== undefined) {
     payload.reply_markup = nativeEphemeralParseOptions({ replyMarkup: media.replyMarkup }).reply_markup;
