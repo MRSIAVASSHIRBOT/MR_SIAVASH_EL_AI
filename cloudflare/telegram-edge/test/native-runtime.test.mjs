@@ -1021,6 +1021,134 @@ test("rejects empty and oversized owner messages", () => {
   assert.equal(authorizeNativeMessage(update("x".repeat(3000)), String(OWNER_ID)), null);
 });
 
+
+test("private topic manager creates, renames, links and deletes only after explicit confirmation", async () => {
+  const calls = [];
+  const sent = [];
+  const cleanup = [];
+  const baseDb = new MemoryD1();
+  const env = environment(baseDb);
+  env.NATIVE_DB = {
+    prepare(sql) {
+      if (sql.startsWith("SELECT message_thread_id FROM native_")) {
+        return { all: async () => ({ results: [] }) };
+      }
+      if (sql.startsWith("DELETE FROM native_")) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async run() {
+            cleanup.push({ sql, values: this.values });
+            return { meta: { changes: 1 } };
+          },
+        };
+      }
+      return baseDb.prepare(sql);
+    },
+  };
+  const deps = {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getMe") return { has_topics_enabled: true, username: "MR_SIAVASH_EL_AI" };
+      if (method === "createForumTopic") return { message_thread_id: 501, name: params.name };
+      if (method === "editForumTopic") return true;
+      if (method === "deleteForumTopic") return true;
+      throw new Error("unexpected Telegram method " + method);
+    },
+    sendMessage: async (_env, chatId, text, _markup, _parseMode, _ephemeral, threadId) => {
+      sent.push({ chatId, text, threadId: threadId ?? 0 });
+    },
+  };
+
+  const created = await handleNativeTelegramUpdate(env, update("/topic create پروژه پایتون", 8201), deps);
+  assert.equal(created.status, "topic_created");
+  assert.equal(created.message_thread_id, 501);
+  assert.equal(calls.find(item => item.method === "createForumTopic").params.name, "پروژه پایتون");
+  assert.equal(sent.at(-1).threadId, 501);
+
+  const renamed = await handleNativeTelegramUpdate(env, update("/topic rename 501 | پروژه هوش مصنوعی", 8202), deps);
+  assert.equal(renamed.status, "topic_renamed");
+  assert.deepEqual(calls.find(item => item.method === "editForumTopic").params, {
+    chat_id: CHAT_ID,
+    message_thread_id: 501,
+    name: "پروژه هوش مصنوعی",
+  });
+
+  const link = await handleNativeTelegramUpdate(env, update("/topic link 501", 8203), deps);
+  assert.equal(link.url, "https://t.me/MR_SIAVASH_EL_AI/501");
+  assert.match(sent.at(-1).text, /https:\/\/t\.me\/MR_SIAVASH_EL_AI\/501/);
+
+  const preview = await handleNativeTelegramUpdate(env, update("/topic delete preview 501", 8204), deps);
+  assert.equal(preview.status, "topic_delete_previewed");
+  assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
+  assert.equal(cleanup.length, 0);
+
+  const deleted = await handleNativeTelegramUpdate(env, update("/topic delete confirm 501", 8205), deps);
+  assert.equal(deleted.status, "topic_deleted");
+  assert.ok(calls.some(item => item.method === "deleteForumTopic" && item.params.message_thread_id === 501));
+  assert.deepEqual(cleanup.map(item => item.sql.match(/DELETE FROM (\\w+)/)[1]).sort(), [
+    "native_conversation_messages",
+    "native_memory_items",
+    "native_reminders",
+    "native_tasks",
+  ]);
+  assert.ok(cleanup.every(item => item.values[0] === "owner" && item.values[1] === 501));
+});
+
+test("public user topic deletion clears only that user's topic archive", async () => {
+  const cleanup = [];
+  const baseDb = new MemoryD1();
+  const env = environment(baseDb);
+  env.NATIVE_DB = {
+    prepare(sql) {
+      if (sql.startsWith("SELECT message_thread_id FROM native_")) {
+        return { all: async () => ({ results: [] }) };
+      }
+      if (sql.startsWith("DELETE FROM native_")) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async run() {
+            cleanup.push({ sql, values: this.values });
+            return { meta: { changes: 1 } };
+          },
+        };
+      }
+      return baseDb.prepare(sql);
+    },
+  };
+  const calls = [];
+  const sent = [];
+  const userUpdate = (id, text) => ({
+    update_id: id,
+    message: {
+      text,
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  });
+  const deps = {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getMe") return { has_topics_enabled: true };
+      if (method === "deleteForumTopic") return true;
+      throw new Error("unexpected Telegram method " + method);
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  };
+
+  const preview = await handleNativeTelegramUpdate(env, userUpdate(8211, "/topic delete preview 707"), deps);
+  assert.equal(preview.status, "topic_delete_previewed");
+  assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
+
+  const deleted = await handleNativeTelegramUpdate(env, userUpdate(8212, "/topic delete confirm 707"), deps);
+  assert.equal(deleted.status, "topic_deleted");
+  assert.equal(cleanup.length, 1);
+  assert.match(cleanup[0].sql, /native_public_conversation_messages/);
+  assert.deepEqual(cleanup[0].values, ["user:987654321", 707]);
+  assert.equal(calls.some(item => item.method === "deleteForumTopic" && item.params.chat_id === 987654321), true);
+});
+
 test("private topic identifiers are validated and retained by message authorization", () => {
   const defaultTopic = authorizeNativeMessage(update("سلام"), String(OWNER_ID));
   assert.equal(defaultTopic.threadId, 0);
