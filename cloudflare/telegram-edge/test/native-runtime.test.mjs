@@ -540,7 +540,7 @@ test("/start sends a private interactive widget and preserves existing webhook s
     telegramMethod: async (_env, method, params) => {
       calls.push({ method, params });
       if (method === "getWebhookInfo") {
-        return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
+        return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "stopped_message_generation"] };
       }
       if (method === "sendWidget") return { message_id: 100 };
       throw new Error("unexpected method " + method);
