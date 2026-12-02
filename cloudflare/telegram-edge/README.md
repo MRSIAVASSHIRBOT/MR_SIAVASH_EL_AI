@@ -84,8 +84,8 @@ The existing `/start` and `/menu` commands keep using the private dashboard Widg
 - `/sharedwidget send <widget_id>` resends a previously created shared Widget.
 - `/sharedwidget data <widget_id> | <public text>` updates the shared public data. Treat that content as public; never put private IDs, owner records or secrets in it.
 - Owner-only `/botinvite` reads the canonical username through `getMe` and displays Telegram's official `https://t.me/botinvite/<bot_username>` link. The owner must open it and select up to ten invitees; the command does not invite anyone automatically.
+- Owner-only `/inviteaudit` reports up to ten recent accepted owner-invitation events. The Worker records only the invited user ID, chat ID, configured owner ID, Telegram update ID and timestamp, deduplicated by update ID. It does not store names, message bodies, or send an automatic greeting; native migration `0008_bot_invite_audit.sql` is required.
 - Normal `widget_query` updates are bound to the viewer's own private chat. Forwarded `shared_widget_query` updates are handled statelessly and never read private history. Plain `data` queries are handled; wallet-signature and transaction query types receive an explicit unsupported response.
-- Owner-only `/botinvite` reads the canonical username through `getMe` and displays Telegram's official `https://t.me/botinvite/<bot_username>` link. The owner must open it and select up to ten invitees; the command does not invite anyone automatically.
 
 Telegram currently allows production HTML Widgets only in private chats. Forwarded Shared Widget queries and inline/group Widget variants are test-server-only; the current branch does not promise those flows in production.
 
@@ -117,6 +117,7 @@ The current branch adds:
 - `0005_private_topic_isolation.sql`: thread-scoped columns and indexes for owner/public conversation history, tasks, encrypted memory and reminders. Legacy rows remain in Topic 0.
 - `0006_topic_delete_confirmation.sql`: one-time, five-minute deletion proofs bound to owner/user scope, private chat and exact topic. Only the SHA-256 token hash is stored; the proof is atomically consumed.
 - `0007_generation_stop_controls.sql`: active rich-message generation state keyed by owner/user scope, private chat, topic and draft ID. Stop requests are one-draft-only and expire automatically.
+- `0008_bot_invite_audit.sql`: minimal, idempotent record of owner-invited private-chat access grants. Only numeric user/chat/inviter IDs, Telegram update ID and event time are stored; message content and profile names are excluded.
 
 ### Isolated local development
 
@@ -146,8 +147,8 @@ The development config must be copied and edited locally; never commit real acco
 
 ### Required rollout order
 
-1. Apply native migrations 0001–0007 to a dedicated development D1 database.
-2. Confirm `wrangler d1 migrations list` shows migrations 0005, 0006 and 0007 as applied.
+1. Apply native migrations 0001–0008 to a dedicated development D1 database.
+2. Confirm `wrangler d1 migrations list` shows migrations 0005, 0006, 0007 and 0008 as applied.
 3. Deploy the isolated development Worker and verify `/ready`, webhook read-back and the test-bot end-to-end flow.
 4. Send messages in two separate private Topics; verify AI context, history, tasks, notes and reminders never cross Topic boundaries.
 5. Verify create, rename and link commands. Verify delete preview produces a one-time code, missing/wrong/expired/replayed codes do not delete, and a valid code deletes only that Topic's data.
@@ -156,7 +157,7 @@ The development config must be copied and edited locally; never commit real acco
 
 The runtime fails closed: `/topics on` and Topic lifecycle commands report schema-not-ready until migrations 0005 and 0006 exist; stop-controlled streaming requires migration 0007. `/topics sidebar on` also requires Topic Mode to be enabled. Topic deletion must be initiated from the root private bot chat so the completion message is not routed into the Topic being deleted.
 
-**Production status:** the branch contains native migrations 0005–0007 and automated migration/isolation tests, but no production D1 migration has been applied, no production Worker has been deployed, and no Telegram Topic Mode, Sidebar or stop-generation setting has been changed. Apply and verify native migrations 0001–0007 on a dedicated test database before deploying this source version. Production remains a separately approved release gate.
+**Production status:** the branch contains native migrations 0005–0008 and automated migration, invite-audit and isolation tests, but no production D1 migration has been applied, no production Worker has been deployed, and no Telegram Topic Mode, Sidebar, stop-generation or invite-audit setting has been activated. Apply and verify native migrations 0001–0008 on a dedicated test database before deploying this source version. Production remains a separately approved release gate.
 
 ## Deployment boundary
 
