@@ -27,7 +27,7 @@ This document separates the public API surface from EL_AI implementation status.
 | Privacy mode and group-joining settings | Deferred / opt-in | No automatic change to `can_read_all_group_messages` or `can_join_groups`. Such changes widen bot visibility and require a separate owner decision and group-data review. |
 | `callback_query_mode` | Not integrated | Main handles normal callback queries. The selectable `default`, `auto`, and `inline` modes need explicit settings UX and inline-message callback tests. |
 | Callback queries with `inline_message_id` | Not integrated | Existing navigation assumes a private-chat message callback. Inline-message callbacks need their own authorization and routing contract. |
-| `has_topic_sidebar` / private topic sidebar | Deferred | Requires message-thread-scoped conversations, memory, tasks, reminders, quota and export boundaries before activation. |
+| `has_topics_enabled`, `allows_users_to_create_topics`, `has_topic_sidebar` | Implemented on branch; opt-in and migration-gated | `/topics status|on|off|sidebar on|off` reads back BotFullInfo and explicitly changes only the requested topic flags. Migration 0005 provides thread-scoped data; migration 0006 adds one-time delete confirmation. Sidebar remains off until the owner explicitly enables it. |
 | `BotFullInfo` / expanded `getMe` information | Partial | Existing code uses bot identity and basic settings. Full read-back of active usernames, inline placeholder, location requirement and topic-sidebar state is not yet a complete settings screen. |
 | `active_usernames` and inline placeholder | Not integrated as a UI | Can be surfaced through a read-only bot profile/settings report. |
 | Owner invite link for up to 10 people and `WriteAccessAllowed.inviter` | Not integrated | Requires invite-flow state, consent-aware onboarding and owner-visible audit. Telegram's native invitation facility remains available independently. |
@@ -134,24 +134,38 @@ The branch contains these source changes:
 
 The Guest implementation deliberately does not inherit owner commands, owner memory, tasks, local-agent controls, HUB access or private sessions. It does not change group privacy mode or membership settings.
 
-## 5. Private topics and Topic Sidebar dependency
+Private Topic support is implemented on this branch behind migrations 0005/0006 and explicit owner settings. Every conversation and productivity operation retains its `message_thread_id`; Topic deletion requires a scoped, expiring, one-time proof and uses separate owner/public cleanup scopes. The production database and bot settings remain unchanged.
 
-Topic Sidebar is not safe to activate merely by setting `has_topic_sidebar`. The current private archive and several task/reminder flows are scoped at user/owner level. Before enabling topics, the data model must include a stable scope for:
+## 5. Private Topics and Topic Sidebar
 
-- Telegram user ID;
-- `message_thread_id`;
-- conversation/session identifier;
-- private archive and retention preference;
-- tasks, reminders, notes and export/restore scope.
+Private Topic isolation and the lifecycle command adapter are implemented on this branch, but remain **migration-gated** and are not enabled in the production bot.
 
-Required rollout:
-1. Add additive D1 migrations and thread-scoped repository methods.
-2. Ensure old non-topic conversations map to a single default thread without merging with other users.
-3. Add positive and negative cross-topic isolation tests.
-4. Add per-topic retention, clear/delete and export semantics.
-5. Only then expose `has_topics_enabled`, `allows_users_to_create_topics` and `has_topic_sidebar` as owner-controlled settings.
+### Data isolation
 
-Until those gates pass, Topic Sidebar stays off.
+- Migration `native-migrations/0005_private_topic_isolation.sql` adds `message_thread_id` to owner/public conversation history, tasks, encrypted memories and reminders. Legacy records retain `message_thread_id = 0`, which is the default conversation.
+- AI context reads/writes, duplicate-response replay, Rich Messages, streaming drafts, Widgets, polls, profile/statistics, archive search, history clear, tasks, memories and reminders preserve the current private topic.
+- Scheduled reminders are delivered back to their originating topic.
+- Owner data remains scoped under `owner_scope`; public users remain scoped under their own `user:<telegram_user_id>` scope. A thread ID never replaces user/owner authorization.
+- Migration `native-migrations/0006_topic_delete_confirmation.sql` adds a short-lived, one-time confirmation table. Only a SHA-256 token hash is stored; the proof is bound to the user/owner scope, chat ID and topic ID, expires after five minutes, and is atomically consumed.
+
+### Owner controls and Topic lifecycle
+
+- `/topics status` reads the real `BotFullInfo` state and verifies the native D1 schema.
+- `/topics on` enables Topic Mode and user-created topics only after both migrations are present; it reads back Telegram settings.
+- `/topics sidebar on` requires Topic Mode and the full schema; Sidebar is not enabled automatically.
+- `/topics off` disables Topic Mode, user-created topics and Sidebar without deleting the local data.
+- `/topic create TITLE`, `/topic rename ID | TITLE` and `/topic link ID` use Telegram's native Topic methods.
+- `/topic delete preview ID` creates a five-minute, single-use confirmation proof. `/topic delete confirm ID TOKEN` consumes it before calling `deleteForumTopic`; cleanup is scoped to the same topic and user/owner. Topic lifecycle commands must be issued from the root private bot chat, not from the topic being deleted.
+
+### Release gates
+
+1. Apply native D1 migrations 0001–0006 to a dedicated development database using the native Worker config whose D1 binding uses `migrations_dir: "native-migrations"`.
+2. Verify the migration list and run the test-bot round trip for separate topics, replies, tasks, memories, reminders, create/rename/link and delete preview/confirm.
+3. Confirm `/topics status` reports schema ready and Telegram's Topic Mode state accurately.
+4. Enable Topic Mode on the isolated test bot with `/topics on`; only then opt into Sidebar with `/topics sidebar on`.
+5. Only after the isolated test passes may a separately approved production D1 migration, Worker deployment and Telegram setting change be considered.
+
+Current branch status: migration files 0005/0006 are committed and tested in SQLite, but have **not** been applied to any live D1 database. No Telegram Topic Mode or Sidebar setting was changed. Sidebar remains off.
 
 ## 6. Capability lifecycle and release gates
 
@@ -172,7 +186,7 @@ No production Worker deployment, D1 migration, live webhook change, secret updat
 
 - **P0 — Current branch:** Rich Buttons, callback Ephemeral replies, Guest Mode and CI.
 - **P1 — Bot settings read-back:** expose BotFullInfo and owner-only status for inline mode, Guest Mode, callback mode and sidebar settings without changing unrelated permissions.
-- **P2 — Topics isolation:** schema and data migration, session/thread scope and negative tests; only then enable Topic Sidebar.
+- **P2 — Topics isolation:** implemented and tested on this branch with native migrations 0005/0006, thread-scoped persistence, productivity delivery, lifecycle commands and one-time deletion proofs. Still requires isolated D1/test-bot acceptance before settings activation or any production rollout.
 - **P3 — Rich block completion:** typed RichBlock builders, document/media blocks, stop-generation controls and rendering fixtures.
 - **P4 — Extended Telegram interactions:** shared widgets, widget editing, Live Photo, media polls, reaction/Community events, Business lifecycle and gift metadata.
 - **P5 — Mini Apps and release:** complete product dashboard, accessible permissions, test-bot acceptance and separately approved production deployment.
