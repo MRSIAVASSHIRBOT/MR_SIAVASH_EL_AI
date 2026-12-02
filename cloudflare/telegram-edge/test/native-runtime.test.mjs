@@ -2483,3 +2483,84 @@ test("ephemeral location sends validate Bot API accuracy and heading bounds", as
     /ephemeral_location_option_invalid/,
   );
 });
+
+
+test("Widget background queries with no data are answered within the query lifecycle", async () => {
+  const calls = [];
+  const query = {
+    update_id: 9301,
+    widget_query: {
+      id: "widget-background-query",
+      from: { id: 987654321, first_name: "Guest" },
+      chat: { id: 987654321, type: "private" },
+      message_id: 901,
+    },
+  };
+  assert.equal(authorizeNativeWidgetQuery(query)?.action, "");
+  const result = await handleNativeTelegramUpdate(environment(), query, {
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+  });
+  assert.equal(result.status, "widget_answered");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "answerWidgetQuery");
+  assert.equal(calls[0].params.widget_query_id, "widget-background-query");
+  assert.ok(calls[0].params.data.length > 0);
+});
+
+test("Shared Widget data, wallet-signature and transaction queries receive bounded stateless answers", async () => {
+  const db = new MemoryD1();
+  db.messages.push({
+    owner_scope: "owner", update_id: 1, role: "user",
+    payload_ciphertext: "private-owner-data", created_at: 1800000000,
+  });
+  const calls = [];
+  const updates = [
+    {
+      id: "shared-empty-data",
+      type: { type: "data" },
+      data: "",
+    },
+    {
+      id: "shared-sign-data",
+      type: { type: "sign_data" },
+      data: JSON.stringify({ payload: "do-not-process" }),
+    },
+    {
+      id: "shared-sent-transaction",
+      type: { type: "sent_transaction" },
+    },
+  ];
+  for (const [index, item] of updates.entries()) {
+    const updatePayload = {
+      update_id: 9310 + index,
+      shared_widget_query: {
+        ...item,
+        widget_id: "shared-widget-identifier",
+        from: { id: 987654321, first_name: "Guest" },
+      },
+    };
+    assert.ok(authorizeNativeSharedWidgetQuery(updatePayload));
+    const result = await handleNativeTelegramUpdate(environment(db), updatePayload, {
+      telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+    });
+    assert.equal(result.status, "shared_widget_answered");
+  }
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(call => call.method === "answerWidgetQuery"));
+  assert.ok(calls.every(call => new TextEncoder().encode(call.params.data).byteLength <= 1024));
+  assert.equal(db.conversationReads, 0);
+  assert.equal(calls.some(call => call.params.data.includes("private-owner-data")), false);
+  assert.match(JSON.parse(calls[1].params.data).title, /درخواست فعال نیست/);
+  assert.match(JSON.parse(calls[2].params.data).title, /درخواست فعال نیست/);
+});
+
+test("native poll parser accepts the official one-to-twelve option range", () => {
+  const oneOption = parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "یک گزینه‌ای",
+    options: [{ text: "گزینهٔ واحد" }],
+  }));
+  assert.equal(oneOption.options.length, 1);
+  const twelveOptions = parseNativePollCommand("/poll " + "پرسش | " +
+    Array.from({ length: 12 }, (_, index) => "گزینه " + (index + 1)).join(" ; "));
+  assert.equal(twelveOptions.options.length, 12);
+});
