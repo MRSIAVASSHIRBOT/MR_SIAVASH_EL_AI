@@ -137,7 +137,7 @@ The Guest implementation deliberately does not inherit owner commands, owner mem
 
 The Mini App session route validates Telegram's signed `initData` on the Worker and rejects stale/tampered payloads. It does not treat `initDataUnsafe` or browser-supplied user IDs as authorization. The current dashboard is a functional launch-and-navigation shell; it still needs real domain, test-bot and UI acceptance before release.
 
-Private Topic support remains behind migrations 0005/0006 and explicit owner settings. Stoppable Rich Message generation remains behind migration 0007. The source branch includes schema and SQLite tests, but these tests do not prove that the migrations were applied to any live D1 database. The production database, production Worker and live Telegram bot settings remain unchanged.
+Private Topic support remains behind migrations 0005/0006 and explicit owner settings. Stoppable Rich Message generation remains behind migration 0007. The source branch includes schema and SQLite tests, but these tests do not prove that the migrations were applied to any live D1 database. The production database, production Worker and live Telegram bot settings remain unchanged. The `/ready` route also verifies migration 0008, and an owner-invitation event is not acknowledged as complete if the audit table is unavailable.
 
 ## 5. Private Topics and Topic Sidebar
 
@@ -162,13 +162,13 @@ Private Topic isolation and the lifecycle command adapter are implemented on thi
 
 ### Release gates
 
-1. Apply native D1 migrations 0001–0007 to a dedicated development database using the native Worker config whose D1 binding uses `migrations_dir: "native-migrations"`.
+1. Apply native D1 migrations 0001–0008 to a dedicated development database using the native Worker config whose D1 binding uses `migrations_dir: "native-migrations"`.
 2. Verify the migration list and run the test-bot round trip for separate topics, replies, tasks, memories, reminders, create/rename/link and delete preview/confirm. Verify stopped draft events cancel only the matching chat/topic/draft and never persist partial text.
 3. Confirm `/topics status` reports schema ready and Telegram's Topic Mode state accurately.
 4. Enable Topic Mode on the isolated test bot with `/topics on`; only then opt into Sidebar with `/topics sidebar on`.
 5. Only after the isolated test passes may a separately approved production D1 migration, Worker deployment and Telegram setting change be considered.
 
-Current branch status: migration files 0005–0007 are committed and tested in SQLite, but have **not** been applied to any live D1 database. No Telegram Topic Mode or Sidebar setting was changed. Sidebar remains off.
+Current branch status: migration files 0005–0008 are committed and tested in SQLite, but have **not** been applied to any live D1 database. No Telegram Topic Mode or Sidebar setting was changed. Sidebar remains off.
 
 ## 6. Capability lifecycle and release gates
 
