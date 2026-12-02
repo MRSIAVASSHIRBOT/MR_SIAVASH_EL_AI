@@ -326,7 +326,6 @@ export function parseNativePollCommand(text) {
     options,
     type: isQuiz ? "quiz" : "regular",
     correctOptionId: isQuiz ? 0 : null,
-    correctOptionIds: isQuiz ? [0] : null,
   };
 }
 
