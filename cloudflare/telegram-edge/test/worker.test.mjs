@@ -1185,7 +1185,23 @@ test("native runtime requires Workers AI and the existing encryption secret for 
     service: "mr-siavash-el-ai-edge",
   });
 
-  env.NATIVE_DB = env.DB;
+  env.NATIVE_DB = {
+    prepare(sql) {
+      const requiredPrefixes = [
+        "SELECT message_thread_id FROM native_conversation_messages",
+        "SELECT message_thread_id FROM native_public_conversation_messages",
+        "SELECT message_thread_id FROM native_tasks",
+        "SELECT message_thread_id FROM native_memory_items",
+        "SELECT message_thread_id FROM native_reminders",
+        "SELECT confirmation_id FROM native_topic_delete_confirmations",
+        "SELECT draft_id FROM native_generation_controls",
+      ];
+      if (requiredPrefixes.some(prefix => sql.startsWith(prefix))) {
+        return { all: async () => ({ results: [] }) };
+      }
+      return env.DB.prepare(sql);
+    },
+  };
   env.AI = { run: async () => ({ response: "test" }) };
   env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
   const ready = await worker.fetch(new Request("https://edge.test/ready"), env);
