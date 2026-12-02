@@ -562,10 +562,10 @@ async function ensureWidgetWebhookUpdates(env, deps) {
   const info = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
   if (info?.url !== configuredUrl) throw new Error("telegram_webhook_url_mismatch");
   const current = Array.isArray(info.allowed_updates) ? info.allowed_updates : null;
-  if (!current?.includes("widget_query")) {
+  if (!current?.includes("widget_query") || !current?.includes("stopped_message_generation")) {
     const allowed = current
-      ? [...new Set([...current, "widget_query"])]
-      : ["message", "inline_query", "callback_query", "widget_query"];
+      ? [...new Set([...current, "widget_query", "stopped_message_generation"])]
+      : ["message", "inline_query", "callback_query", "widget_query", "stopped_message_generation"];
     const registered = await callTelegramLookupApi(env, "setWebhook", {
       url: configuredUrl,
       secret_token: env.TELEGRAM_WEBHOOK_SECRET,
@@ -597,10 +597,10 @@ async function ensureGuestWebhookUpdates(env, deps) {
   const info = await callTelegramLookupApi(env, "getWebhookInfo", {}, deps);
   if (info?.url !== configuredUrl) throw new Error("telegram_webhook_url_mismatch");
   const current = Array.isArray(info.allowed_updates) ? info.allowed_updates : [];
-  if (!current.includes("guest_message")) {
+  if (!current.includes("guest_message") || !current.includes("stopped_message_generation")) {
     const allowed = current.length
-      ? [...new Set([...current, "guest_message"])]
-      : ["message", "inline_query", "callback_query", "widget_query", "guest_message"];
+      ? [...new Set([...current, "guest_message", "stopped_message_generation"])]
+      : ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"];
     const registered = await callTelegramLookupApi(env, "setWebhook", {
       url: configuredUrl,
       secret_token: env.TELEGRAM_WEBHOOK_SECRET,
