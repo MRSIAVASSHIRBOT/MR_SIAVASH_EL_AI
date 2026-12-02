@@ -48,14 +48,22 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_reminders_due",
             "idx_native_poll_deliveries_created",
             "idx_native_public_conversation_scope_created",
+            "idx_native_conversation_scope_thread_created",
+            "idx_native_public_conversation_scope_thread_created",
+            "idx_native_tasks_scope_thread_status_created",
+            "idx_native_memory_scope_thread_created",
+            "idx_native_reminders_scope_thread_due",
         }
 
         database.execute(
-            "INSERT INTO native_tasks VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO native_tasks "
+            "(task_id, owner_scope, title_ciphertext, status, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
             ("task-1", "owner", "ciphertext", "open", 100, 100),
         )
         database.execute(
-            "INSERT INTO native_memory_items VALUES (?, ?, ?, ?)",
+            "INSERT INTO native_memory_items "
+            "(memory_id, owner_scope, content_ciphertext, created_at) VALUES (?, ?, ?, ?)",
             ("memory-1", "owner", "ciphertext", 100),
         )
         database.execute(
@@ -67,12 +75,15 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
 
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
-                "INSERT INTO native_tasks VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO native_tasks "
+                "(task_id, owner_scope, title_ciphertext, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 ("task-invalid", "other", "ciphertext", "open", 100, 100),
             )
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
-                "INSERT INTO native_memory_items VALUES (?, ?, ?, ?)",
+                "INSERT INTO native_memory_items "
+                "(memory_id, owner_scope, content_ciphertext, created_at) VALUES (?, ?, ?, ?)",
                 ("memory-invalid", "other", "ciphertext", 100),
             )
         with pytest.raises(sqlite3.IntegrityError):
@@ -108,6 +119,7 @@ def test_public_conversation_history_is_opt_in_user_scoped_and_ciphertext_only()
             "role",
             "payload_ciphertext",
             "created_at",
+            "message_thread_id",
         }
         assert "message_text" not in message_columns
         assert "plaintext" not in message_columns
@@ -124,16 +136,22 @@ def test_public_conversation_history_is_opt_in_user_scoped_and_ciphertext_only()
             )
 
         database.execute(
-            "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO native_public_conversation_messages "
+            "(message_id, user_scope, update_id, role, payload_ciphertext, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
             ("m1", "user:123456789", 7, "user", "aes-gcm-ciphertext-1", 101),
         )
         database.execute(
-            "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO native_public_conversation_messages "
+            "(message_id, user_scope, update_id, role, payload_ciphertext, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
             ("m2", "user:123456789", 7, "assistant", "aes-gcm-ciphertext-2", 102),
         )
         # Different users may have the same Telegram update ID without sharing rows.
         database.execute(
-            "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO native_public_conversation_messages "
+            "(message_id, user_scope, update_id, role, payload_ciphertext, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
             ("m3", "user:987654321", 7, "user", "aes-gcm-ciphertext-3", 103),
         )
         assert database.execute(
@@ -147,17 +165,23 @@ def test_public_conversation_history_is_opt_in_user_scoped_and_ciphertext_only()
 
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
-                "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO native_public_conversation_messages "
+                "(message_id, user_scope, update_id, role, payload_ciphertext, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 ("m4", "owner", 8, "user", "ciphertext", 104),
             )
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
-                "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO native_public_conversation_messages "
+                "(message_id, user_scope, update_id, role, payload_ciphertext, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 ("m5", "user:0", 8, "user", "ciphertext", 104),
             )
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
-                "INSERT INTO native_public_conversation_messages VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO native_public_conversation_messages "
+                "(message_id, user_scope, update_id, role, payload_ciphertext, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 ("m6", "user:123456789", 7, "user", "ciphertext-duplicate", 105),
             )
 
@@ -243,3 +267,157 @@ def test_native_poll_delivery_outbox_is_digest_only_owner_scoped_and_constrained
                 "VALUES (?, ?, ?, 'unknown', ?, ?)",
                 (5, "owner", digest, 100, 100),
             )
+
+
+def test_private_topic_migration_preserves_legacy_rows_and_isolates_all_private_data():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            if migration.name == "0005_private_topic_isolation.sql":
+                continue
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        # Legacy rows are deliberately created before the topic migration.
+        database.execute(
+            "INSERT INTO native_conversation_messages "
+            "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("old-owner", "owner", 1, "user", "ciphertext", 100),
+        )
+        database.execute(
+            "INSERT INTO native_public_conversation_messages "
+            "(message_id, user_scope, update_id, role, payload_ciphertext, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("old-user", "user:123456789", 2, "user", "ciphertext", 100),
+        )
+        database.execute(
+            "INSERT INTO native_tasks "
+            "(task_id, owner_scope, title_ciphertext, status, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("old-task", "owner", "ciphertext", "open", 100, 100),
+        )
+        database.execute(
+            "INSERT INTO native_memory_items "
+            "(memory_id, owner_scope, content_ciphertext, created_at) VALUES (?, ?, ?, ?)",
+            ("old-memory", "owner", "ciphertext", 100),
+        )
+        database.execute(
+            "INSERT INTO native_reminders "
+            "(reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("old-reminder", "owner", "ciphertext", 200, "pending", 0, 100, 100),
+        )
+
+        topic_migration = MIGRATION_DIR / "0005_private_topic_isolation.sql"
+        database.executescript(topic_migration.read_text(encoding="utf-8"))
+
+        for table, primary_key in (
+            ("native_conversation_messages", "message_id"),
+            ("native_public_conversation_messages", "message_id"),
+            ("native_tasks", "task_id"),
+            ("native_memory_items", "memory_id"),
+            ("native_reminders", "reminder_id"),
+        ):
+            assert database.execute(
+                f"SELECT message_thread_id FROM {table} WHERE {primary_key} LIKE 'old-%'"
+            ).fetchall() == [(0,)]
+
+        # Each Topic stores its own private owner conversation, tasks, memories and reminders.
+        database.execute(
+            "INSERT INTO native_conversation_messages "
+            "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, 'user', ?, ?, ?)",
+            ("topic-a-message", 10, "cipher-a", 110, 101),
+        )
+        database.execute(
+            "INSERT INTO native_conversation_messages "
+            "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, 'user', ?, ?, ?)",
+            ("topic-b-message", 11, "cipher-b", 111, 202),
+        )
+        database.execute(
+            "INSERT INTO native_public_conversation_messages "
+            "(message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) "
+            "VALUES (?, 'user:123456789', ?, 'user', ?, ?, ?)",
+            ("public-topic-a", 12, "cipher-a", 112, 101),
+        )
+        database.execute(
+            "INSERT INTO native_public_conversation_messages "
+            "(message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) "
+            "VALUES (?, 'user:123456789', ?, 'user', ?, ?, ?)",
+            ("public-topic-b", 13, "cipher-b", 113, 202),
+        )
+        database.execute(
+            "INSERT INTO native_tasks "
+            "(task_id, owner_scope, title_ciphertext, status, created_at, updated_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, 'open', ?, ?, ?)",
+            ("topic-a-task", "cipher-a", 110, 110, 101),
+        )
+        database.execute(
+            "INSERT INTO native_tasks "
+            "(task_id, owner_scope, title_ciphertext, status, created_at, updated_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, 'open', ?, ?, ?)",
+            ("topic-b-task", "cipher-b", 111, 111, 202),
+        )
+        database.execute(
+            "INSERT INTO native_memory_items "
+            "(memory_id, owner_scope, content_ciphertext, created_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, ?, ?)",
+            ("topic-a-memory", "cipher-a", 110, 101),
+        )
+        database.execute(
+            "INSERT INTO native_memory_items "
+            "(memory_id, owner_scope, content_ciphertext, created_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, ?, ?)",
+            ("topic-b-memory", "cipher-b", 111, 202),
+        )
+        database.execute(
+            "INSERT INTO native_reminders "
+            "(reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, ?, 'pending', 0, ?, ?, ?)",
+            ("topic-a-reminder", "cipher-a", 500, 110, 110, 101),
+        )
+        database.execute(
+            "INSERT INTO native_reminders "
+            "(reminder_id, owner_scope, payload_ciphertext, due_at, status, lease_until, created_at, updated_at, message_thread_id) "
+            "VALUES (?, 'owner', ?, ?, 'pending', 0, ?, ?, ?)",
+            ("topic-b-reminder", "cipher-b", 500, 111, 111, 202),
+        )
+
+        for table, scope_column in (
+            ("native_conversation_messages", "owner_scope"),
+            ("native_public_conversation_messages", "user_scope"),
+            ("native_tasks", "owner_scope"),
+            ("native_memory_items", "owner_scope"),
+            ("native_reminders", "owner_scope"),
+        ):
+            scope_value = "owner" if scope_column == "owner_scope" else "user:123456789"
+            assert database.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE {scope_column} = ? AND message_thread_id = ?",
+                (scope_value, 101),
+            ).fetchone() == (1,)
+            assert database.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE {scope_column} = ? AND message_thread_id = ?",
+                (scope_value, 202),
+            ).fetchone() == (1,)
+
+        # A thread ID is not a substitute for user/owner scoping.
+        assert database.execute(
+            "SELECT COUNT(*) FROM native_public_conversation_messages "
+            "WHERE user_scope = ? AND message_thread_id = ?",
+            ("user:987654321", 101),
+        ).fetchone() == (0,)
+
+        for table, primary_key, values in (
+            ("native_conversation_messages", "message_id", ("bad-owner-thread", "owner", 20, "user", "x", 120, -1)),
+            ("native_public_conversation_messages", "message_id", ("bad-user-thread", "user:123456789", 21, "user", "x", 121, -1)),
+        ):
+            columns = (
+                "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id)"
+                if table == "native_conversation_messages"
+                else "(message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id)"
+            )
+            with pytest.raises(sqlite3.IntegrityError):
+                database.execute(
+                    f"INSERT INTO {table} {columns} VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    values,
+                )
