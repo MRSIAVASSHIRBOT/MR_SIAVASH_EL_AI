@@ -8,7 +8,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "sendSharedWidget", "editSharedWidgetData", "editMessageReplyMarkup", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendPhoto", "sendVideo", "sendAnimation", "sendAudio", "sendDocument", "sendLivePhoto", "sendRichMessage", "sendRichMessageDraft", "editEphemeralMessageText", "editEphemeralMessageMedia", "editEphemeralMessageCaption", "editEphemeralMessageReplyMarkup", "deleteEphemeralMessage"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "sendSharedWidget", "editSharedWidgetData", "editMessageWidgetData", "editMessageReplyMarkup", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendPhoto", "sendVideo", "sendAnimation", "sendAudio", "sendDocument", "sendLivePhoto", "sendSticker", "sendLocation", "sendVenue", "sendContact", "sendVoice", "sendVideoNote", "sendRichMessage", "sendRichMessageDraft", "editEphemeralMessageText", "editEphemeralMessageMedia", "editEphemeralMessageCaption", "editEphemeralMessageReplyMarkup", "deleteEphemeralMessage"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -577,6 +577,9 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
     animation: ["sendAnimation", "animation"],
     audio: ["sendAudio", "audio"],
     document: ["sendDocument", "document"],
+    sticker: ["sendSticker", "sticker"],
+    voice: ["sendVoice", "voice"],
+    video_note: ["sendVideoNote", "video_note"],
   };
   const payload = {
     ...(isReceiverReply ? { chat_id: chatId } : {}),
@@ -595,6 +598,50 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
     payload.live_photo = media.livePhoto;
     payload.photo = media.photo;
     method = "sendLivePhoto";
+  } else if (media.type === "location") {
+    if (!Number.isFinite(media.latitude) || media.latitude < -90 || media.latitude > 90 ||
+        !Number.isFinite(media.longitude) || media.longitude < -180 || media.longitude > 180) {
+      throw new Error("ephemeral_location_invalid");
+    }
+    payload.latitude = media.latitude;
+    payload.longitude = media.longitude;
+    method = "sendLocation";
+    for (const field of ["horizontalAccuracy", "heading", "proximityAlertRadius"]) {
+      const fieldMap = { horizontalAccuracy: "horizontal_accuracy", heading: "heading", proximityAlertRadius: "proximity_alert_radius" };
+      const value = media[field];
+      if (value !== undefined) {
+        if (!Number.isFinite(value) || value < 0 || value > 100000) throw new Error("ephemeral_location_option_invalid");
+        payload[fieldMap[field]] = value;
+      }
+    }
+  } else if (media.type === "venue") {
+    if (!Number.isFinite(media.latitude) || media.latitude < -90 || media.latitude > 90 ||
+        !Number.isFinite(media.longitude) || media.longitude < -180 || media.longitude > 180 ||
+        typeof media.title !== "string" || media.title.trim().length < 1 || media.title.length > 256 ||
+        typeof media.address !== "string" || media.address.trim().length < 1 || media.address.length > 256) {
+      throw new Error("ephemeral_venue_invalid");
+    }
+    payload.latitude = media.latitude;
+    payload.longitude = media.longitude;
+    payload.title = media.title;
+    payload.address = media.address;
+    method = "sendVenue";
+  } else if (media.type === "contact") {
+    if (typeof media.phoneNumber !== "string" || media.phoneNumber.length < 1 || media.phoneNumber.length > 64 ||
+        typeof media.firstName !== "string" || media.firstName.trim().length < 1 || media.firstName.length > 64) {
+      throw new Error("ephemeral_contact_invalid");
+    }
+    payload.phone_number = media.phoneNumber;
+    payload.first_name = media.firstName;
+    if (media.lastName !== undefined) {
+      if (typeof media.lastName !== "string" || media.lastName.length > 64) throw new Error("ephemeral_contact_invalid");
+      payload.last_name = media.lastName;
+    }
+    if (media.vcard !== undefined) {
+      if (typeof media.vcard !== "string" || media.vcard.length > 2048) throw new Error("ephemeral_contact_invalid");
+      payload.vcard = media.vcard;
+    }
+    method = "sendContact";
   } else {
     const entry = methods[media.type];
     if (!entry || typeof media.fileId !== "string" || media.fileId.length < 1 ||
@@ -618,6 +665,14 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
   if (media.hasSpoiler !== undefined) {
     if (typeof media.hasSpoiler !== "boolean") throw new Error("ephemeral_media_option_invalid");
     payload.has_spoiler = media.hasSpoiler;
+  }
+  for (const field of ["duration", "length"]) {
+    if (media[field] !== undefined) {
+      if (!Number.isSafeInteger(media[field]) || media[field] <= 0 || media[field] > 100000) {
+        throw new Error("ephemeral_media_dimension_invalid");
+      }
+      payload[field] = media[field];
+    }
   }
   if (media.replyMarkup !== undefined) {
     payload.reply_markup = nativeEphemeralParseOptions({ replyMarkup: media.replyMarkup }).reply_markup;
