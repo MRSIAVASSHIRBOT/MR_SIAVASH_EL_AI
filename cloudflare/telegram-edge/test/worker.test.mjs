@@ -1741,16 +1741,24 @@ test("webhook routes stopped_message_generation to the matching native D1 contro
       draft_id: draftId,
     },
   };
-  const response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
-    },
-    body: JSON.stringify(update),
-  }), env);
+  const logs = [];
+  const originalFetch = globalThis.fetch;
+  let response;
+  await withRuntimeMocks({
+    fetchImpl: (...args) => originalFetch(...args),
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(update),
+    }), env);
+  });
 
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, logs.join("\\n"));
   assert.deepEqual(await response.json(), { ok: true });
   assert.equal(control.state, "stopped");
   assert.equal(d1.processedUpdates.get(60001).state, "done");
