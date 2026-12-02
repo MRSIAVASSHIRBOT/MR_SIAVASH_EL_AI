@@ -843,9 +843,13 @@ async function readConversation(env, messageThreadId = 0) {
 
 async function readSavedAssistantResponse(env, updateId, messageThreadId = 0) {
   if (!Number.isSafeInteger(updateId) || updateId < 0) return null;
-  const row = await env.NATIVE_DB.prepare(
-    "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? AND update_id = ? AND role = 'assistant'",
-  ).bind(OWNER_SCOPE, messageThreadId, updateId).first();
+  const row = messageThreadId > 0
+    ? await env.NATIVE_DB.prepare(
+      "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? AND update_id = ? AND role = 'assistant'",
+    ).bind(OWNER_SCOPE, messageThreadId, updateId).first()
+    : await env.NATIVE_DB.prepare(
+      "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND update_id = ? AND role = 'assistant'",
+    ).bind(OWNER_SCOPE, updateId).first();
   if (!row) return null;
   return decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
 }
@@ -856,12 +860,21 @@ async function saveConversationTurn(env, updateId, userText, assistantText, nowS
   }
   const userCiphertext = await encryptConversationPayload(userText, env.QUEUE_ENCRYPTION_KEY);
   const assistantCiphertext = await encryptConversationPayload(assistantText, env.QUEUE_ENCRYPTION_KEY);
-  await env.NATIVE_DB.prepare(
-    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'user', ?, ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, userCiphertext, nowSeconds, messageThreadId).run();
-  await env.NATIVE_DB.prepare(
-    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'assistant', ?, ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds, messageThreadId).run();
+  if (messageThreadId > 0) {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'user', ?, ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, userCiphertext, nowSeconds, messageThreadId).run();
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'assistant', ?, ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds, messageThreadId).run();
+  } else {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'user', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, userCiphertext, nowSeconds).run();
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'assistant', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds).run();
+  }
 }
 
 async function incrementRateLimit(env, nowMs, scope = OWNER_SCOPE) {
@@ -1196,12 +1209,21 @@ async function savePublicConversationTurn(env, scope, updateId, userText, assist
   if (!Number.isSafeInteger(updateId) || updateId < 0) throw new Error("telegram_update_id_invalid");
   const userCiphertext = await encryptConversationPayload(userText, env.QUEUE_ENCRYPTION_KEY);
   const assistantCiphertext = await encryptConversationPayload(assistantText, env.QUEUE_ENCRYPTION_KEY);
-  await env.NATIVE_DB.prepare(
-    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'user', ?, ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), scope, updateId, userCiphertext, nowSeconds, messageThreadId).run();
-  await env.NATIVE_DB.prepare(
-    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'assistant', ?, ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), scope, updateId, assistantCiphertext, nowSeconds, messageThreadId).run();
+  if (messageThreadId > 0) {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'user', ?, ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), scope, updateId, userCiphertext, nowSeconds, messageThreadId).run();
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'assistant', ?, ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), scope, updateId, assistantCiphertext, nowSeconds, messageThreadId).run();
+  } else {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'user', ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), scope, updateId, userCiphertext, nowSeconds).run();
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'assistant', ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+    ).bind(crypto.randomUUID(), scope, updateId, assistantCiphertext, nowSeconds).run();
+  }
 }
 
 async function handlePublicHistoryCommand(env, message, deps, nowMs) {
@@ -1232,9 +1254,9 @@ async function handlePublicHistoryCommand(env, message, deps, nowMs) {
   }
   if (action === "clear") {
     await env.NATIVE_DB.prepare(
-      "DELETE FROM native_public_conversation_messages WHERE user_scope = ?",
-    ).bind(scope).run();
-    await reply(env, message.chatId, "آرشیو همین حساب پاک شد؛ تنظیم فعال/خاموش تاریخچه تغییر نکرد.", deps);
+      "DELETE FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ?",
+    ).bind(scope, message.threadId ?? 0).run();
+    await reply(env, message.chatId, "آرشیو همین Topic پاک شد؛ تنظیم فعال/خاموش تاریخچه تغییر نکرد.", deps);
     return { status: "public_history_cleared" };
   }
   const enabled = await isPublicHistoryEnabled(env, scope);
@@ -1396,15 +1418,15 @@ async function handleOwnProfile(env, message, deps, statsOnly = false) {
   try {
     if (message.isOwner) {
       stats = await env.NATIVE_DB.prepare(
-        "SELECT COUNT(*) AS total_messages, SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) AS user_messages, SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END) AS assistant_messages, MIN(created_at) AS first_message_at, MAX(created_at) AS last_message_at FROM native_conversation_messages WHERE owner_scope = ?",
-      ).bind(OWNER_SCOPE).first();
+        "SELECT COUNT(*) AS total_messages, SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) AS user_messages, SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END) AS assistant_messages, MIN(created_at) AS first_message_at, MAX(created_at) AS last_message_at FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ?",
+      ).bind(OWNER_SCOPE, message.threadId ?? 0).first();
     } else {
       const scope = publicUserScope(message);
       historyEnabled = await isPublicHistoryEnabled(env, scope);
       if (historyEnabled) {
         stats = await env.NATIVE_DB.prepare(
-          "SELECT COUNT(*) AS total_messages, SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) AS user_messages, SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END) AS assistant_messages, MIN(created_at) AS first_message_at, MAX(created_at) AS last_message_at FROM native_public_conversation_messages WHERE user_scope = ?",
-        ).bind(scope).first();
+          "SELECT COUNT(*) AS total_messages, SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) AS user_messages, SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END) AS assistant_messages, MIN(created_at) AS first_message_at, MAX(created_at) AS last_message_at FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ?",
+        ).bind(scope, message.threadId ?? 0).first();
       }
     }
   } catch { stats = null; }
@@ -1438,11 +1460,11 @@ async function handleArchiveSearch(env, message, deps) {
   try {
     const result = message.isOwner
       ? await env.NATIVE_DB.prepare(
-        "SELECT role, payload_ciphertext, created_at FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
-      ).bind(scope, MAX_ARCHIVE_SEARCH_ROWS).all()
+        "SELECT role, payload_ciphertext, created_at FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
+      ).bind(scope, message.threadId ?? 0, MAX_ARCHIVE_SEARCH_ROWS).all()
       : await env.NATIVE_DB.prepare(
-        "SELECT role, payload_ciphertext, created_at FROM native_public_conversation_messages WHERE user_scope = ? ORDER BY created_at DESC LIMIT ?",
-      ).bind(scope, MAX_ARCHIVE_SEARCH_ROWS).all();
+        "SELECT role, payload_ciphertext, created_at FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
+      ).bind(scope, message.threadId ?? 0, MAX_ARCHIVE_SEARCH_ROWS).all();
     const rows = Array.isArray(result?.results) ? result.results : [];
     const normalizedQuery = query.toLocaleLowerCase();
     const matches = [];
@@ -1859,9 +1881,9 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       return { status: "unavailable" };
     }
     await env.NATIVE_DB.prepare(
-      "DELETE FROM native_conversation_messages WHERE owner_scope = ?",
-    ).bind(OWNER_SCOPE).run();
-    await reply(env, message.chatId, "تاریخچه گفت‌وگوی ذخیره‌شده پاک شد.", deps);
+      "DELETE FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ?",
+    ).bind(OWNER_SCOPE, message.threadId ?? 0).run();
+    await reply(env, message.chatId, "تاریخچه همین Topic پاک شد.", deps);
     return { status: "cleared" };
   }
 
