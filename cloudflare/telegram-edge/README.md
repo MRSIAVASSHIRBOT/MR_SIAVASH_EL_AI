@@ -44,7 +44,11 @@ The tests use Node's built-in test runner and require no third-party Node packag
 - successful `setWebhook` plus `getWebhookInfo` read-back;
 - fail-closed readiness for missing or invalid `TELEGRAM_WEBHOOK_URL` values; and
 - a Worker-level bridge round-trip using an in-memory D1 test double: private owner webhook ingress and non-owner filtering, encrypted queue insertion, duplicate-update idempotency, signed HMAC pull and nonce replay rejection, invalid/expired lease fencing with recovery, re-queue and fresh-lease retry after a transient Telegram delivery failure, Telegram reply delivery through a mocked HTTP boundary, duplicate-completion prevention, and empty-queue read-back after completion;
-- command-dispatch regression proving allowlisted Hub commands enter the encrypted bridge queue while background-notification commands remain outside the bridge.
+- command-dispatch regression proving allowlisted Hub commands enter the encrypted bridge queue while background-notification commands remain outside the bridge;
+- native Widget and Shared Widget authorization, empty/background query responses, bounded stateless wallet-query fallbacks, and chat/public Widget data editing;
+- native Poll and Quiz payload validation, media-bearing `InputPollOption` values, poll-level/explanation media, correct-answer indices and idempotent delivery through the native poll receipt table;
+- per-method ephemeral send/edit/delete payload validation, including callback and receiver targets, Live Photos, voice/video-note, location, venue, contact, and Rich Message editing;
+- Telegram Mini App HTML, Worker HTTP routes and signed `initData` verification, including stale, tampered, duplicate-field and cross-origin rejection.
 
 A shared deterministic HMAC-SHA256 vector at `test/fixtures/bridge-hmac-v1.json` is consumed by both the Worker E2E test and the Python `TelegramBridgeClient` unit tests. This catches cross-language drift in newline separators, body serialization, hashing, and signature generation.
 
@@ -71,6 +75,36 @@ Bridge mode loads the private local `task-plans.json` store and runs a bounded f
 Owner-private Telegram audio and voice uploads use the browser workbench rather than the local Bridge queue. After the owner selects 3D or 8D, the Worker offers an inline Telegram Mini App button. The Mini App's signed `initData` is verified against the bot token and configured owner ID before the Worker downloads the original Telegram file and returns it to that authenticated session. Web Audio API decodes and renders the selected spatial preset on the owner's phone. The resulting PCM-16 stereo WAV is returned to the Worker, which checks the RIFF/WAVE structure, format, duration, and 20 MB bound before sending it to the same private chat with Telegram `sendDocument`. File bytes are not stored in D1 or sent to a third-party audio provider.
 
 Telegram `audio` and `voice` uploads are not processed until the owner selects a profile. The Worker stores encrypted attachment metadata for 10 minutes and presents `3D` and `8D` inline buttons. The callback is owner-private, single-use, and bound to the original attachment; replayed, expired, malformed, or foreign callbacks cannot open the source-file route. The selected profile is recorded in D1 as `web_ready`. The follow-up Mini App session must pass Telegram HMAC validation, match the owner, and use the exact unexpired request ID. The phone applies the preset through Web Audio and submits a WAV; the Worker atomically claims the output state and sends one file to the same chat. Presets: 3D uses a 12-second rotation and wet reflection 0.08; 8D uses a 6-second rotation and wet reflection 0.22. Audio input/output remains capped at 20 MB, decoded duration at 90 seconds, and accepted WAV output is stereo PCM-16 at 8–48 kHz. This Mini App path does not require a local consumer or Containers. Document/photo and command Bridge jobs still require the local EL_AI consumer.
+
+## Telegram Widgets, Shared Widgets, Poll media and Ephemeral replies
+
+The existing `/start` and `/menu` commands keep using the private dashboard Widget. Bot API 10.4 Shared Widget support is added separately:
+
+- `/sharedwidget create` creates a shared Widget from the owner's private bot chat and returns its Telegram Widget ID.
+- `/sharedwidget send <widget_id>` resends a previously created shared Widget.
+- `/sharedwidget data <widget_id> | <public text>` updates the shared public data. Treat that content as public; never put private IDs, owner records or secrets in it.
+- Normal `widget_query` updates are bound to the viewer's own private chat. Forwarded `shared_widget_query` updates are handled statelessly and never read private history. Plain `data` queries are handled; wallet-signature and transaction query types receive an explicit unsupported response.
+
+Telegram currently allows production HTML Widgets only in private chats. Forwarded Shared Widget queries and inline/group Widget variants are test-server-only; the current branch does not promise those flows in production.
+
+Owner Poll and Quiz commands:
+
+- `/poll` and `/quiz` retain the compact question/options syntax.
+- `/pollmedia JSON` and `/quizmedia JSON` accept typed media for poll questions, answer options and quiz explanations.
+- The parser follows Telegram's 1–12 option range and validates media identifiers, URLs, text sizes, answer indexes and closing times.
+- Native migration `0003_native_poll_deliveries.sql` stores an idempotency digest and delivery status, so an ambiguous send is not blindly repeated.
+
+The native ephemeral helpers support callback-query replies and receiver-targeted messages across Telegram's documented send methods. Separate helpers edit text/Rich Message content, media, captions and reply markup, or delete an ephemeral message. The per-method parameter validator rejects fields that the selected Telegram method does not support. Source-level tests mock Bot API delivery; they do not prove a live Telegram ephemeral message has been delivered or edited.
+
+## Personal Telegram Mini App workspace
+
+- `/app` sends a Telegram keyboard button that opens `/miniapp`.
+- `GET /miniapp` serves the Persian workspace shell.
+- `POST /miniapp/session` verifies Telegram's signed `initData` with the bot token, applies an `auth_date` freshness check and returns only the validated viewer identity and owner/user role.
+- The page does not use `initDataUnsafe` or browser-supplied user IDs as authorization. Its current shortcuts use `Telegram.WebApp.sendData`, which returns a service message to the normal private bot command path.
+- `TELEGRAM_MINI_APP_URL` is an optional non-secret HTTPS URL override. When absent, the launch URL is derived from the origin of `TELEGRAM_WEBHOOK_URL` plus `/miniapp`.
+
+This is a functional launch, session-authentication and command-navigation foundation, not a finished replacement for every bot feature. It has not been deployed to the production Worker or accepted against a real test bot. Do not treat successful local HMAC/HTTP unit tests as proof of deployment or Telegram UI acceptance.
 
 ## Native private-topic migrations and guarded Topic Mode
 
