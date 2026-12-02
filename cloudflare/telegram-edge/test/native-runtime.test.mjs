@@ -2096,9 +2096,12 @@ test("Bot API 10.5 rich ephemeral edit accepts rich_message instead of text", as
   assert.equal(calls[0].method, "editEphemeralMessageText");
   assert.equal(calls[0].params.rich_message.html, "<p>نسخهٔ جدید</p>");
   assert.equal(Object.hasOwn(calls[0].params, "text"), false);
-  assert.throws(() => editNativeEphemeralMessageText(environment(), target, "", {}, {
-    telegramMethod: async () => true,
-  }), /ephemeral_message_text_invalid/);
+  await assert.rejects(
+    editNativeEphemeralMessageText(environment(), target, "", {}, {
+      telegramMethod: async () => true,
+    }),
+    /ephemeral_message_text_invalid/,
+  );
 });
 
 test("editNativeWidgetData edits per-message chat/public state in chat and inline contexts", async () => {
