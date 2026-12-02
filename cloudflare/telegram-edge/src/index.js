@@ -670,7 +670,7 @@ async function registerWebhook(env) {
   const registered = await telegramCall(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "guest_message"],
+    allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "guest_message", "stopped_message_generation"],
     drop_pending_updates: false,
   });
   if (registered !== true) throw new Error("Telegram did not confirm webhook registration");
@@ -1687,7 +1687,11 @@ export default {
         claim = await claimUpdate(env, update.update_id);
         if (claim === "done") return json({ ok: true, duplicate: true });
         if (claim === "busy") return json({ error: "update_in_progress" }, 503);
-        if (update.callback_query) {
+        if (update.stopped_message_generation) {
+          if (env.TELEGRAM_RUNTIME_MODE === "native") {
+            await handleNativeTelegramUpdate(env, update);
+          }
+        } else if (update.callback_query) {
           const audioHandled = await handleAudioChoiceCallback(env, update);
           if (!audioHandled && env.TELEGRAM_RUNTIME_MODE === "native") {
             await handleNativeTelegramCallback(env, update);
@@ -1780,7 +1784,10 @@ export default {
       const callbackUpdatesEnabled =
         Array.isArray(info?.allowed_updates) &&
         info.allowed_updates.includes("callback_query");
-      if (info?.url !== webhookUrl || !callbackUpdatesEnabled) {
+      const stopUpdatesEnabled =
+        Array.isArray(info?.allowed_updates) &&
+        info.allowed_updates.includes("stopped_message_generation");
+      if (info?.url !== webhookUrl || !callbackUpdatesEnabled || !stopUpdatesEnabled) {
         await registerWebhook(env);
         console.log(JSON.stringify({ event: "telegram_webhook_auto_registered" }));
       } else {
