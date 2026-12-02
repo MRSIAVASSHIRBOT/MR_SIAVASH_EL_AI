@@ -789,6 +789,14 @@ function nativeInputMedia(media) {
       /[\u0000-\u0020\u007f]/.test(media.media) ||
       /^(https?:|attach:\/\/)/i.test(media.media)) throw new Error("ephemeral_media_file_id_invalid");
   const result = { type: media.type, media: media.media };
+  if (media.type === "live_photo") {
+    if (typeof media.photo !== "string" || media.photo.length < 1 || media.photo.length > 2048 ||
+        /[\u0000-\u0020\u007f]/.test(media.photo) ||
+        /^(https?:|attach:\/\/)/i.test(media.photo)) {
+      throw new Error("ephemeral_media_file_id_invalid");
+    }
+    result.photo = media.photo;
+  }
   if (media.caption !== undefined) {
     if (typeof media.caption !== "string" || media.caption.length > 1024) throw new Error("ephemeral_media_caption_invalid");
     result.caption = media.caption;
@@ -874,7 +882,12 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
       const fieldMap = { horizontalAccuracy: "horizontal_accuracy", heading: "heading", proximityAlertRadius: "proximity_alert_radius" };
       const value = media[field];
       if (value !== undefined) {
-        if (!Number.isFinite(value) || value < 0 || value > 100000) throw new Error("ephemeral_location_option_invalid");
+        const valid = field === "horizontalAccuracy"
+          ? Number.isFinite(value) && value >= 0 && value <= 1500
+          : field === "heading"
+            ? Number.isSafeInteger(value) && value >= 1 && value <= 360
+            : Number.isSafeInteger(value) && value >= 1 && value <= 100000;
+        if (!valid) throw new Error("ephemeral_location_option_invalid");
         payload[fieldMap[field]] = value;
       }
     }
