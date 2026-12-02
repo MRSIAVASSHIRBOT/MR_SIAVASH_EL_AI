@@ -124,6 +124,8 @@ export function authorizeNativeMessage(update, ownerId) {
   if (!/^\d{1,20}$/.test(expectedOwner)) return null;
   const userId = message?.from?.id;
   const chatId = message?.chat?.id;
+  const rawThreadId = message?.message_thread_id ?? 0;
+  const threadId = Number.isSafeInteger(rawThreadId) && rawThreadId >= 0 ? rawThreadId : null;
   if (
     !message ||
     message.chat?.type !== "private" ||
@@ -131,6 +133,7 @@ export function authorizeNativeMessage(update, ownerId) {
     userId <= 0 ||
     !Number.isSafeInteger(chatId) ||
     chatId !== userId ||
+    threadId === null ||
     message.from?.is_bot === true
   ) {
     return null;
@@ -175,6 +178,7 @@ export function authorizeNativeMessage(update, ownerId) {
   return {
     chatId,
     userId,
+    threadId,
     updateId: Number.isSafeInteger(update.update_id) ? update.update_id : null,
     text,
     isOwner: String(userId) === expectedOwner,
@@ -432,7 +436,7 @@ export function buildAiMessages(history, currentText) {
   ];
 }
 
-async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined, ephemeralMessageParameters = undefined) {
+async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined, ephemeralMessageParameters = undefined, messageThreadId = 0) {
   const response = await fetch(
     `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
     {
@@ -440,6 +444,7 @@ async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, p
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         chat_id: chatId,
+        ...(Number.isSafeInteger(messageThreadId) && messageThreadId > 0 ? { message_thread_id: messageThreadId } : {}),
         text: String(text).slice(0, MAX_REPLY_CHARS),
         disable_web_page_preview: true,
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
@@ -460,9 +465,13 @@ async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, p
 
 async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode = undefined) {
   const ephemeralMessageParameters = deps?.ephemeralMessageParameters;
+  const messageThreadId = Number.isSafeInteger(deps?.messageThreadId) && deps.messageThreadId > 0
+    ? deps.messageThreadId
+    : 0;
   if (ephemeralMessageParameters && typeof deps?.telegramMethod === "function") {
     await callTelegramLookupApi(env, "sendMessage", {
       chat_id: chatId,
+      ...(messageThreadId > 0 ? { message_thread_id: messageThreadId } : {}),
       text: String(text).slice(0, MAX_REPLY_CHARS),
       disable_web_page_preview: true,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
@@ -472,12 +481,15 @@ async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode
     return;
   }
   const sender = deps?.sendMessage || sendTelegramMessage;
-  await sender(env, chatId, text, replyMarkup, parseMode, ephemeralMessageParameters);
+  await sender(env, chatId, text, replyMarkup, parseMode, ephemeralMessageParameters, messageThreadId);
 }
 
 async function sendRichHtml(env, chatId, html, deps, replyMarkup = undefined) {
   const payload = {
     chat_id: chatId,
+    ...(Number.isSafeInteger(deps?.messageThreadId) && deps.messageThreadId > 0
+      ? { message_thread_id: deps.messageThreadId }
+      : {}),
     rich_message: { html: String(html).slice(0, 28000), is_rtl: true },
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     ...(deps?.ephemeralMessageParameters
@@ -510,6 +522,9 @@ async function sendRichDraft(env, chatId, draftId, partialText, deps) {
   try {
     await callTelegramLookupApi(env, "sendRichMessageDraft", {
       chat_id: chatId,
+      ...(Number.isSafeInteger(deps?.messageThreadId) && deps.messageThreadId > 0
+        ? { message_thread_id: deps.messageThreadId }
+        : {}),
       draft_id: draftId,
       rich_message: { html: buildAssistantRichHtml(partialText || "در حال آماده‌سازی پاسخ…"), is_rtl: true },
     }, deps);
@@ -592,6 +607,9 @@ async function sendDashboardWidget(env, message, deps) {
     if (!webhookReady) throw new Error("telegram_widget_webhook_not_configured");
     await callTelegramLookupApi(env, "sendWidget", {
       chat_id: message.chatId,
+      ...(Number.isSafeInteger(message.threadId) && message.threadId > 0
+        ? { message_thread_id: message.threadId }
+        : {}),
       html,
       caption: "✨ MR_SIAVASH_EL_AI · مرکز ابزارهای هوشمند",
       width: 640,
@@ -654,6 +672,7 @@ async function nativePollPayloadDigest(chatId, payload) {
     is_anonymous: payload.is_anonymous,
     allows_multiple_answers: payload.allows_multiple_answers,
     correct_option_id: payload.correct_option_id ?? null,
+    message_thread_id: payload.message_thread_id ?? 0,
   });
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -725,6 +744,9 @@ async function createNativePoll(env, message, deps, nowMs) {
 
   const payload = {
     chat_id: message.chatId,
+    ...(Number.isSafeInteger(message.threadId) && message.threadId > 0
+      ? { message_thread_id: message.threadId }
+      : {}),
     question: spec.question,
     options: spec.options,
     type: spec.type,
@@ -805,10 +827,10 @@ async function createNativePoll(env, message, deps, nowMs) {
   }
 }
 
-async function readConversation(env) {
+async function readConversation(env, messageThreadId = 0) {
   const result = await env.NATIVE_DB.prepare(
-    "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
-  ).bind(OWNER_SCOPE, MAX_CONTEXT_MESSAGES).all();
+    "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
+  ).bind(OWNER_SCOPE, messageThreadId, MAX_CONTEXT_MESSAGES).all();
   const rows = Array.isArray(result?.results) ? result.results.slice().reverse() : [];
   const history = [];
   for (const row of rows) {
@@ -819,27 +841,27 @@ async function readConversation(env) {
   return history;
 }
 
-async function readSavedAssistantResponse(env, updateId) {
+async function readSavedAssistantResponse(env, updateId, messageThreadId = 0) {
   if (!Number.isSafeInteger(updateId) || updateId < 0) return null;
   const row = await env.NATIVE_DB.prepare(
-    "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND update_id = ? AND role = 'assistant'",
-  ).bind(OWNER_SCOPE, updateId).first();
+    "SELECT payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND message_thread_id = ? AND update_id = ? AND role = 'assistant'",
+  ).bind(OWNER_SCOPE, messageThreadId, updateId).first();
   if (!row) return null;
   return decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
 }
 
-async function saveConversationTurn(env, updateId, userText, assistantText, nowSeconds) {
+async function saveConversationTurn(env, updateId, userText, assistantText, nowSeconds, messageThreadId = 0) {
   if (!Number.isSafeInteger(updateId) || updateId < 0) {
     throw new Error("telegram_update_id_invalid");
   }
   const userCiphertext = await encryptConversationPayload(userText, env.QUEUE_ENCRYPTION_KEY);
   const assistantCiphertext = await encryptConversationPayload(assistantText, env.QUEUE_ENCRYPTION_KEY);
   await env.NATIVE_DB.prepare(
-    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'user', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, userCiphertext, nowSeconds).run();
+    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'user', ?, ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, userCiphertext, nowSeconds, messageThreadId).run();
   await env.NATIVE_DB.prepare(
-    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'assistant', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds).run();
+    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'assistant', ?, ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds, messageThreadId).run();
 }
 
 async function incrementRateLimit(env, nowMs, scope = OWNER_SCOPE) {
@@ -1114,10 +1136,10 @@ async function isPublicHistoryEnabled(env, scope) {
   return Number(row?.enabled || 0) === 1;
 }
 
-async function readPublicConversation(env, scope) {
+async function readPublicConversation(env, scope, messageThreadId = 0) {
   const result = await env.NATIVE_DB.prepare(
-    "SELECT role, payload_ciphertext FROM native_public_conversation_messages WHERE user_scope = ? ORDER BY created_at DESC LIMIT ?",
-  ).bind(scope, MAX_CONTEXT_MESSAGES).all();
+    "SELECT role, payload_ciphertext FROM native_public_conversation_messages WHERE user_scope = ? AND message_thread_id = ? ORDER BY created_at DESC LIMIT ?",
+  ).bind(scope, messageThreadId, MAX_CONTEXT_MESSAGES).all();
   const rows = Array.isArray(result?.results) ? result.results.slice().reverse() : [];
   const history = [];
   for (const row of rows) {
@@ -1128,16 +1150,16 @@ async function readPublicConversation(env, scope) {
   return history;
 }
 
-async function savePublicConversationTurn(env, scope, updateId, userText, assistantText, nowSeconds) {
+async function savePublicConversationTurn(env, scope, updateId, userText, assistantText, nowSeconds, messageThreadId = 0) {
   if (!Number.isSafeInteger(updateId) || updateId < 0) throw new Error("telegram_update_id_invalid");
   const userCiphertext = await encryptConversationPayload(userText, env.QUEUE_ENCRYPTION_KEY);
   const assistantCiphertext = await encryptConversationPayload(assistantText, env.QUEUE_ENCRYPTION_KEY);
   await env.NATIVE_DB.prepare(
-    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'user', ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), scope, updateId, userCiphertext, nowSeconds).run();
+    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'user', ?, ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), scope, updateId, userCiphertext, nowSeconds, messageThreadId).run();
   await env.NATIVE_DB.prepare(
-    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'assistant', ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), scope, updateId, assistantCiphertext, nowSeconds).run();
+    "INSERT INTO native_public_conversation_messages (message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id) VALUES (?, ?, ?, 'assistant', ?, ?, ?) ON CONFLICT(user_scope, update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), scope, updateId, assistantCiphertext, nowSeconds, messageThreadId).run();
 }
 
 async function handlePublicHistoryCommand(env, message, deps, nowMs) {
@@ -1728,6 +1750,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message) return { status: "ignored" };
+  if (message.threadId > 0) deps = { ...deps, messageThreadId: message.threadId };
 
   const { command } = parseNativeCommand(message.text);
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
@@ -1822,7 +1845,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 
   if (message.isOwner && message.updateId !== null) {
     try {
-      const savedAnswer = await readSavedAssistantResponse(env, message.updateId);
+      const savedAnswer = await readSavedAssistantResponse(env, message.updateId, message.threadId);
       if (savedAnswer !== null) {
         await reply(env, message.chatId, savedAnswer, deps);
         return { status: "replayed" };
@@ -1850,7 +1873,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const publicScope = message.isOwner ? null : publicUserScope(message);
   if (message.isOwner) {
     try {
-      history = await readConversation(env);
+      history = await readConversation(env, message.threadId);
     } catch {
       await reply(env, message.chatId, "خواندن تاریخچه امن گفت‌وگو ممکن نشد؛ برای جلوگیری از نشت یا تخریب داده، این درخواست متوقف شد.", deps);
       return { status: "storage_unavailable" };
@@ -1858,7 +1881,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   } else {
     try {
       publicHistoryEnabled = await isPublicHistoryEnabled(env, publicScope);
-      if (publicHistoryEnabled) history = await readPublicConversation(env, publicScope);
+      if (publicHistoryEnabled) history = await readPublicConversation(env, publicScope, message.threadId);
     } catch {
       await reply(env, message.chatId, "خواندن تاریخچه شخصی انجام نشد؛ پیام فعلی ذخیره نمی‌شود.", deps);
       return { status: "storage_unavailable" };
@@ -1888,14 +1911,14 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const nowSeconds = Math.floor(nowMs / 1000);
   if (message.isOwner) {
     try {
-      await saveConversationTurn(env, message.updateId, message.text, answer, nowSeconds);
+      await saveConversationTurn(env, message.updateId, message.text, answer, nowSeconds, message.threadId);
     } catch {
       await reply(env, message.chatId, "ذخیره امن پاسخ انجام نشد؛ پاسخ برای جلوگیری از ثبت ناقص ارسال نشد.", deps);
       return { status: "storage_unavailable" };
     }
   } else if (publicHistoryEnabled) {
     try {
-      await savePublicConversationTurn(env, publicScope, message.updateId, message.text, answer, nowSeconds);
+      await savePublicConversationTurn(env, publicScope, message.updateId, message.text, answer, nowSeconds, message.threadId);
     } catch {
       await reply(env, message.chatId, "ذخیره آرشیو شخصی انجام نشد؛ پاسخ بدون ثبت تاریخچه ارسال می‌شود.", deps);
       return { status: "storage_unavailable" };
@@ -1946,6 +1969,9 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
       text: command,
       from: callback.from,
       chat,
+      ...(Number.isSafeInteger(callback.message?.message_thread_id) && callback.message.message_thread_id > 0
+        ? { message_thread_id: callback.message.message_thread_id }
+        : {}),
     },
   }, {
     ...deps,
