@@ -2885,5 +2885,5 @@ test("bot invite link rejects an absent or malformed Bot API username", async ()
 
   assert.equal(result.status, "bot_username_unavailable");
   assert.match(sent[0], /نام کاربری اصلی ربات/);
-  assert.doesNotMatch(sent[0], /https:\\/\\/t\\.me\\/botinvite/);
+  assert.doesNotMatch(sent[0], /https:\/\/t\.me\/botinvite/);
 });
