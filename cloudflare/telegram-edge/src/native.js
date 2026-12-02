@@ -267,6 +267,21 @@ function normalizeNativePollMedia(value, allowedTypes, errorCode) {
   return output;
 }
 
+function validateNativePollCustomEmojiEntities(value, errorCode) {
+  const entities = validateNativePollEntities(value, errorCode);
+  if (entities === undefined) return undefined;
+  if (entities.some(entity =>
+    entity.type !== "custom_emoji" ||
+    !Number.isSafeInteger(entity.offset) || entity.offset < 0 ||
+    !Number.isSafeInteger(entity.length) || entity.length < 1 ||
+    typeof entity.custom_emoji_id !== "string" ||
+    !/^\d{1,32}$/.test(entity.custom_emoji_id)
+  )) {
+    throw new Error(errorCode);
+  }
+  return entities;
+}
+
 function normalizeNativePollOption(value, optionMediaTypes) {
   const option = typeof value === "string" ? { text: value } : value;
   if (!option || typeof option !== "object" || Array.isArray(option) ||
@@ -274,13 +289,16 @@ function normalizeNativePollOption(value, optionMediaTypes) {
     throw new Error("گزینه‌های نظرسنجی باید متن ۱ تا ۱۰۰ نویسه‌ای داشته باشند.");
   }
   const output = { text: option.text };
+  if (option.text_parse_mode !== undefined && option.text_entities !== undefined) {
+    throw new Error("حالت قالب‌بندی گزینه و text_entities را هم‌زمان استفاده نکن.");
+  }
   if (option.text_parse_mode !== undefined) {
     if (!["HTML", "Markdown", "MarkdownV2"].includes(option.text_parse_mode)) {
       throw new Error("حالت قالب‌بندی گزینه معتبر نیست.");
     }
     output.text_parse_mode = option.text_parse_mode;
   }
-  const entities = validateNativePollEntities(option.text_entities, "فهرست موجودیت‌های گزینه معتبر نیست.");
+  const entities = validateNativePollCustomEmojiEntities(option.text_entities, "فهرست موجودیت‌های گزینه معتبر نیست.");
   if (entities !== undefined) output.text_entities = entities;
   if (option.media !== undefined) {
     output.media = normalizeNativePollMedia(option.media, optionMediaTypes, "رسانه گزینهٔ نظرسنجی معتبر نیست.");
@@ -337,7 +355,17 @@ export function parseNativePollCommand(text) {
       ["explanation_entities", "explanation_entities"],
       ["description_entities", "description_entities"],
     ]) {
-      const entities = validateNativePollEntities(source[sourceKey], "فهرست موجودیت‌های نظرسنجی معتبر نیست.");
+      const hasParseMode = sourceKey === "question_entities"
+        ? source.question_parse_mode !== undefined
+        : sourceKey === "explanation_entities"
+          ? source.explanation_parse_mode !== undefined
+          : source.description_parse_mode !== undefined;
+      if (hasParseMode && source[sourceKey] !== undefined) {
+        throw new Error("برای هر متن فقط parse_mode یا entities را مشخص کن.");
+      }
+      const entities = sourceKey === "question_entities"
+        ? validateNativePollCustomEmojiEntities(source[sourceKey], "فهرست موجودیت‌های سؤال فقط می‌تواند Custom Emoji داشته باشد.")
+        : validateNativePollEntities(source[sourceKey], "فهرست موجودیت‌های نظرسنجی معتبر نیست.");
       if (entities !== undefined) spec[targetKey] = entities;
     }
     if (source.media !== undefined) {
@@ -353,8 +381,9 @@ export function parseNativePollCommand(text) {
       spec.description = source.description;
     }
     if (source.explanation !== undefined) {
-      if (typeof source.explanation !== "string" || source.explanation.length > 200) {
-        throw new Error("توضیح پاسخ آزمون حداکثر ۲۰۰ نویسه است.");
+      if (typeof source.explanation !== "string" || source.explanation.length > 200 ||
+          (source.explanation.match(/\n/g) || []).length > 2) {
+        throw new Error("توضیح پاسخ آزمون حداکثر ۲۰۰ نویسه و ۲ خط جدید است.");
       }
       spec.explanation = source.explanation;
     }
@@ -396,6 +425,14 @@ export function parseNativePollCommand(text) {
     }
     if (!isQuiz && spec.correctOptionIds) {
       throw new Error("correct_option_ids فقط برای /quizmedia قابل استفاده است.");
+    }
+    if (!isQuiz && [
+      "explanation",
+      "explanation_parse_mode",
+      "explanation_entities",
+      "explanation_media",
+    ].some(field => spec[field] !== undefined)) {
+      throw new Error("explanation و رسانهٔ توضیح فقط برای /quizmedia قابل استفاده‌اند.");
     }
     if (spec.allow_adding_options === true &&
         (spec.is_anonymous !== false || isQuiz)) {
