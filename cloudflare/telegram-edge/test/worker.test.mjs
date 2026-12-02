@@ -1819,3 +1819,105 @@ test("webhook dispatches inline queries to the native inline answer path", async
     "سلام از وبهوک",
   );
 });
+
+
+test("serves the Telegram Mini App and authenticates initData on the Worker", async () => {
+  const env = createEnv();
+  const now = Math.floor(Date.now() / 1000);
+  const fields = new Map([
+    ["auth_date", String(now)],
+    ["query_id", "worker-miniapp-query"],
+    ["user", JSON.stringify({
+      id: 123456789,
+      first_name: "Siavash",
+      last_name: "Owner",
+      username: "MR_SIAVASH_IR_BOT",
+      language_code: "fa",
+    })],
+  ]);
+  const checkString = Array.from(fields.entries())
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .map(([key, value]) => key + "=" + value)
+    .join("\n");
+  const secretKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("WebAppData"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const secret = await crypto.subtle.sign(
+    "HMAC",
+    secretKey,
+    new TextEncoder().encode(env.TELEGRAM_BOT_TOKEN),
+  );
+  const dataKey = await crypto.subtle.importKey(
+    "raw",
+    secret,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const hashBytes = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    dataKey,
+    new TextEncoder().encode(checkString),
+  ));
+  const hash = Array.from(hashBytes, value => value.toString(16).padStart(2, "0")).join("");
+  const params = new URLSearchParams();
+  for (const [key, value] of fields.entries()) params.set(key, value);
+  params.set("hash", hash);
+
+  const page = await worker.fetch(new Request("https://edge.test/miniapp"), env);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type"), /text\\/html/);
+  assert.match(page.headers.get("content-security-policy"), /https:\\/\\/telegram\\.org/);
+  const html = await page.text();
+  assert.match(html, /MR_SIAVASH_EL_AI/);
+  assert.match(html, /X-Telegram-Init-Data/);
+  assert.doesNotMatch(html, /initDataUnsafe/);
+
+  const session = await worker.fetch(new Request("https://edge.test/miniapp/session", {
+    method: "POST",
+    headers: {
+      "Origin": "https://edge.test",
+      "Content-Type": "application/json",
+      "X-Telegram-Init-Data": params.toString(),
+    },
+    body: "{}",
+  }), env);
+  assert.equal(session.status, 200);
+  assert.deepEqual(await session.json(), {
+    ok: true,
+    auth_date: now,
+    user: {
+      id: 123456789,
+      firstName: "Siavash",
+      lastName: "Owner",
+      username: "MR_SIAVASH_IR_BOT",
+      languageCode: "fa",
+      isPremium: false,
+    },
+    role: "owner",
+  });
+});
+
+test("Mini App session endpoint rejects absent initData, stale browser origins and wrong methods", async () => {
+  const env = createEnv();
+  const missing = await worker.fetch(new Request("https://edge.test/miniapp/session", {
+    method: "POST",
+    headers: { "Origin": "https://edge.test" },
+    body: "{}",
+  }), env);
+  assert.equal(missing.status, 401);
+
+  const crossOrigin = await worker.fetch(new Request("https://edge.test/miniapp/session", {
+    method: "POST",
+    headers: { "Origin": "https://attacker.example", "X-Telegram-Init-Data": "anything" },
+    body: "{}",
+  }), env);
+  assert.equal(crossOrigin.status, 403);
+
+  const wrongMethod = await worker.fetch(new Request("https://edge.test/miniapp/session"), env);
+  assert.equal(wrongMethod.status, 405);
+});
