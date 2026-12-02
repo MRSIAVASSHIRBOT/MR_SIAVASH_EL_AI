@@ -366,7 +366,9 @@ export function authorizeNativeMessage(update, ownerId) {
     ? message.text
     : typeof message.caption === "string"
       ? message.caption
-      : "";
+      : typeof message.web_app_data?.data === "string"
+        ? message.web_app_data.data
+        : "";
   const text = textSource.trim();
   if ((!text && !hasAttachment) || text.length > MAX_MESSAGE_CHARS) return null;
   if ([...text].some((character) => {
@@ -1248,6 +1250,53 @@ async function handleNativeSharedWidgetCommand(env, message, deps = {}) {
 
   await reply(env, message.chatId, "فرمان نامعتبر است؛ /sharedwidget help را ببین.", deps);
   return { status: "invalid_shared_widget_action" };
+}
+
+
+function nativeMiniAppUrl(env) {
+  const configured = typeof env.TELEGRAM_MINI_APP_URL === "string"
+    ? env.TELEGRAM_MINI_APP_URL.trim()
+    : "";
+  let candidate = configured;
+  if (!candidate && typeof env.TELEGRAM_WEBHOOK_URL === "string") {
+    try {
+      candidate = new URL(env.TELEGRAM_WEBHOOK_URL).origin + "/miniapp";
+    } catch {
+      return null;
+    }
+  }
+  if (!candidate || candidate.length > 2048) return null;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+async function sendNativeMiniAppLaunch(env, message, deps = {}) {
+  const miniAppUrl = nativeMiniAppUrl(env);
+  if (!miniAppUrl) {
+    await reply(env, message.chatId,
+      "نشانی امن Mini App تنظیم نشده است. TELEGRAM_MINI_APP_URL را به آدرس HTTPS همین Worker یا دامنهٔ اختصاصی متصل کن.",
+      deps);
+    return { status: "miniapp_url_unavailable" };
+  }
+  const keyboard = {
+    keyboard: [[{
+      text: "باز کردن فضای کاری MR_SIAVASH_EL_AI",
+      web_app: { url: miniAppUrl },
+    }]],
+    resize_keyboard: true,
+    one_time_keyboard: true,
+    input_field_placeholder: "ورود به فضای کاری هوشمند",
+  };
+  await reply(env, message.chatId,
+    "برای ورود به داشبورد اختصاصی، دکمهٔ زیر را بزن. هویت حساب در خود Worker و با دادهٔ امضاشدهٔ تلگرام تأیید می‌شود.",
+    deps,
+    keyboard);
+  return { status: "miniapp_launch_sent", url: miniAppUrl };
 }
 
 async function sendDashboardWidget(env, message, deps) {
@@ -3044,6 +3093,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     const publicHelp = [
       "دستورهای عمومی:",
       "/start و /menu — داشبورد ابزارها",
+      "/app — فضای کاری Mini App با احراز هویت تلگرام",
       "/me و /user — کارت پروفایل خودت",
       "/stats — آمار گفت‌وگوی ذخیره‌شده خودت",
       "/history on|off|clear — کنترل آرشیو رمزگذاری‌شده خودت",
@@ -3080,6 +3130,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, ready ? "دستیار ابری آماده دریافت پیام است." : "بخشی از تنظیمات دستیار ابری هنوز آماده نیست.", deps);
     return { status: "replied" };
   }
+  if (command === "/app") return sendNativeMiniAppLaunch(env, message, deps);
   if (command === "/menu") return sendDashboardWidget(env, message, deps);
   if (command === "/me" || command === "/user") return handleOwnProfile(env, message, deps, false);
   if (command === "/stats") return handleOwnProfile(env, message, deps, true);
