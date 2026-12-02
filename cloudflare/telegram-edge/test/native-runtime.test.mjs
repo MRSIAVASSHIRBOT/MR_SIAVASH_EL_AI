@@ -5,6 +5,7 @@ import {
   authorizeNativeInlineQuery,
   authorizeNativeWidgetQuery,
   authorizeNativeGuestMessage,
+  authorizeNativeStoppedGeneration,
   authorizeNativeMessage,
   buildAiMessages,
   decryptConversationPayload,
@@ -1419,6 +1420,41 @@ test("public user topic deletion clears only that user's topic archive", async (
   assert.match(cleanup[0].sql, /native_public_conversation_messages/);
   assert.deepEqual(cleanup[0].values, ["user:987654321", 707]);
   assert.equal(calls.some(item => item.method === "deleteForumTopic" && item.params.chat_id === 987654321), true);
+});
+
+
+test("stopped generation authorization requires a private chat, a draft id and a valid thread", () => {
+  const valid = {
+    stopped_message_generation: {
+      chat: { id: CHAT_ID, type: "private" },
+      message_thread_id: 101,
+      draft_id: 5001,
+    },
+  };
+  assert.deepEqual(authorizeNativeStoppedGeneration(valid), {
+    chatId: CHAT_ID,
+    messageThreadId: 101,
+    draftId: 5001,
+  });
+  assert.equal(authorizeNativeStoppedGeneration({
+    stopped_message_generation: {
+      chat: { id: -1001, type: "supergroup" },
+      draft_id: 5001,
+    },
+  }), null);
+  assert.equal(authorizeNativeStoppedGeneration({
+    stopped_message_generation: {
+      chat: { id: CHAT_ID, type: "private" },
+      message_thread_id: -1,
+      draft_id: 5001,
+    },
+  }), null);
+  assert.equal(authorizeNativeStoppedGeneration({
+    stopped_message_generation: {
+      chat: { id: CHAT_ID, type: "private" },
+      draft_id: 0,
+    },
+  }), null);
 });
 
 test("private topic identifiers are validated and retained by message authorization", () => {
