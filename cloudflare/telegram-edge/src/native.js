@@ -1,6 +1,8 @@
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_REPLY_CHARS = 3500;
 const MAX_CONTEXT_MESSAGES = 8;
+const GENERATION_CONTROL_TTL_SECONDS = 300;
+const GENERATION_STOP_POLL_MS = 500;
 const MAX_CONTEXT_MESSAGE_CHARS = 1600;
 const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
@@ -217,6 +219,24 @@ export function authorizeNativeInlineQuery(update) {
     return null;
   }
   return { queryId, userId: senderId, query, offset };
+}
+
+export function authorizeNativeStoppedGeneration(update) {
+  const value = update?.stopped_message_generation;
+  const chat = value?.chat;
+  const draftId = value?.draft_id;
+  const rawThreadId = value?.message_thread_id ?? 0;
+  if (
+    !value ||
+    chat?.type !== "private" ||
+    !Number.isSafeInteger(chat.id) ||
+    chat.id <= 0 ||
+    !Number.isSafeInteger(draftId) ||
+    draftId <= 0 ||
+    !Number.isSafeInteger(rawThreadId) ||
+    rawThreadId < 0
+  ) return null;
+  return { chatId: chat.id, messageThreadId: rawThreadId, draftId };
 }
 
 export function authorizeNativeWidgetQuery(update) {
@@ -526,6 +546,8 @@ async function sendRichDraft(env, chatId, draftId, partialText, deps) {
         ? { message_thread_id: deps.messageThreadId }
         : {}),
       draft_id: draftId,
+      can_stop: true,
+      keep_on_stop: true,
       rich_message: { html: buildAssistantRichHtml(partialText || "در حال آماده‌سازی پاسخ…"), is_rtl: true },
     }, deps);
     return true;
@@ -1588,6 +1610,91 @@ async function handleStickerInfo(env, message, deps) {
 }
 
 
+function generationOwnerScope(env, chatId) {
+  return String(chatId) === String(env.ALLOWED_TELEGRAM_USER_ID)
+    ? OWNER_SCOPE
+    : "user:" + String(chatId);
+}
+
+async function startNativeGeneration(env, message, draftId, nowSeconds) {
+  const scope = message.isOwner ? OWNER_SCOPE : publicUserScope(message);
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_generation_controls " +
+    "(owner_scope, chat_id, message_thread_id, draft_id, state, expires_at, created_at, updated_at) " +
+    "VALUES (?, ?, ?, ?, 'running', ?, ?, ?) " +
+    "ON CONFLICT(owner_scope, chat_id, message_thread_id, draft_id) DO UPDATE SET " +
+    "state = 'running', expires_at = excluded.expires_at, updated_at = excluded.updated_at",
+  ).bind(
+    scope,
+    message.chatId,
+    message.threadId ?? 0,
+    draftId,
+    nowSeconds + GENERATION_CONTROL_TTL_SECONDS,
+    nowSeconds,
+    nowSeconds,
+  ).run();
+  return {
+    scope,
+    chatId: message.chatId,
+    messageThreadId: message.threadId ?? 0,
+    draftId,
+  };
+}
+
+async function isNativeGenerationStopped(env, control) {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT state FROM native_generation_controls " +
+    "WHERE owner_scope = ? AND chat_id = ? AND message_thread_id = ? AND draft_id = ? AND expires_at > ?",
+  ).bind(
+    control.scope,
+    control.chatId,
+    control.messageThreadId,
+    control.draftId,
+    nowSeconds,
+  ).first();
+  return row?.state === "stopped";
+}
+
+async function finishNativeGeneration(env, control) {
+  await env.NATIVE_DB.prepare(
+    "DELETE FROM native_generation_controls " +
+    "WHERE owner_scope = ? AND chat_id = ? AND message_thread_id = ? AND draft_id = ?",
+  ).bind(
+    control.scope,
+    control.chatId,
+    control.messageThreadId,
+    control.draftId,
+  ).run();
+}
+
+async function handleNativeGenerationStopped(env, update, deps = {}) {
+  const stopped = authorizeNativeStoppedGeneration(update);
+  if (!stopped) return { status: "generation_stop_rejected" };
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    return { status: "generation_stop_storage_unavailable" };
+  }
+  const scope = generationOwnerScope(env, stopped.chatId);
+  const nowSeconds = Math.floor(
+    (typeof deps.now === "function" ? deps.now() : Date.now()) / 1000,
+  );
+  const result = await env.NATIVE_DB.prepare(
+    "UPDATE native_generation_controls SET state = 'stopped', updated_at = ? " +
+    "WHERE owner_scope = ? AND chat_id = ? AND message_thread_id = ? AND draft_id = ? " +
+    "AND state = 'running' AND expires_at > ?",
+  ).bind(
+    nowSeconds,
+    scope,
+    stopped.chatId,
+    stopped.messageThreadId,
+    stopped.draftId,
+    nowSeconds,
+  ).run();
+  return result?.meta?.changes
+    ? { status: "generation_stop_applied", draft_id: stopped.draftId }
+    : { status: "generation_stop_ignored" };
+}
+
 function parseAiStreamPayload(line) {
   if (typeof line !== "string" || !line.startsWith("data:")) return null;
   const body = line.slice(5).trim();
@@ -1603,16 +1710,40 @@ function parseAiStreamPayload(line) {
   return null;
 }
 
-async function consumeAiStream(stream, onPartial) {
+async function consumeAiStream(stream, onPartial, shouldStop = undefined) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let answer = "";
   let lastDraftAt = 0;
+  let stopped = false;
+  let pendingRead = reader.read();
   try {
     while (true) {
-      const part = await reader.read();
+      let part;
+      if (typeof shouldStop === "function") {
+        let pollTimer;
+        const event = await Promise.race([
+          pendingRead.then(value => ({ kind: "read", value })),
+          new Promise(resolve => {
+            pollTimer = setTimeout(() => resolve({ kind: "poll" }), GENERATION_STOP_POLL_MS);
+          }),
+        ]);
+        if (event.kind === "poll") {
+          if (await shouldStop()) {
+            stopped = true;
+            try { await reader.cancel("telegram_stop_requested"); } catch { /* cancellation is best-effort */ }
+            break;
+          }
+          continue;
+        }
+        clearTimeout(pollTimer);
+        part = event.value;
+      } else {
+        part = await pendingRead;
+      }
       if (part.done) break;
+      pendingRead = reader.read();
       buffer += decoder.decode(part.value, { stream: true });
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() || "";
@@ -1621,35 +1752,58 @@ async function consumeAiStream(stream, onPartial) {
         const token = parseAiStreamPayload(line);
         if (!token) continue;
         answer += token;
+        if (typeof shouldStop === "function" && await shouldStop()) {
+          stopped = true;
+          try { await reader.cancel("telegram_stop_requested"); } catch { /* cancellation is best-effort */ }
+          break;
+        }
         const now = Date.now();
         if (onPartial && now - lastDraftAt >= 800 && answer.length <= MAX_REPLY_CHARS) {
           lastDraftAt = now;
           await onPartial(answer);
         }
       }
+      if (stopped) break;
     }
-    const finalToken = parseAiStreamPayload(buffer);
-    if (finalToken) answer += finalToken;
-    if (onPartial && answer && lastDraftAt === 0) await onPartial(answer);
-    return answer.trim();
+    if (!stopped && typeof shouldStop === "function" && await shouldStop()) {
+      stopped = true;
+      try { await reader.cancel("telegram_stop_requested"); } catch { /* cancellation is best-effort */ }
+    }
+    if (!stopped) {
+      const finalToken = parseAiStreamPayload(buffer);
+      if (finalToken) answer += finalToken;
+      if (onPartial && answer && lastDraftAt === 0) await onPartial(answer);
+    }
+    return { text: answer.trim(), stopped };
   } finally {
     try { reader.releaseLock(); } catch { /* stream already released */ }
   }
 }
 
-async function runModelWithStreaming(env, model, input, onPartial, deps) {
+async function runModelWithStreaming(env, model, input, onPartial, deps, shouldStop = undefined) {
   if (typeof deps?.runAIStream === "function") {
     const result = await deps.runAIStream(env, model, input);
-    if (typeof result === "string") return result.trim();
-    if (result && typeof result.getReader === "function") return consumeAiStream(result, onPartial);
-    return extractAiText(result);
+    if (typeof result === "string") {
+      const text = result.trim();
+      return { text, stopped: typeof shouldStop === "function" ? await shouldStop() : false };
+    }
+    if (result && typeof result.getReader === "function") {
+      return consumeAiStream(result, onPartial, shouldStop);
+    }
+    const text = extractAiText(result);
+    return { text, stopped: typeof shouldStop === "function" ? await shouldStop() : false };
   }
-  if (typeof deps?.runAI === "function") return extractAiText(await deps.runAI(env, model, input));
+  if (typeof deps?.runAI === "function") {
+    const text = extractAiText(await deps.runAI(env, model, input));
+    return { text, stopped: typeof shouldStop === "function" ? await shouldStop() : false };
+  }
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("workers_ai_not_configured");
   const stream = await env.AI.run(model, { ...input, stream: true });
-  return stream && typeof stream.getReader === "function"
-    ? consumeAiStream(stream, onPartial)
-    : extractAiText(stream);
+  if (stream && typeof stream.getReader === "function") {
+    return consumeAiStream(stream, onPartial, shouldStop);
+  }
+  const text = extractAiText(stream);
+  return { text, stopped: typeof shouldStop === "function" ? await shouldStop() : false };
 }
 
 async function handleUniqueGiftInfo(env, message, deps = {}) {
@@ -2137,6 +2291,7 @@ async function handleNativeGuestSettings(env, message, deps = {}) {
 }
 
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
+  if (update?.stopped_message_generation) return handleNativeGenerationStopped(env, update, deps);
   if (update?.guest_message) return handleNativeGuestMessage(env, update, deps);
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
@@ -2292,20 +2447,51 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     ? env.AI_MODEL
     : "@cf/meta/llama-3.2-3b-instruct";
   let answer;
+  const draftId = Math.max(1, (Number(message.updateId || Date.now()) % 2147483646) + 1);
+  let generationControl;
   try {
-    const draftId = Math.max(1, (Number(message.updateId || Date.now()) % 2147483646) + 1);
-    answer = await runModelWithStreaming(
+    generationControl = await startNativeGeneration(
+      env,
+      message,
+      draftId,
+      Math.floor(nowMs / 1000),
+    );
+  } catch {
+    await reply(env, message.chatId,
+      "کنترل توقف پاسخ آماده نیست؛ migration 0007 باید روی D1 این محیط اعمال شده باشد.",
+      deps);
+    return { status: "generation_control_unavailable" };
+  }
+
+  let generationResult;
+  try {
+    generationResult = await runModelWithStreaming(
       env,
       model,
       { messages: buildAiMessages(history, message.text), max_tokens: 700, temperature: 0.6 },
       async (partial) => { await sendRichDraft(env, message.chatId, draftId, partial, deps); },
       deps,
+      async () => await isNativeGenerationStopped(env, generationControl),
     );
-    answer = String(answer || "").slice(0, MAX_REPLY_CHARS);
-    if (!answer) throw new Error("model_response_empty");
   } catch {
+    try { await finishNativeGeneration(env, generationControl); } catch { /* the record expires automatically */ }
     await reply(env, message.chatId, "سرویس هوش مصنوعی فعلاً در دسترس نیست؛ پیام ذخیره نشد و پاسخی هم جعل نمی‌کنم.", deps);
     return { status: "ai_unavailable" };
+  }
+
+  try { await finishNativeGeneration(env, generationControl); } catch { /* the record expires automatically */ }
+  if (generationResult.stopped) {
+    const partial = String(generationResult.text || "").slice(0, MAX_REPLY_CHARS);
+    const stoppedText = partial
+      ? "⏹ تولید پاسخ متوقف شد؛ متن ناقص ذخیرهٔ تاریخچه نمی‌شود.\\n\\n" + partial
+      : "⏹ تولید پاسخ متوقف شد.";
+    await sendRichHtml(env, message.chatId, buildAssistantRichHtml(stoppedText), deps);
+    return { status: "generation_stopped", partial_chars: partial.length };
+  }
+  answer = String(generationResult.text || "").slice(0, MAX_REPLY_CHARS);
+  if (!answer) {
+    await reply(env, message.chatId, "پاسخ قابل تولید نبود؛ پیام ذخیره نشد.", deps);
+    return { status: "model_response_empty" };
   }
 
   const nowSeconds = Math.floor(nowMs / 1000);
@@ -2395,6 +2581,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_poll_deliveries WHERE created_at < ?").bind(nowSeconds - NATIVE_POLL_DELIVERY_RETENTION_SECONDS).run(),
       db.prepare("DELETE FROM native_topic_delete_confirmations WHERE expires_at <= ?").bind(nowSeconds).run(),
+      db.prepare("DELETE FROM native_generation_controls WHERE expires_at <= ?").bind(nowSeconds).run(),
     ]);
   }
   await db.prepare(
