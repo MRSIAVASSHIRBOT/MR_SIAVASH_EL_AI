@@ -2180,7 +2180,7 @@ test("Shared Widget query uses stateless public data and never reads private con
   assert.match(answer.lines.join(" "), /گفت‌وگوی خصوصی/);
   assert.doesNotMatch(calls[0].params.data, /private-owner-data/);
 
-  const ignored = await handleNativeTelegramUpdate(environment(), {
+  const unsupported = await handleNativeTelegramUpdate(environment(), {
     shared_widget_query: {
       id: "shared-query-signing",
       widget_id: "widget-12345678",
@@ -2189,9 +2189,12 @@ test("Shared Widget query uses stateless public data and never reads private con
       data: "wallet",
     },
   }, {
-    telegramMethod: async () => { throw new Error("non-data widget query must not call Telegram"); },
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
   });
-  assert.equal(ignored.status, "shared_widget_query_ignored");
+  assert.equal(unsupported.status, "shared_widget_answered");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].method, "answerWidgetQuery");
+  assert.match(JSON.parse(calls[1].params.data).title, /درخواست فعال نیست/);
 });
 
 test("owner can create, resend and edit a Shared Widget through Bot API methods", async () => {
