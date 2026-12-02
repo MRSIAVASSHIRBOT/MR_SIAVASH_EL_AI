@@ -1026,12 +1026,41 @@ test("private topic manager creates, renames, links and deletes only after expli
   const calls = [];
   const sent = [];
   const cleanup = [];
+  const confirmations = new Map();
   const baseDb = new MemoryD1();
   const env = environment(baseDb);
   env.NATIVE_DB = {
     prepare(sql) {
-      if (sql.startsWith("SELECT message_thread_id FROM native_")) {
+      if (sql.startsWith("SELECT message_thread_id FROM native_") ||
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")) {
         return { all: async () => ({ results: [] }) };
+      }
+      if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async run() {
+            const [confirmationId, scope, chatId, threadId, tokenHash, expiresAt] = this.values;
+            confirmations.set(scope + ":" + chatId + ":" + threadId, {
+              confirmationId, scope, chatId, threadId, tokenHash, expiresAt,
+            });
+            return { meta: { changes: 1 } };
+          },
+        };
+      }
+      if (sql.startsWith("DELETE FROM native_topic_delete_confirmations")) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            const [scope, chatId, threadId, tokenHash, nowSeconds] = this.values;
+            const key = scope + ":" + chatId + ":" + threadId;
+            const row = confirmations.get(key);
+            if (!row || row.tokenHash !== tokenHash || row.expiresAt <= nowSeconds) return null;
+            confirmations.delete(key);
+            return { confirmation_id: row.confirmationId };
+          },
+        };
       }
       if (sql.startsWith("DELETE FROM native_")) {
         return {
@@ -1080,10 +1109,34 @@ test("private topic manager creates, renames, links and deletes only after expli
 
   const preview = await handleNativeTelegramUpdate(env, update("/topic delete preview 501", 8204), deps);
   assert.equal(preview.status, "topic_delete_previewed");
+  assert.equal(preview.expires_in_seconds, 300);
   assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
   assert.equal(cleanup.length, 0);
+  const previewCommand = sent.at(-1).text.match(/\\/topic delete confirm 501 ([a-f0-9]{32})/);
+  assert.ok(previewCommand);
+  const confirmationToken = previewCommand[1];
 
-  const deleted = await handleNativeTelegramUpdate(env, update("/topic delete confirm 501", 8205), deps);
+  const skippedPreview = await handleNativeTelegramUpdate(
+    env,
+    update("/topic delete confirm 501 " + "a".repeat(32), 82045),
+    deps,
+  );
+  assert.equal(skippedPreview.status, "topic_delete_confirmation_invalid");
+  assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
+
+  const wrongToken = await handleNativeTelegramUpdate(
+    env,
+    update("/topic delete confirm 501 " + "b".repeat(32), 82046),
+    deps,
+  );
+  assert.equal(wrongToken.status, "topic_delete_confirmation_invalid");
+  assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
+
+  const deleted = await handleNativeTelegramUpdate(
+    env,
+    update("/topic delete confirm 501 " + confirmationToken, 8205),
+    deps,
+  );
   assert.equal(deleted.status, "topic_deleted");
   assert.ok(calls.some(item => item.method === "deleteForumTopic" && item.params.message_thread_id === 501));
   assert.deepEqual(cleanup.map(item => item.sql.match(/DELETE FROM (\w+)/)[1]).sort(), [
@@ -1093,16 +1146,52 @@ test("private topic manager creates, renames, links and deletes only after expli
     "native_tasks",
   ]);
   assert.ok(cleanup.every(item => item.values[0] === "owner" && item.values[1] === 501));
+  const replay = await handleNativeTelegramUpdate(
+    env,
+    update("/topic delete confirm 501 " + confirmationToken, 8206),
+    deps,
+  );
+  assert.equal(replay.status, "topic_delete_confirmation_invalid");
+  assert.equal(calls.filter(item => item.method === "deleteForumTopic").length, 1);
 });
 
 test("public user topic deletion clears only that user's topic archive", async () => {
   const cleanup = [];
+  const confirmations = new Map();
   const baseDb = new MemoryD1();
   const env = environment(baseDb);
   env.NATIVE_DB = {
     prepare(sql) {
-      if (sql.startsWith("SELECT message_thread_id FROM native_")) {
+      if (sql.startsWith("SELECT message_thread_id FROM native_") ||
+          sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations")) {
         return { all: async () => ({ results: [] }) };
+      }
+      if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async run() {
+            const [confirmationId, scope, chatId, threadId, tokenHash, expiresAt] = this.values;
+            confirmations.set(scope + ":" + chatId + ":" + threadId, {
+              confirmationId, scope, chatId, threadId, tokenHash, expiresAt,
+            });
+            return { meta: { changes: 1 } };
+          },
+        };
+      }
+      if (sql.startsWith("DELETE FROM native_topic_delete_confirmations")) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            const [scope, chatId, threadId, tokenHash, nowSeconds] = this.values;
+            const key = scope + ":" + chatId + ":" + threadId;
+            const row = confirmations.get(key);
+            if (!row || row.tokenHash !== tokenHash || row.expiresAt <= nowSeconds) return null;
+            confirmations.delete(key);
+            return { confirmation_id: row.confirmationId };
+          },
+        };
       }
       if (sql.startsWith("DELETE FROM native_")) {
         return {
@@ -1140,8 +1229,19 @@ test("public user topic deletion clears only that user's topic archive", async (
   const preview = await handleNativeTelegramUpdate(env, userUpdate(8211, "/topic delete preview 707"), deps);
   assert.equal(preview.status, "topic_delete_previewed");
   assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
+  const previewCommand = sent.at(-1).match(/\\/topic delete confirm 707 ([a-f0-9]{32})/);
+  assert.ok(previewCommand);
+  const confirmationToken = previewCommand[1];
 
-  const deleted = await handleNativeTelegramUpdate(env, userUpdate(8212, "/topic delete confirm 707"), deps);
+  const noToken = await handleNativeTelegramUpdate(env, userUpdate(82115, "/topic delete confirm 707"), deps);
+  assert.equal(noToken.status, "invalid_topic_delete");
+  assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
+
+  const deleted = await handleNativeTelegramUpdate(
+    env,
+    userUpdate(8212, "/topic delete confirm 707 " + confirmationToken),
+    deps,
+  );
   assert.equal(deleted.status, "topic_deleted");
   assert.equal(cleanup.length, 1);
   assert.match(cleanup[0].sql, /native_public_conversation_messages/);
