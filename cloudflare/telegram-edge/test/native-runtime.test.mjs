@@ -6,6 +6,7 @@ import {
   authorizeNativeWidgetQuery,
   authorizeNativeGuestMessage,
   authorizeNativeStoppedGeneration,
+  authorizeNativeSharedWidgetQuery,
   authorizeNativeMessage,
   buildAiMessages,
   decryptConversationPayload,
@@ -17,9 +18,11 @@ import {
   editNativeEphemeralMessageReplyMarkup,
   deleteNativeEphemeralMessage,
   editNativeInlineMessageReplyMarkup,
+  editNativeWidgetData,
   handleNativeTelegramCallback,
   handleNativeTelegramUpdate,
   parseNativeCommand,
+  parseNativePollCommand,
 } from "../src/native.js";
 import { buildDashboardWidgetHtml, buildProfileRichHtml, buildStatsRichHtml } from "../src/telegram_presentation.js";
 
@@ -2078,4 +2081,295 @@ test("authorizes audio and voice attachments only in the owner's private chat", 
     audio: { file_id: "one" },
     voice: { file_id: "two" },
   }), String(OWNER_ID)), null);
+});
+
+
+test("Bot API 10.5 rich ephemeral edit accepts rich_message instead of text", async () => {
+  const calls = [];
+  const target = { chatId: 12345, receiverUserId: 12345, ephemeralMessageId: 91 };
+  await editNativeEphemeralMessageText(environment(), target, undefined, {
+    richMessage: { html: "<p>نسخهٔ جدید</p>", is_rtl: true },
+    replyMarkup: { inline_keyboard: [[{ text: "بازگشت", callback_data: "elai:menu" }]] },
+  }, {
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+  });
+  assert.equal(calls[0].method, "editEphemeralMessageText");
+  assert.equal(calls[0].params.rich_message.html, "<p>نسخهٔ جدید</p>");
+  assert.equal(Object.hasOwn(calls[0].params, "text"), false);
+  assert.throws(() => editNativeEphemeralMessageText(environment(), target, "", {}, {
+    telegramMethod: async () => true,
+  }), /ephemeral_message_text_invalid/);
+});
+
+test("editNativeWidgetData edits per-message chat/public state in chat and inline contexts", async () => {
+  const calls = [];
+  const telegramMethod = async (_env, method, params) => { calls.push({ method, params }); return true; };
+
+  await editNativeWidgetData(environment(), { chatId: -10012345, messageId: 71 }, {
+    chatData: { current: "A", revision: 3 },
+    publicData: "",
+  }, { telegramMethod });
+  await editNativeWidgetData(environment(), { inlineMessageId: "AAEAAAGInlineWidgetMessage" }, {
+    publicData: JSON.stringify({ score: 12, revision: 4 }),
+  }, { telegramMethod });
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, "editMessageWidgetData");
+  assert.deepEqual(calls[0].params, {
+    chat_id: -10012345,
+    message_id: 71,
+    chat_data: JSON.stringify({ current: "A", revision: 3 }),
+    public_data: "",
+  });
+  assert.deepEqual(calls[1].params, {
+    inline_message_id: "AAEAAAGInlineWidgetMessage",
+    public_data: JSON.stringify({ score: 12, revision: 4 }),
+  });
+  await assert.rejects(
+    editNativeWidgetData(environment(), { chatId: 12345, messageId: 2 }, {
+      publicData: "x".repeat(1025),
+    }, { telegramMethod }),
+    /widget_public_data_too_large/,
+  );
+  await assert.rejects(
+    editNativeWidgetData(environment(), {
+      chatId: 12345, messageId: 2, inlineMessageId: "AAEAAAGInlineWidgetMessage",
+    }, { chatData: "x" }, { telegramMethod }),
+    /widget_edit_target_ambiguous/,
+  );
+});
+
+test("Shared Widget query uses stateless public data and never reads private conversation", async () => {
+  const calls = [];
+  const db = new MemoryD1();
+  db.messages.push({
+    owner_scope: "owner", update_id: 1, role: "user",
+    payload_ciphertext: "private-owner-data", created_at: 1800000000,
+  });
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 9201,
+    shared_widget_query: {
+      id: "shared-query-1",
+      widget_id: "1234567890123456789",
+      from: { id: 987654321, first_name: "Guest", username: "guest_user" },
+      type: { type: "data" },
+      data: "stats",
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+  });
+
+  assert.deepEqual(authorizeNativeSharedWidgetQuery({
+    shared_widget_query: {
+      id: "shared-query-accepted",
+      widget_id: "widget-12345678",
+      from: { id: 987654321 },
+      type: { type: "data" },
+      data: "profile",
+    },
+  })?.action, "profile");
+  assert.equal(result.status, "shared_widget_answered");
+  assert.equal(db.conversationReads, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "answerWidgetQuery");
+  assert.equal(calls[0].params.widget_query_id, "shared-query-1");
+  const answer = JSON.parse(calls[0].params.data);
+  assert.match(answer.lines.join(" "), /گفت‌وگوی خصوصی/);
+  assert.doesNotMatch(calls[0].params.data, /private-owner-data/);
+
+  const ignored = await handleNativeTelegramUpdate(environment(), {
+    shared_widget_query: {
+      id: "shared-query-signing",
+      widget_id: "widget-12345678",
+      from: { id: 987654321 },
+      type: { type: "sign_data" },
+      data: "wallet",
+    },
+  }, {
+    telegramMethod: async () => { throw new Error("non-data widget query must not call Telegram"); },
+  });
+  assert.equal(ignored.status, "shared_widget_query_ignored");
+});
+
+test("owner can create, resend and edit a Shared Widget through Bot API methods", async () => {
+  const calls = [];
+  const sent = [];
+  const env = environment();
+  env.TELEGRAM_BOT_TOKEN = "123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN_123456";
+  env.TELEGRAM_WEBHOOK_SECRET = "x".repeat(32);
+  env.TELEGRAM_WEBHOOK_URL = "https://elai-test.example/telegram/webhook";
+  const allowed = ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"];
+  const deps = {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getWebhookInfo") return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: allowed };
+      if (method === "sendWidget") return { message_id: 80, widget: { id: "1234567890123456789" } };
+      return true;
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  };
+
+  const created = await handleNativeTelegramUpdate(env, update("/sharedwidget create"), deps);
+  const resent = await handleNativeTelegramUpdate(env, update("/sharedwidget send 1234567890123456789"), deps);
+  const edited = await handleNativeTelegramUpdate(env, update("/sharedwidget data 1234567890123456789 | وضعیت عمومی"), deps);
+
+  assert.equal(created.status, "shared_widget_created");
+  assert.equal(resent.status, "shared_widget_sent");
+  assert.equal(edited.status, "shared_widget_data_updated");
+  assert.deepEqual(
+    calls.filter(item => ["sendWidget", "sendSharedWidget", "editSharedWidgetData"].includes(item.method)).map(item => item.method),
+    ["sendWidget", "sendSharedWidget", "editSharedWidgetData"],
+  );
+  const first = calls.find(item => item.method === "sendWidget");
+  assert.equal(first.params.is_shared, true);
+  assert.equal(first.params.allow_queries, true);
+  assert.equal(calls.find(item => item.method === "sendSharedWidget").params.widget_id, "1234567890123456789");
+  assert.equal(calls.find(item => item.method === "editSharedWidgetData").params.widget_id, "1234567890123456789");
+  assert.equal(JSON.parse(calls.find(item => item.method === "editSharedWidgetData").params.public_data).message, "وضعیت عمومی");
+  assert.ok(sent.length >= 3);
+});
+
+test("media poll parser accepts InputPollOption media and Bot API poll-level media", () => {
+  const parsed = parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "کدام گزینه درست است؟",
+    question_parse_mode: "HTML",
+    options: [
+      { text: "گزینهٔ عکس", media: { type: "photo", media: "telegram-photo-file-id" } },
+      { text: "گزینهٔ لینک", media: { type: "link", url: "https://example.test/reference" } },
+    ],
+    media: { type: "photo", media: "telegram-question-photo-id" },
+    explanation: "پاسخ با بررسی منبع مشخص می‌شود.",
+    explanation_media: { type: "video", media: "telegram-explanation-video-id", duration: 18 },
+    description: "آزمون چندرسانه‌ای",
+    correct_option_ids: [1],
+    is_anonymous: false,
+    allows_multiple_answers: false,
+    open_period: 300,
+  }));
+  assert.equal(parsed.type, "quiz");
+  assert.deepEqual(parsed.correctOptionIds, [1]);
+  assert.equal(parsed.question_parse_mode, "HTML");
+  assert.equal(parsed.options[0].media.media, "telegram-photo-file-id");
+  assert.equal(parsed.options[1].media.url, "https://example.test/reference");
+  assert.equal(parsed.media.media, "telegram-question-photo-id");
+  assert.equal(parsed.explanation_media.duration, 18);
+  assert.equal(parsed.open_period, 300);
+
+  const regular = parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "رأی‌گیری",
+    options: [{ text: "بله" }, { text: "خیر" }],
+    allows_multiple_answers: true,
+  }));
+  assert.equal(regular.type, "regular");
+  assert.equal(regular.allows_multiple_answers, true);
+});
+
+test("media poll parser rejects invalid correct answers, file URLs and oversized payload options", () => {
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+    correct_option_ids: [1, 1],
+  })), /شناسه‌های پاسخ درست/);
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [
+      { text: "الف", media: { type: "photo", media: "https://example.test/image.jpg" } },
+      { text: "ب" },
+    ],
+  })), /شناسه فایل رسانه/);
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+  })), /correct_option_ids/);
+});
+
+test("media poll delivery sends normalized InputPollOption objects once per Telegram update", async () => {
+  class PollMemoryD1 {
+    constructor() { this.rows = new Map(); }
+    prepare(sql) {
+      const db = this;
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          if (sql.startsWith("INSERT OR IGNORE INTO native_poll_deliveries")) {
+            const [updateId, ownerScope, digest, createdAt, updatedAt] = this.values;
+            if (!db.rows.has(updateId)) {
+              db.rows.set(updateId, {
+                owner_scope: ownerScope, payload_digest: digest, status: "pending",
+                message_id: null, failure_reason: null, created_at: createdAt, updated_at: updatedAt,
+              });
+            }
+            return { meta: { changes: 1 } };
+          }
+          if (sql.includes("SET status = 'sending'")) {
+            const [updatedAt, updateId, ownerScope, digest] = this.values;
+            const row = db.rows.get(updateId);
+            if (!row || row.owner_scope !== ownerScope || row.payload_digest !== digest || row.status !== "pending") {
+              return { meta: { changes: 0 } };
+            }
+            row.status = "sending"; row.updated_at = updatedAt;
+            return { meta: { changes: 1 } };
+          }
+          if (sql.includes("SET status = 'sent'")) {
+            const [messageId, updatedAt, updateId, ownerScope, digest] = this.values;
+            const row = db.rows.get(updateId);
+            if (!row || row.owner_scope !== ownerScope || row.payload_digest !== digest || row.status !== "sending") {
+              return { meta: { changes: 0 } };
+            }
+            row.status = "sent"; row.message_id = messageId; row.updated_at = updatedAt;
+            return { meta: { changes: 1 } };
+          }
+          if (sql.includes("SET status = 'failed'")) {
+            const [reason, updatedAt, updateId, ownerScope, digest] = this.values;
+            const row = db.rows.get(updateId);
+            if (!row || row.owner_scope !== ownerScope || row.payload_digest !== digest || row.status !== "sending") {
+              return { meta: { changes: 0 } };
+            }
+            row.status = "failed"; row.failure_reason = reason; row.updated_at = updatedAt;
+            return { meta: { changes: 1 } };
+          }
+          throw new Error("unexpected poll DB write: " + sql);
+        },
+        async first() {
+          if (sql.includes("SELECT owner_scope, payload_digest, status, message_id, failure_reason FROM native_poll_deliveries")) {
+            const row = db.rows.get(this.values[0]);
+            return row ? { ...row } : null;
+          }
+          throw new Error("unexpected poll DB read: " + sql);
+        },
+      };
+    }
+  }
+
+  const env = environment(new PollMemoryD1());
+  const deliveries = [];
+  const pollUpdate = update("/quizmedia " + JSON.stringify({
+    question: "پرسش تصویری",
+    options: [
+      { text: "گزینهٔ اول", media: { type: "photo", media: "telegram-option-1-photo" } },
+      { text: "گزینهٔ دوم", media: { type: "link", url: "https://example.test/answer" } },
+    ],
+    media: { type: "photo", media: "telegram-poll-question-photo" },
+    explanation: "توضیح پاسخ",
+    correct_option_ids: [1],
+  }));
+  const deps = {
+    now: () => 1_800_000_000_000,
+    sendPoll: async (_env, payload) => { deliveries.push(payload); return { message_id: 321 }; },
+    sendMessage: async () => true,
+  };
+
+  const first = await handleNativeTelegramUpdate(env, pollUpdate, deps);
+  const duplicate = await handleNativeTelegramUpdate(env, pollUpdate, deps);
+  assert.equal(first.status, "poll_created");
+  assert.equal(duplicate.status, "already_delivered");
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].type, "quiz");
+  assert.deepEqual(deliveries[0].correct_option_ids, [1]);
+  assert.deepEqual(deliveries[0].options[0], {
+    text: "گزینهٔ اول",
+    media: { type: "photo", media: "telegram-option-1-photo" },
+  });
+  assert.equal(deliveries[0].media.media, "telegram-poll-question-photo");
 });
