@@ -1685,7 +1685,7 @@ async function handleUniqueGiftInfo(env, message, deps = {}) {
     "",
     "این گزارش فقط اطلاعات عمومی متادیتا را نشان می‌دهد و درباره قیمت یا امکان معامله ارزیابی ارائه نمی‌کند.",
   ];
-  await reply(env, message.chatId, lines.join("\\n"), deps);
+  await reply(env, message.chatId, lines.join("\n"), deps);
   return { status: "gift_info_shown", name: gift.name };
 }
 
@@ -1731,7 +1731,7 @@ async function handleNativeTopicsSettings(env, message, deps = {}) {
       "Topic Sidebar: " + (sidebarEnabled ? "فعال" : "خاموش"),
       "جداسازی داده‌ها: " + (schemaReady ? "آماده" : "نیازمند اجرای migration 0005"),
       "دستورها: /topics on | off | sidebar on | sidebar off | status",
-    ].join("\\n"), deps);
+    ].join("\n"), deps);
     return { status: "topics_status_shown", topicsEnabled, sidebarEnabled, schemaReady };
   }
 
@@ -1833,7 +1833,7 @@ async function handleNativeBotSettings(env, message, deps = {}) {
     "این گزارش فقط خواندنی است. هیچ‌یک از تنظیمات حریم خصوصی یا گروهی تغییر نکرده‌اند.",
     "Topic Sidebar فقط با دستور جداگانه /topics sidebar on فعال می‌شود و به‌صورت خودکار تغییر نمی‌کند.",
   ];
-  await reply(env, message.chatId, lines.join("\\n"), deps);
+  await reply(env, message.chatId, lines.join("\n"), deps);
   return { status: "bot_settings_reported" };
 }
 
