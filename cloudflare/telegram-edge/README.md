@@ -80,6 +80,7 @@ The current branch adds:
 
 - `0005_private_topic_isolation.sql`: thread-scoped columns and indexes for owner/public conversation history, tasks, encrypted memory and reminders. Legacy rows remain in Topic 0.
 - `0006_topic_delete_confirmation.sql`: one-time, five-minute deletion proofs bound to owner/user scope, private chat and exact topic. Only the SHA-256 token hash is stored; the proof is atomically consumed.
+- `0007_generation_stop_controls.sql`: active rich-message generation state keyed by owner/user scope, private chat, topic and draft ID. Stop requests are one-draft-only and expire automatically.
 
 ### Isolated local development
 
@@ -109,16 +110,17 @@ The development config must be copied and edited locally; never commit real acco
 
 ### Required rollout order
 
-1. Apply native migrations 0001–0006 to a dedicated development D1 database.
-2. Confirm `wrangler d1 migrations list` shows migrations 0005 and 0006 as applied.
+1. Apply native migrations 0001–0007 to a dedicated development D1 database.
+2. Confirm `wrangler d1 migrations list` shows migrations 0005, 0006 and 0007 as applied.
 3. Deploy the isolated development Worker and verify `/ready`, webhook read-back and the test-bot end-to-end flow.
 4. Send messages in two separate private Topics; verify AI context, history, tasks, notes and reminders never cross Topic boundaries.
 5. Verify create, rename and link commands. Verify delete preview produces a one-time code, missing/wrong/expired/replayed codes do not delete, and a valid code deletes only that Topic's data.
 6. On the isolated test bot only, run `/topics status`, then explicitly `/topics on`. Enable Sidebar separately with `/topics sidebar on` only after that acceptance passes.
+7. Verify streamed drafts include `can_stop` and `keep_on_stop`, the webhook subscribes to `stopped_message_generation`, a stop event cancels only the matching topic draft, and partial text is not added to conversation history.
 
-The runtime fails closed: `/topics on` and Topic lifecycle commands report schema-not-ready until both migrations exist. `/topics sidebar on` also requires Topic Mode to be enabled. Topic deletion must be initiated from the root private bot chat so the completion message is not routed into the Topic being deleted.
+The runtime fails closed: `/topics on` and Topic lifecycle commands report schema-not-ready until migrations 0005 and 0006 exist; stop-controlled streaming requires migration 0007. `/topics sidebar on` also requires Topic Mode to be enabled. Topic deletion must be initiated from the root private bot chat so the completion message is not routed into the Topic being deleted.
 
-**Production status:** the branch contains these migration files and automated migration/isolation tests, but no production D1 migration has been applied, no production Worker has been deployed, and no Telegram Topic Mode or Sidebar setting has been changed. Production remains a separately approved release gate.
+**Production status:** the branch contains native migrations 0005–0007 and automated migration/isolation tests, but no production D1 migration has been applied, no production Worker has been deployed, and no Telegram Topic Mode, Sidebar or stop-generation setting has been changed. Apply and verify native migrations 0001–0007 on a dedicated test database before deploying this source version. Production remains a separately approved release gate.
 
 ## Deployment boundary
 
