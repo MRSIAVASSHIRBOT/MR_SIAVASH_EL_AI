@@ -1089,6 +1089,14 @@ test("private topic manager creates, renames, links and deletes only after expli
     },
   };
 
+  const insideTopic = await handleNativeTelegramUpdate(
+    env,
+    update("/topic create نباید ساخته شود", { message_thread_id: 900 }),
+    deps,
+  );
+  assert.equal(insideTopic.status, "topic_manager_requires_root_chat");
+  assert.equal(calls.length, 0);
+
   const created = await handleNativeTelegramUpdate(env, update("/topic create پروژه پایتون", 8201), deps);
   assert.equal(created.status, "topic_created");
   assert.equal(created.message_thread_id, 501);
@@ -1216,7 +1224,9 @@ test("public user topic deletion clears only that user's topic archive", async (
       chat: { id: 987654321, type: "private" },
     },
   });
+  let nowMs = 1800000000000;
   const deps = {
+    now: () => nowMs,
     telegramMethod: async (_env, method, params) => {
       calls.push({ method, params });
       if (method === "getMe") return { has_topics_enabled: true };
@@ -1237,9 +1247,24 @@ test("public user topic deletion clears only that user's topic archive", async (
   assert.equal(noToken.status, "invalid_topic_delete");
   assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
 
+  nowMs += 301000;
+  const expired = await handleNativeTelegramUpdate(
+    env,
+    userUpdate(82116, "/topic delete confirm 707 " + confirmationToken),
+    deps,
+  );
+  assert.equal(expired.status, "topic_delete_confirmation_invalid");
+  assert.equal(calls.some(item => item.method === "deleteForumTopic"), false);
+
+  const freshPreview = await handleNativeTelegramUpdate(env, userUpdate(82117, "/topic delete preview 707"), deps);
+  assert.equal(freshPreview.status, "topic_delete_previewed");
+  const freshCommand = sent.at(-1).match(/\\/topic delete confirm 707 ([a-f0-9]{32})/);
+  assert.ok(freshCommand);
+  nowMs += 1000;
+
   const deleted = await handleNativeTelegramUpdate(
     env,
-    userUpdate(8212, "/topic delete confirm 707 " + confirmationToken),
+    userUpdate(8212, "/topic delete confirm 707 " + freshCommand[1]),
     deps,
   );
   assert.equal(deleted.status, "topic_deleted");
