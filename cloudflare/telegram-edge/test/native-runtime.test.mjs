@@ -1086,7 +1086,7 @@ test("private topic manager creates, renames, links and deletes only after expli
   const deleted = await handleNativeTelegramUpdate(env, update("/topic delete confirm 501", 8205), deps);
   assert.equal(deleted.status, "topic_deleted");
   assert.ok(calls.some(item => item.method === "deleteForumTopic" && item.params.message_thread_id === 501));
-  assert.deepEqual(cleanup.map(item => item.sql.match(/DELETE FROM (\\w+)/)[1]).sort(), [
+  assert.deepEqual(cleanup.map(item => item.sql.match(/DELETE FROM (\w+)/)[1]).sort(), [
     "native_conversation_messages",
     "native_memory_items",
     "native_reminders",
