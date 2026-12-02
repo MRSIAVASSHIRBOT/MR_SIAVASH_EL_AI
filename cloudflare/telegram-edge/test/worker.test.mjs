@@ -1758,8 +1758,9 @@ test("webhook routes stopped_message_generation to the matching native D1 contro
     }), env);
   });
 
-  assert.equal(response.status, 200, logs.join("\\n"));
-  assert.deepEqual(await response.json(), { ok: true });
+  const responseBody = await response.text();
+  assert.equal(response.status, 200, responseBody + "\\n" + logs.join("\\n"));
+  assert.deepEqual(JSON.parse(responseBody), { ok: true });
   assert.equal(control.state, "stopped");
   assert.equal(d1.processedUpdates.get(60001).state, "done");
 });
