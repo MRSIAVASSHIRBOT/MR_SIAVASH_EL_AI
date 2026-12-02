@@ -321,6 +321,7 @@ def test_private_topic_migration_preserves_legacy_rows_and_isolates_all_private_
                 "0005_private_topic_isolation.sql",
                 "0006_topic_delete_confirmation.sql",
                 "0007_generation_stop_controls.sql",
+                "0007_generation_stop_controls.sql",
             }:
                 continue
             database.executescript(migration.read_text(encoding="utf-8"))
@@ -360,6 +361,8 @@ def test_private_topic_migration_preserves_legacy_rows_and_isolates_all_private_
         database.executescript(topic_migration.read_text(encoding="utf-8"))
         confirmation_migration = MIGRATION_DIR / "0006_topic_delete_confirmation.sql"
         database.executescript(confirmation_migration.read_text(encoding="utf-8"))
+        generation_migration = MIGRATION_DIR / "0007_generation_stop_controls.sql"
+        database.executescript(generation_migration.read_text(encoding="utf-8"))
         generation_migration = MIGRATION_DIR / "0007_generation_stop_controls.sql"
         database.executescript(generation_migration.read_text(encoding="utf-8"))
 
