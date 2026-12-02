@@ -461,7 +461,7 @@ function nativeEphemeralTargetPayload(target) {
   const chatId = target?.chatId;
   const validChatId = (Number.isSafeInteger(chatId) && chatId !== 0) ||
     (typeof chatId === "string" && chatId.length > 0 && chatId.length <= 128 &&
-      (/^-?\\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
+      (/^-?\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
   const receiverUserId = target?.receiverUserId;
   const ephemeralMessageId = target?.ephemeralMessageId;
   if (!validChatId || !Number.isSafeInteger(receiverUserId) || receiverUserId <= 0 ||
@@ -522,7 +522,7 @@ function nativeInputMedia(media) {
     throw new Error("ephemeral_media_type_invalid");
   }
   if (typeof media.media !== "string" || media.media.length < 1 || media.media.length > 2048 ||
-      /[\\u0000-\\u0020\\u007f]/.test(media.media) ||
+      /[\u0000-\u0020\u007f]/.test(media.media) ||
       /^(https?:|attach:\/\/)/i.test(media.media)) throw new Error("ephemeral_media_file_id_invalid");
   const result = { type: media.type, media: media.media };
   if (media.caption !== undefined) {
@@ -563,10 +563,10 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
   const receiverUserId = target.receiverUserId;
   const chatId = target.chatId;
   const isCallbackReply = typeof callbackQueryId === "string" && callbackQueryId.length > 0 &&
-    callbackQueryId.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(callbackQueryId);
+    callbackQueryId.length <= 256 && !/[\s\u0000-\u001f\u007f]/.test(callbackQueryId);
   const validChatId = (Number.isSafeInteger(chatId) && chatId !== 0) ||
     (typeof chatId === "string" && chatId.length > 0 && chatId.length <= 128 &&
-      (/^-?\\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
+      (/^-?\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)));
   const isReceiverReply = Number.isSafeInteger(receiverUserId) && receiverUserId > 0 && validChatId;
   if (isCallbackReply === isReceiverReply) throw new Error("ephemeral_delivery_target_ambiguous");
 
@@ -588,7 +588,7 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
   if (media.type === "live_photo") {
     for (const value of [media.livePhoto, media.photo]) {
       if (typeof value !== "string" || value.length < 1 || value.length > 2048 ||
-          /[\\u0000-\\u0020\\u007f]/.test(value) || /^(https?:|attach:\/\/)/i.test(value)) {
+          /[\u0000-\u0020\u007f]/.test(value) || /^(https?:|attach:\/\/)/i.test(value)) {
         throw new Error("ephemeral_live_photo_file_id_invalid");
       }
     }
@@ -598,7 +598,7 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
   } else {
     const entry = methods[media.type];
     if (!entry || typeof media.fileId !== "string" || media.fileId.length < 1 ||
-        media.fileId.length > 2048 || /[\\u0000-\\u0020\\u007f]/.test(media.fileId) ||
+        media.fileId.length > 2048 || /[\u0000-\u0020\u007f]/.test(media.fileId) ||
         /^(https?:|attach:\/\/)/i.test(media.fileId)) throw new Error("ephemeral_media_file_id_invalid");
     payload[entry[1]] = media.fileId;
     method = entry[0];
@@ -658,7 +658,7 @@ export async function deleteNativeEphemeralMessage(env, target, deps = {}) {
 
 export async function editNativeInlineMessageReplyMarkup(env, inlineMessageId, replyMarkup, deps = {}) {
   if (typeof inlineMessageId !== "string" || inlineMessageId.length < 1 || inlineMessageId.length > 256 ||
-      /[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId)) throw new Error("inline_message_id_invalid");
+      /[\s\u0000-\u001f\u007f]/.test(inlineMessageId)) throw new Error("inline_message_id_invalid");
   const markup = nativeEphemeralParseOptions({ replyMarkup }).reply_markup;
   return callTelegramLookupApi(env, "editMessageReplyMarkup", {
     inline_message_id: inlineMessageId, reply_markup: markup,
@@ -2440,7 +2440,7 @@ async function handleNativeCallbackMode(env, message, deps = {}) {
     await reply(env, message.chatId, "تغییر Callback Mode فقط در اختیار مالک ربات است.", deps);
     return { status: "owner_only" };
   }
-  const parts = commandArgumentText(message.text).toLowerCase().split(/\\s+/).filter(Boolean);
+  const parts = commandArgumentText(message.text).toLowerCase().split(/\s+/).filter(Boolean);
   const mode = parts[0] || "status";
   if (parts.length > 1 || !["status", "default", "auto", "inline"].includes(mode)) {
     await reply(env, message.chatId, "روش استفاده: /callbackmode status | default | auto | inline", deps);
@@ -2795,10 +2795,10 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
   const inlineMessageId = callback.inline_message_id;
   const isInlineCallback = typeof inlineMessageId === "string" &&
     inlineMessageId.length > 0 && inlineMessageId.length <= 256 &&
-    !/[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId);
+    !/[\s\u0000-\u001f\u007f]/.test(inlineMessageId);
   const chat = isInlineCallback ? { id: userId, type: "private" } : callback.message?.chat;
   const validCallbackId = typeof callback.id === "string" && callback.id.length > 0 &&
-    callback.id.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(callback.id);
+    callback.id.length <= 256 && !/[\s\u0000-\u001f\u007f]/.test(callback.id);
 
   if (!command || !validCallbackId || !Number.isSafeInteger(userId) || userId <= 0 ||
       (isInlineCallback ? !inlineMessageId : chat?.type !== "private" || Number(chat.id) !== userId)) {
