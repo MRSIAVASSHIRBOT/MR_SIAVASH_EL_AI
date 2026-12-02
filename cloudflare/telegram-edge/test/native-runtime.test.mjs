@@ -2376,3 +2376,33 @@ test("media poll delivery sends normalized InputPollOption objects once per Tele
   });
   assert.equal(deliveries[0].media.media, "telegram-poll-question-photo");
 });
+
+
+test("owner /app returns a secure HTTPS Mini App keyboard button", async () => {
+  const env = environment();
+  env.TELEGRAM_WEBHOOK_URL = "https://elai-edge.example/telegram/webhook";
+  let sentMessage;
+  const result = await handleNativeTelegramUpdate(env, update("/app"), {
+    sendMessage: async (_env, chatId, text, replyMarkup) => {
+      sentMessage = { chatId, text, replyMarkup };
+    },
+  });
+  assert.equal(result.status, "miniapp_launch_sent");
+  assert.equal(sentMessage.chatId, CHAT_ID);
+  const button = sentMessage.replyMarkup.keyboard[0][0];
+  assert.equal(button.text, "باز کردن فضای کاری MR_SIAVASH_EL_AI");
+  assert.equal(button.web_app.url, "https://elai-edge.example/miniapp");
+  assert.equal(sentMessage.replyMarkup.one_time_keyboard, true);
+});
+
+test("Mini App web_app_data is routed through normal private command authorization", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), update(undefined, {
+    web_app_data: { data: "/help" },
+  }), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "replied");
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /دستورهای عمومی/);
+});
