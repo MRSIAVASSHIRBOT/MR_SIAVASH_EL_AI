@@ -579,6 +579,7 @@ test("private owner update is deduplicated, encrypted, leased, and delivered thr
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -703,6 +704,7 @@ test("owner PDF attachment crosses encrypted queue and signed binary bridge with
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -873,6 +875,7 @@ test("bridge file endpoints reject expired leases, unsigned requests and oversiz
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -924,6 +927,7 @@ test("native runtime queues only owner-private attachment updates", async () => 
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -965,6 +969,7 @@ test("bridge file download rejects Telegram traversal paths before making a file
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -1037,6 +1042,7 @@ test("Worker refuses an oversized attachment before queueing or downloading it",
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -1087,6 +1093,7 @@ test("audio choice opens an owner-authenticated Telegram Mini App and returns a 
   const sourceBytes = Buffer.from("ID3" + "bounded-mp3-source-fixture");
   const env = {
     TELEGRAM_BOT_TOKEN: TEST_BOT_TOKEN,
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -1276,6 +1283,7 @@ test("audio Mini App rejects expired choices and WebApp data belonging to anothe
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: TEST_BOT_TOKEN,
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -1359,6 +1367,7 @@ test("native runtime offers the 3D/8D choice for audio files sent as documents",
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
@@ -1406,6 +1415,7 @@ test("bridge output accepts signature-checked WAV and sends it as audio/wav", as
   const db = new InMemoryD1();
   const env = {
     TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    G_SHOP_TELEGRAM_BOT_TOKEN: "987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
     TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
     TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
