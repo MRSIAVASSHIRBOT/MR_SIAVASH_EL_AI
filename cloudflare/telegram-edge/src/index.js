@@ -469,13 +469,24 @@ function bridgeOutputMime(filename, bytes) {
 }
 
 async function telegramSendDocument(env, chatId, filename, mime, bytes, caption) {
+  // Processed store media belongs to G_SHOP11_BOT, never the EL_AI conversation.
+  // Fail closed when the dedicated bot credential is not configured.
+  const outputToken = env.G_SHOP_TELEGRAM_BOT_TOKEN;
+  if (
+    typeof outputToken !== "string" ||
+    !/^\d+:[A-Za-z0-9_-]{20,}$/.test(outputToken)
+  ) {
+    const failure = new Error("gshop_output_bot_not_configured");
+    failure.kind = "configuration";
+    throw failure;
+  }
   const form = new FormData();
   form.set("chat_id", String(chatId));
   form.set("caption", caption);
   form.set("document", new Blob([bytes], { type: mime }), filename);
   let response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, {
+    response = await fetch(`https://api.telegram.org/bot${outputToken}/sendDocument`, {
       method: "POST",
       body: form,
       signal: AbortSignal.timeout(25_000),
