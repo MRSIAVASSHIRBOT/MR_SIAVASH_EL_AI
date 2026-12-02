@@ -6,7 +6,9 @@ CREATE TABLE IF NOT EXISTS native_topic_delete_confirmations (
     owner_scope TEXT NOT NULL CHECK (
         owner_scope = 'owner' OR (
             substr(owner_scope, 1, 5) = 'user:' AND
-            length(owner_scope) BETWEEN 6 AND 21
+            length(owner_scope) BETWEEN 6 AND 21 AND
+            substr(owner_scope, 6, 1) GLOB '[1-9]' AND
+            substr(owner_scope, 6) NOT GLOB '*[^0-9]*'
         )
     ),
     chat_id INTEGER NOT NULL CHECK (chat_id > 0),
