@@ -25,11 +25,11 @@ This document separates the public API surface from EL_AI implementation status.
 |---|---|---|
 | `setMySettings` | Partial | Main currently configures inline support and its Persian placeholder. The new branch adds owner-controlled Guest Mode. Other settings remain explicit, individually gated operations. |
 | Privacy mode and group-joining settings | Deferred / opt-in | No automatic change to `can_read_all_group_messages` or `can_join_groups`. Such changes widen bot visibility and require a separate owner decision and group-data review. |
-| `callback_query_mode` | Not integrated | Main handles normal callback queries. The selectable `default`, `auto`, and `inline` modes need explicit settings UX and inline-message callback tests. |
-| Callback queries with `inline_message_id` | Not integrated | Existing navigation assumes a private-chat message callback. Inline-message callbacks need their own authorization and routing contract. |
+| `callback_query_mode` | Implemented on branch; live setting not changed | Owner-only `/callbackmode status|default|auto|inline` reads the current value, updates only `callback_query_mode` through `setMySettings`, then verifies the `getMe` read-back. No live bot setting has been changed. |
+| Callback queries with `inline_message_id` | Implemented on branch; test pending | Inline callback IDs are validated separately; the viewer is authorized from `from.id`, `answerCallbackQuery` is acknowledged, and ephemeral Rich replies omit `chat_id`. Inline keyboard edits use `editMessageReplyMarkup` with `inline_message_id`. |
 | `has_topics_enabled`, `allows_users_to_create_topics`, `has_topic_sidebar` | Implemented on branch; opt-in and migration-gated | `/topics status|on|off|sidebar on|off` reads back BotFullInfo and explicitly changes only the requested topic flags. Migration 0005 provides thread-scoped data; migration 0006 adds one-time delete confirmation. Sidebar remains off until the owner explicitly enables it. |
-| `BotFullInfo` / expanded `getMe` information | Partial | Existing code uses bot identity and basic settings. Full read-back of active usernames, inline placeholder, location requirement and topic-sidebar state is not yet a complete settings screen. |
-| `active_usernames` and inline placeholder | Not integrated as a UI | Can be surfaced through a read-only bot profile/settings report. |
+| `BotFullInfo` / expanded `getMe` information | Implemented as owner read-only report | `/botsettings` reports identity, active usernames, inline settings, guest/join-request support, topic flags, and `callback_query_mode`; it does not mutate those settings. |
+| `active_usernames` and inline placeholder | Implemented in `/botsettings` | Values are bounded and presented in the owner-only BotFullInfo report. |
 | Owner invite link for up to 10 people and `WriteAccessAllowed.inviter` | Not integrated | Requires invite-flow state, consent-aware onboarding and owner-visible audit. Telegram's native invitation facility remains available independently. |
 | Expandable quotation blocks containing arbitrary blocks | Partial | Existing rich HTML uses a limited supported subset; full arbitrary nested block rendering is not implemented. |
 
@@ -39,7 +39,7 @@ This document separates the public API surface from EL_AI implementation status.
 |---|---|---|
 | `sendWidget` / HTML Widget | Implemented in main | The native Cloudflare runtime sends the private dashboard Widget. Production widgets are private-chat-only and protected from forwarding. |
 | `WidgetQuery` / `answerWidgetQuery` | Implemented in main | Allowlisted actions are authenticated against the invoking viewer; public users do not read owner history. |
-| Shared Widgets / `sendSharedWidget` | Not integrated | Requires shared-widget ownership, query authorization, data editing and visibility tests. |
+| Shared Widgets / `sendSharedWidget` | Implemented on branch; forwarding test-server-only | Owner-only `/sharedwidget create|send|data` uses `sendWidget(is_shared)`, `sendSharedWidget` and `editSharedWidgetData`. `shared_widget_query` answers are stateless and never read private history. Telegram's forwarded Shared Widget flow remains a test-server acceptance item; do not promise it in production. |
 | `SharedWidgetQuery` | Not integrated | Forwarded/shared-widget queries need a separate handler and must not reuse owner-private data scopes. |
 | `editMessageWidgetData` / `editSharedWidgetData` | Not integrated | Requires versioned widget state and owner/viewer access rules. |
 | Widget TON wallet card, signed data and transaction notifications | Not integrated | Read-only display of Telegram-provided fields may be evaluated separately. Wallet signing, transfer, or payment execution is outside this rollout. |
@@ -74,8 +74,8 @@ This document separates the public API surface from EL_AI implementation status.
 | Rich message media and full block formatting | Partial | Existing presentation uses Rich HTML with headings, tables, details, footer and blockquote. It does not yet support the complete InputRichBlock vocabulary. |
 | Paragraph, section heading, preformatted, footer, divider, math, anchor, list, quotation, pull-quotation, collage, slideshow, table, details, map, animation, audio, photo, video, voice-note and thinking blocks | Partial / not integrated | Each block needs safe typed builders, size limits, content escaping and golden rendering tests. |
 | Explicit rich-message media and voice-note input | Not integrated | Existing media path is separate from the Rich Message block renderer. |
-| Ephemeral replies to a specific receiver | Partial | Callback-only ephemeral text response is on branch; other media and direct receiver workflows remain pending. |
-| Ephemeral message edits and deletion | Not integrated | Requires per-message expiry and owner/viewer binding tests. |
+| Ephemeral replies to a specific receiver | Implemented foundation on branch; live delivery pending | `sendNativeEphemeralMedia` supports callback-query replies and receiver-targeted media, including photo, video, animation, audio, document, sticker, voice, video note, Live Photo, location, venue and contact. Actual Telegram test-bot delivery is not yet verified. |
+| Ephemeral message edits and deletion | Implemented helpers on branch; live acceptance pending | Text/Rich Message, media, caption, reply-markup editing and deletion use the official ephemeral target tuple (`chat_id`, `receiver_user_id`, `ephemeral_message_id`). Tests cover payload validation; real Telegram ephemeral message IDs and expiry still need test-bot verification. |
 | Community model and membership events | Not integrated | Community discovery, add/remove events and cross-chat data isolation remain pending. |
 | Subscription updates | Not integrated | Payment/subscription events must be treated as event notifications, not as permission to charge or renew anything. |
 
@@ -97,9 +97,9 @@ This document separates the public API surface from EL_AI implementation status.
 | Guest Mode: `guest_message`, `guest_query_id`, `answerGuestQuery` | Implemented on branch; CI verification in progress | Owner-only `/guest on|off|status`; guest answers are stateless, quota-limited and do not read/write owner conversation history. |
 | Reaction management methods | Not integrated | Bot moderation actions require group-specific administrator rights and audit. |
 | Bot visibility into certain other-bot messages | Not integrated | Must preserve sender attribution and never use this to bypass group privacy or permissions. |
-| Poll media, poll-option media and quiz explanation media | Partial | Native polls/quizzes already exist; media inputs and results are not connected to the poll pipeline. |
-| Location, venue and sticker media inside polls | Not integrated | Requires media validation and size/type limits. |
-| Live Photos and paid Live Photo media | Not integrated | Existing image/video utilities are not equivalent to Telegram Live Photo support. |
+| Poll media, poll-option media and quiz explanation media | Implemented on branch; Bot API send test pending | `/pollmedia JSON` and `/quizmedia JSON` normalize media-bearing InputPollOption values, poll-level media, explanation media, descriptions, formatting and quiz answer IDs. Delivery uses the existing idempotent `sendPoll` path. |
+| Location, venue and sticker media inside polls | Partial | Media-type allowlists and field bounds are present in the parser; actual Telegram acceptance and type-specific test-bot behaviour remain to be verified. |
+| Live Photos and paid Live Photo media | Partial | Ephemeral Live Photo send/edit payloads require Telegram file identifiers for both media components. Paid-media delivery is not included. |
 | Business bots managing user accounts | Partial / limited | A guarded Business reply adapter exists; broad account-management features are not part of the current EL_AI contract. |
 | Bot-to-bot communication | Not integrated | Requires explicit bot allowlists, bounded message contracts and loop prevention. |
 | Managed-bot access settings | Not integrated | Must remain a separately authorized owner operation, not a general-purpose control surface. |
@@ -110,7 +110,7 @@ Mini App capabilities are a second integration layer. They must not be described
 
 | Mini App capability | EL_AI status | Notes |
 |---|---|---|
-| Full-screen mode | Not generally integrated | The spatial-audio workbench is a focused Mini App, not a full platform dashboard. |
+| Personal Mini App workspace | Implemented skeleton on branch; test-bot/domain acceptance pending | `/app` launches a keyboard-button Mini App; `/miniapp` serves a Persian workspace, and `/miniapp/session` validates signed `initData` server-side before returning the viewer identity. The interface currently routes supported actions back through Telegram `sendData`; it is not yet a complete replacement for every bot workflow. |
 | DeviceStorage / SecureStorage | Not integrated as a general store | Private bot state remains in EL_AI/HUB storage. |
 | Media sharing and file downloads | Partial | The spatial-audio flow transfers bounded audio through an authenticated Mini App path. General media sharing remains pending. |
 | Geolocation and device sensors | Not integrated | Only add behind an explicit in-app permission request and a clear purpose. |
@@ -124,17 +124,20 @@ Official Mini App reference: https://core.telegram.org/bots/webapps
 ## 4. What is actually implemented in the current branch
 
 The branch contains these source changes:
-1. Native Rich Message buttons on dashboard fallback and structured profile, statistics, search, group and sticker reports.
-2. Ephemeral callback replies for those navigation actions, with text fallback.
-3. Guest update validation and a stateless Guest Mode answer path via `answerGuestQuery`.
-4. Owner-only `/guest on|off|status`, with webhook URL read-back and additive `guest_message` subscription. Existing updates are preserved with `drop_pending_updates: false`.
-5. Per-user and global rate limits for Guest Mode. Guest prompts are not persisted; the private owner archive is not read.
-6. Owner-only `/botsettings` reads Bot API 10.5 `BotFullInfo` through `getMe` and reports the bot's active settings without mutating them.
-7. Owner-only `/giftinfo UNIQUE_GIFT_NAME` calls `getUniqueGift` and displays bounded public metadata, excluding resale-price and transfer actions.
+1. Native Rich Message buttons and structured profile, statistics, search, group and sticker reports, with a plain-text fallback.
+2. Callback routing for private-message callbacks and `inline_message_id`, plus owner-only `/callbackmode` with Bot API read-back.
+3. Ephemeral media send/edit/delete primitives and inline ephemeral markup editing. Test coverage validates payload shape; test-bot delivery is still outstanding.
+4. Shared Widget creation, resend and public-data editing commands, plus stateless `shared_widget_query` handling. Forwarded-widget acceptance is test-server-only.
+5. Media-aware `/pollmedia JSON` and `/quizmedia JSON` parsing and idempotent sendPoll payload generation.
+6. A Telegram Mini App dashboard at `/miniapp`, a server-side HMAC `initData` session endpoint, and `/app` launch command.
+7. Guest update validation and stateless Guest Mode via `answerGuestQuery`, with owner-only configuration, additive webhook subscription and per-user/global rate limits.
+8. Owner-only `/botsettings` reads Bot API 10.5 `BotFullInfo`; `/giftinfo UNIQUE_GIFT_NAME` returns bounded public gift metadata without transfer or resale actions.
 
 The Guest implementation deliberately does not inherit owner commands, owner memory, tasks, local-agent controls, HUB access or private sessions. It does not change group privacy mode or membership settings.
 
-Private Topic support is implemented on this branch behind migrations 0005/0006 and explicit owner settings. Every conversation and productivity operation retains its `message_thread_id`; Topic deletion requires a scoped, expiring, one-time proof and uses separate owner/public cleanup scopes. Stoppable Rich Message generation is implemented behind migration 0007 and matches cancellation to the owner/user scope, private chat, topic and draft ID. Partial output is not written as completed conversation history. The production database and bot settings remain unchanged.
+The Mini App session route validates Telegram's signed `initData` on the Worker and rejects stale/tampered payloads. It does not treat `initDataUnsafe` or browser-supplied user IDs as authorization. The current dashboard is a functional launch-and-navigation shell; it still needs real domain, test-bot and UI acceptance before release.
+
+Private Topic support remains behind migrations 0005/0006 and explicit owner settings. Stoppable Rich Message generation remains behind migration 0007. The source branch includes schema and SQLite tests, but these tests do not prove that the migrations were applied to any live D1 database. The production database, production Worker and live Telegram bot settings remain unchanged.
 
 ## 5. Private Topics and Topic Sidebar
 
