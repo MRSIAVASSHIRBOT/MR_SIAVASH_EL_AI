@@ -10,6 +10,13 @@ import {
   buildAiMessages,
   decryptConversationPayload,
   encryptConversationPayload,
+  sendNativeEphemeralMedia,
+  editNativeEphemeralMessageText,
+  editNativeEphemeralMessageMedia,
+  editNativeEphemeralMessageCaption,
+  editNativeEphemeralMessageReplyMarkup,
+  deleteNativeEphemeralMessage,
+  editNativeInlineMessageReplyMarkup,
   handleNativeTelegramCallback,
   handleNativeTelegramUpdate,
   parseNativeCommand,
@@ -793,6 +800,205 @@ test("rich callback responses use ephemeral sendMessage fallback when Rich Messa
   assert.deepEqual(fallback.params.ephemeral_message_parameters, {
     callback_query_id: "callback-ephemeral-fallback",
   });
+});
+
+
+test("inline_message_id callbacks route to an ephemeral response without inventing a chat destination", async () => {
+  const calls = [];
+  const result = await handleNativeTelegramCallback(environment(), {
+    update_id: 893,
+    callback_query: {
+      id: "inline-callback-1",
+      data: "elai:profile",
+      from: { id: 987654321, first_name: "Inline Guest", username: "inline_guest" },
+      inline_message_id: "AAEAAAGInlineMessageId",
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+
+  assert.equal(result.status, "profile_shown");
+  assert.ok(calls.some(call => call.method === "answerCallbackQuery"));
+  const response = calls.find(call => call.method === "sendRichMessage");
+  assert.ok(response);
+  assert.equal(Object.hasOwn(response.params, "chat_id"), false);
+  assert.deepEqual(response.params.ephemeral_message_parameters, {
+    callback_query_id: "inline-callback-1",
+  });
+  assert.match(response.params.rich_message.html, /Inline Guest/);
+});
+
+test("inline menu callbacks use an ephemeral Rich Message and never create a persistent Widget", async () => {
+  const calls = [];
+  const result = await handleNativeTelegramCallback(environment(), {
+    update_id: 894,
+    callback_query: {
+      id: "inline-menu-callback",
+      data: "elai:menu",
+      from: { id: 987654321, first_name: "Guest" },
+      inline_message_id: "AAEAAAGInlineDashboard",
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+
+  assert.equal(result.presentation, "ephemeral_rich_message");
+  assert.equal(calls.some(call => call.method === "sendWidget"), false);
+  const response = calls.find(call => call.method === "sendRichMessage");
+  assert.ok(response);
+  assert.equal(Object.hasOwn(response.params, "chat_id"), false);
+  assert.deepEqual(response.params.ephemeral_message_parameters, {
+    callback_query_id: "inline-menu-callback",
+  });
+});
+
+test("owner /callbackmode changes only callback_query_mode and verifies Bot API readback", async () => {
+  const calls = [];
+  let mode = "default";
+  const result = await handleNativeTelegramUpdate(environment(), update("/callbackmode inline"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getMe") return { callback_query_mode: mode };
+      if (method === "setMySettings") {
+        assert.deepEqual(params, { callback_query_mode: "inline" });
+        mode = params.callback_query_mode;
+        return true;
+      }
+      throw new Error("unexpected Telegram method " + method);
+    },
+    sendMessage: async () => true,
+  });
+
+  assert.equal(result.status, "callback_mode_updated");
+  assert.equal(result.mode, "inline");
+  assert.deepEqual(calls.map(call => call.method), ["getMe", "setMySettings", "getMe"]);
+  assert.deepEqual(calls[1].params, { callback_query_mode: "inline" });
+});
+
+test("non-owner cannot change Callback Query Mode", async () => {
+  const calls = [];
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 895,
+    message: {
+      text: "/callbackmode auto",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+
+  assert.equal(result.status, "owner_only");
+  assert.equal(calls.length, 0);
+  assert.match(sent[0], /فقط در اختیار مالک/);
+});
+
+test("ephemeral media delivery supports callback replies and receiver-targeted messages", async () => {
+  const calls = [];
+  const telegramMethod = async (_env, method, params) => {
+    calls.push({ method, params });
+    return { message_id: 45 };
+  };
+
+  await sendNativeEphemeralMedia(environment(), { callbackQueryId: "media-callback-1" }, {
+    type: "photo",
+    fileId: "telegram-photo-file-id",
+    caption: "نتیجه پردازش",
+  }, { telegramMethod });
+
+  await sendNativeEphemeralMedia(environment(), { chatId: -10012345, receiverUserId: 987654321 }, {
+    type: "video",
+    fileId: "telegram-video-file-id",
+    caption: "پیش‌نمایش موقت",
+    showCaptionAboveMedia: true,
+  }, { telegramMethod });
+
+  assert.deepEqual(calls.map(call => call.method), ["sendPhoto", "sendVideo"]);
+  assert.equal(Object.hasOwn(calls[0].params, "chat_id"), false);
+  assert.deepEqual(calls[0].params.ephemeral_message_parameters, {
+    callback_query_id: "media-callback-1",
+  });
+  assert.equal(calls[0].params.photo, "telegram-photo-file-id");
+  assert.equal(calls[1].params.chat_id, -10012345);
+  assert.deepEqual(calls[1].params.ephemeral_message_parameters, {
+    receiver_user_id: 987654321,
+  });
+  assert.equal(calls[1].params.video, "telegram-video-file-id");
+  assert.equal(calls[1].params.show_caption_above_media, true);
+});
+
+test("ephemeral message edit and delete helpers use the official target tuple", async () => {
+  const calls = [];
+  const target = { chatId: -10012345, receiverUserId: 987654321, ephemeralMessageId: 88 };
+  const telegramMethod = async (_env, method, params) => {
+    calls.push({ method, params });
+    return true;
+  };
+
+  await editNativeEphemeralMessageText(environment(), target, "متن جدید", {
+    parseMode: "HTML",
+    replyMarkup: { inline_keyboard: [[{ text: "بازگشت", callback_data: "elai:menu" }]] },
+  }, { telegramMethod });
+  await editNativeEphemeralMessageMedia(environment(), target, {
+    type: "photo",
+    media: "telegram-photo-file-id",
+    caption: "کپشن جدید",
+  }, {}, { telegramMethod });
+  await editNativeEphemeralMessageCaption(environment(), target, "کپشن ویرایش‌شده", {}, { telegramMethod });
+  await editNativeEphemeralMessageReplyMarkup(environment(), target, { inline_keyboard: [] }, { telegramMethod });
+  await deleteNativeEphemeralMessage(environment(), target, { telegramMethod });
+  await editNativeInlineMessageReplyMarkup(environment(), "AAEAAAGInlineMessageId", {
+    inline_keyboard: [[{ text: "باز کردن", callback_data: "elai:menu" }]],
+  }, { telegramMethod });
+
+  assert.deepEqual(calls.map(call => call.method), [
+    "editEphemeralMessageText",
+    "editEphemeralMessageMedia",
+    "editEphemeralMessageCaption",
+    "editEphemeralMessageReplyMarkup",
+    "deleteEphemeralMessage",
+    "editMessageReplyMarkup",
+  ]);
+  for (const call of calls.slice(0, 5)) {
+    assert.equal(call.params.chat_id, -10012345);
+    assert.equal(call.params.receiver_user_id, 987654321);
+    assert.equal(call.params.ephemeral_message_id, 88);
+  }
+  assert.equal(calls[0].params.parse_mode, "HTML");
+  assert.equal(calls[1].params.media.media, "telegram-photo-file-id");
+  assert.deepEqual(calls[4].params, {
+    chat_id: -10012345,
+    receiver_user_id: 987654321,
+    ephemeral_message_id: 88,
+  });
+  assert.equal(calls[5].params.inline_message_id, "AAEAAAGInlineMessageId");
+  assert.equal(Object.hasOwn(calls[5].params, "chat_id"), false);
+});
+
+test("ephemeral media helpers reject untrusted URLs and malformed edit targets", async () => {
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "media-callback-2" }, {
+      type: "photo",
+      fileId: "https://example.invalid/photo.jpg",
+    }, { telegramMethod: async () => true }),
+    /ephemeral_media_file_id_invalid/,
+  );
+  await assert.rejects(
+    editNativeEphemeralMessageText(environment(), {
+      chatId: -10012345,
+      receiverUserId: 0,
+      ephemeralMessageId: 88,
+    }, "متن", {}, { telegramMethod: async () => true }),
+    /ephemeral_message_target_invalid/,
+  );
 });
 
 test("owner /me shows only the current sender profile and this bot's stored conversation counts", async () => {
