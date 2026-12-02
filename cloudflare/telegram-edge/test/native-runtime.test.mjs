@@ -2564,3 +2564,150 @@ test("native poll parser accepts the official one-to-twelve option range", () =>
     Array.from({ length: 12 }, (_, index) => "گزینه " + (index + 1)).join(" ; "));
   assert.equal(twelveOptions.options.length, 12);
 });
+
+
+test("ephemeral media send maps only parameters supported by each Bot API method", async () => {
+  const calls = [];
+  const telegramMethod = async (_env, method, params) => {
+    calls.push({ method, params });
+    return { message_id: calls.length };
+  };
+
+  await sendNativeEphemeralMedia(environment(), { callbackQueryId: "voice-callback" }, {
+    type: "voice",
+    fileId: "telegram-voice-file",
+    caption: "یادداشت صوتی",
+    parseMode: "HTML",
+    duration: 12,
+  }, { telegramMethod });
+
+  await sendNativeEphemeralMedia(environment(), { callbackQueryId: "video-callback" }, {
+    type: "video",
+    fileId: "telegram-video-file",
+    caption: "ویدیو",
+    showCaptionAboveMedia: true,
+    hasSpoiler: true,
+    supportsStreaming: true,
+    width: 1280,
+    height: 720,
+    duration: 42,
+    cover: "telegram-video-cover-file",
+    startTimestamp: 4,
+  }, { telegramMethod });
+
+  await sendNativeEphemeralMedia(environment(), { callbackQueryId: "document-callback" }, {
+    type: "document",
+    fileId: "telegram-document-file",
+    disableContentTypeDetection: true,
+  }, { telegramMethod });
+
+  await sendNativeEphemeralMedia(environment(), { callbackQueryId: "audio-callback" }, {
+    type: "audio",
+    fileId: "telegram-audio-file",
+    title: "عنوان فایل",
+    performer: "EL_AI",
+    duration: 90,
+    caption: "فایل صوتی",
+  }, { telegramMethod });
+
+  assert.deepEqual(calls.map(call => call.method), [
+    "sendVoice", "sendVideo", "sendDocument", "sendAudio",
+  ]);
+  assert.equal(calls[0].params.voice, "telegram-voice-file");
+  assert.equal(calls[0].params.caption, "یادداشت صوتی");
+  assert.equal(calls[0].params.duration, 12);
+  assert.equal(calls[1].params.supports_streaming, true);
+  assert.equal(calls[1].params.show_caption_above_media, true);
+  assert.equal(calls[1].params.has_spoiler, true);
+  assert.equal(calls[1].params.cover, "telegram-video-cover-file");
+  assert.equal(calls[1].params.start_timestamp, 4);
+  assert.equal(calls[2].params.disable_content_type_detection, true);
+  assert.equal(calls[3].params.title, "عنوان فایل");
+  assert.equal(calls[3].params.performer, "EL_AI");
+});
+
+test("ephemeral media rejects fields unsupported by the selected send method", async () => {
+  const telegramMethod = async () => true;
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "sticker-caption" }, {
+      type: "sticker",
+      fileId: "telegram-sticker-file",
+      caption: "این متد کپشن ندارد",
+    }, { telegramMethod }),
+    /ephemeral_media_caption_invalid/,
+  );
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "location-caption" }, {
+      type: "location",
+      latitude: 52.52,
+      longitude: 13.405,
+      caption: "این متد کپشن ندارد",
+    }, { telegramMethod }),
+    /ephemeral_media_caption_invalid/,
+  );
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "video-note-caption" }, {
+      type: "video_note",
+      fileId: "telegram-video-note-file",
+      caption: "این متد کپشن ندارد",
+    }, { telegramMethod }),
+    /ephemeral_media_caption_invalid/,
+  );
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "bad-audio-title" }, {
+      type: "voice",
+      fileId: "telegram-voice-file",
+      title: "عنوان فقط برای sendAudio است",
+    }, { telegramMethod }),
+    /ephemeral_audio_metadata_invalid/,
+  );
+});
+
+test("ephemeral live locations and venues preserve official optional fields", async () => {
+  const calls = [];
+  const telegramMethod = async (_env, method, params) => {
+    calls.push({ method, params });
+    return true;
+  };
+
+  await sendNativeEphemeralMedia(environment(), { callbackQueryId: "live-location" }, {
+    type: "location",
+    latitude: 52.52,
+    longitude: 13.405,
+    livePeriod: 3600,
+    horizontalAccuracy: 12,
+    heading: 120,
+    proximityAlertRadius: 500,
+  }, { telegramMethod });
+
+  await sendNativeEphemeralMedia(environment(), { callbackQueryId: "venue-location" }, {
+    type: "venue",
+    latitude: 52.52,
+    longitude: 13.405,
+    title: "Test Venue",
+    address: "1 Test Street",
+    foursquare_id: "fsq-123",
+    foursquare_type: "building",
+    google_place_id: "google-place-123",
+    google_place_type: "point_of_interest",
+  }, { telegramMethod });
+
+  assert.equal(calls[0].method, "sendLocation");
+  assert.equal(calls[0].params.live_period, 3600);
+  assert.equal(calls[0].params.horizontal_accuracy, 12);
+  assert.equal(calls[0].params.heading, 120);
+  assert.equal(calls[0].params.proximity_alert_radius, 500);
+  assert.equal(calls[1].method, "sendVenue");
+  assert.equal(calls[1].params.foursquare_id, "fsq-123");
+  assert.equal(calls[1].params.google_place_id, "google-place-123");
+
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), { callbackQueryId: "bad-live-period" }, {
+      type: "location",
+      latitude: 52.52,
+      longitude: 13.405,
+      livePeriod: 30,
+    }, { telegramMethod }),
+    /ephemeral_location_live_period_invalid/,
+  );
+});
