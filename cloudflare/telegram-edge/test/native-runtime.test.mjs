@@ -7,6 +7,7 @@ import {
   authorizeNativeGuestMessage,
   authorizeNativeStoppedGeneration,
   authorizeNativeSharedWidgetQuery,
+  authorizeNativeOwnerInviteAccess,
   authorizeNativeMessage,
   buildAiMessages,
   decryptConversationPayload,
@@ -2889,4 +2890,148 @@ test("bot invite link rejects an absent or malformed Bot API username", async ()
   assert.equal(result.status, "bot_username_unavailable");
   assert.match(sent[0], /نام کاربری اصلی ربات/);
   assert.doesNotMatch(sent[0], /https:\/\/t\.me\/botinvite/);
+});
+
+
+test("WriteAccessAllowed.inviter is authorized only for the configured owner in the invited user's private chat", () => {
+  const valid = {
+    update_id: 9501,
+    message: {
+      from: { id: 987654321, first_name: "Invited User" },
+      chat: { id: 987654321, type: "private" },
+      write_access_allowed: {
+        inviter: { id: OWNER_ID, first_name: "Owner" },
+      },
+    },
+  };
+  assert.deepEqual(authorizeNativeOwnerInviteAccess(valid, String(OWNER_ID)), {
+    updateId: 9501,
+    invitedUserId: 987654321,
+    chatId: 987654321,
+    inviterUserId: OWNER_ID,
+  });
+  assert.equal(authorizeNativeOwnerInviteAccess(valid, "987654321"), null);
+  assert.equal(authorizeNativeOwnerInviteAccess({
+    ...valid,
+    message: { ...valid.message, chat: { id: -1001, type: "supergroup" } },
+  }, String(OWNER_ID)), null);
+  assert.equal(authorizeNativeOwnerInviteAccess({
+    ...valid,
+    message: { ...valid.message, write_access_allowed: { inviter: { id: OWNER_ID + 1 } } },
+  }, String(OWNER_ID)), null);
+  assert.equal(authorizeNativeOwnerInviteAccess({
+    ...valid,
+    message: { ...valid.message, from: { id: OWNER_ID, is_bot: true }, chat: { id: OWNER_ID, type: "private" } },
+  }, String(OWNER_ID)), null);
+});
+
+test("owner invite service events are stored once and visible only in the owner's audit report", async () => {
+  class InviteAuditD1 {
+    constructor() { this.rows = new Map(); this.reads = 0; }
+    prepare(sql) {
+      const db = this;
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          if (!sql.includes("INSERT OR IGNORE INTO native_bot_invite_audit")) {
+            throw new Error("unexpected invite audit write");
+          }
+          const [updateId, invitedUserId, chatId, inviterUserId, createdAt] = this.values;
+          if (db.rows.has(updateId)) return { meta: { changes: 0 } };
+          db.rows.set(updateId, { invited_user_id: invitedUserId, chat_id: chatId, inviter_user_id: inviterUserId, created_at: createdAt });
+          return { meta: { changes: 1 } };
+        },
+        async first() {
+          db.reads += 1;
+          if (!sql.includes("SELECT COUNT(*) AS total FROM native_bot_invite_audit")) {
+            throw new Error("unexpected invite audit first query");
+          }
+          const [inviterId] = this.values;
+          return { total: [...db.rows.values()].filter(row => row.inviter_user_id === inviterId).length };
+        },
+        async all() {
+          db.reads += 1;
+          if (!sql.includes("SELECT invited_user_id, created_at FROM native_bot_invite_audit")) {
+            throw new Error("unexpected invite audit list query");
+          }
+          const [inviterId] = this.values;
+          return {
+            results: [...db.rows.values()]
+              .filter(row => row.inviter_user_id === inviterId)
+              .sort((left, right) => right.created_at - left.created_at)
+              .slice(0, 10)
+              .map(({ invited_user_id, created_at }) => ({ invited_user_id, created_at })),
+          };
+        },
+      };
+    }
+  }
+
+  const db = new InviteAuditD1();
+  const env = environment(db);
+  const event = {
+    update_id: 9510,
+    message: {
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+      write_access_allowed: { inviter: { id: OWNER_ID } },
+    },
+  };
+  const now = 1_800_000_000_000;
+  const first = await handleNativeTelegramUpdate(env, event, { now: () => now });
+  const duplicate = await handleNativeTelegramUpdate(env, event, { now: () => now + 1000 });
+  assert.equal(first.status, "owner_invite_audited");
+  assert.equal(duplicate.status, "owner_invite_duplicate");
+  assert.equal(db.rows.size, 1);
+  assert.equal(db.rows.get(9510).created_at, Math.floor(now / 1000));
+
+  const sent = [];
+  const report = await handleNativeTelegramUpdate(env, update("/inviteaudit", 9511), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(report.status, "invite_audit_reported");
+  assert.equal(report.total, 1);
+  assert.match(sent[0], /تعداد رویدادهای ثبت‌شده: 1/);
+  assert.match(sent[0], /987654321/);
+  assert.doesNotMatch(sent[0], /Invited User/);
+
+  const beforePublicRead = db.reads;
+  const publicSent = [];
+  const publicReport = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 9512,
+    message: {
+      text: "/inviteaudit",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    sendMessage: async (_env, _chatId, text) => publicSent.push(text),
+  });
+  assert.equal(publicReport.status, "owner_only");
+  assert.equal(db.reads, beforePublicRead);
+  assert.equal(publicSent.length, 1);
+
+  const foreignInviter = await handleNativeTelegramUpdate(env, {
+    update_id: 9513,
+    message: {
+      from: { id: 987654322 },
+      chat: { id: 987654322, type: "private" },
+      write_access_allowed: { inviter: { id: OWNER_ID + 1 } },
+    },
+  }, { now: () => now });
+  assert.equal(foreignInviter.status, "owner_invite_event_rejected");
+  assert.equal(db.rows.size, 1);
+});
+
+test("owner invite events fail closed when native storage is unavailable", async () => {
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 9520,
+    message: {
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+      write_access_allowed: { inviter: { id: OWNER_ID } },
+    },
+  });
+  assert.equal(result.status, "owner_invite_audit_unavailable");
 });
