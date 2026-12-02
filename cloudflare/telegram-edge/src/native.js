@@ -736,6 +736,14 @@ function nativeEphemeralParseOptions(options = {}) {
     if (!["HTML", "Markdown", "MarkdownV2"].includes(options.parseMode)) throw new Error("ephemeral_message_parse_mode_invalid");
     result.parse_mode = options.parseMode;
   }
+  if (options.richMessage !== undefined) {
+    if (!options.richMessage || typeof options.richMessage !== "object" || Array.isArray(options.richMessage)) {
+      throw new Error("ephemeral_message_rich_content_invalid");
+    }
+    const richBytes = new TextEncoder().encode(JSON.stringify(options.richMessage)).byteLength;
+    if (richBytes < 1 || richBytes > 28000) throw new Error("ephemeral_message_rich_content_invalid");
+    result.rich_message = options.richMessage;
+  }
   for (const [source, target] of [["entities", "entities"], ["captionEntities", "caption_entities"]]) {
     if (options[source] !== undefined) {
       const value = options[source];
@@ -937,9 +945,17 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
 }
 
 export async function editNativeEphemeralMessageText(env, target, text, options = {}, deps = {}) {
-  if (typeof text !== "string" || text.length < 1 || text.length > 4096) throw new Error("ephemeral_message_text_invalid");
+  const hasText = typeof text === "string" && text.length >= 1 && text.length <= 4096;
+  const hasRichMessage = Boolean(options?.richMessage);
+  if (hasText === hasRichMessage ||
+      (text !== undefined && text !== null && !hasText) ||
+      (hasRichMessage && (!options.richMessage || typeof options.richMessage !== "object" || Array.isArray(options.richMessage)))) {
+    throw new Error("ephemeral_message_text_invalid");
+  }
   return callTelegramLookupApi(env, "editEphemeralMessageText", {
-    ...nativeEphemeralTargetPayload(target), text, ...nativeEphemeralParseOptions(options),
+    ...nativeEphemeralTargetPayload(target),
+    ...(hasText ? { text } : {}),
+    ...nativeEphemeralParseOptions(options),
   }, deps);
 }
 
@@ -974,6 +990,43 @@ export async function editNativeInlineMessageReplyMarkup(env, inlineMessageId, r
   return callTelegramLookupApi(env, "editMessageReplyMarkup", {
     inline_message_id: inlineMessageId, reply_markup: markup,
   }, deps);
+}
+
+
+function nativeWidgetStateText(value, fieldName) {
+  const serialized = typeof value === "string" ? value : JSON.stringify(value);
+  if (typeof serialized !== "string" || new TextEncoder().encode(serialized).byteLength > 1024) {
+    throw new Error("widget_" + fieldName + "_too_large");
+  }
+  return serialized;
+}
+
+export async function editNativeWidgetData(env, target, data, deps = {}) {
+  if (!target || typeof target !== "object" || Array.isArray(target) ||
+      !data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("widget_edit_input_invalid");
+  }
+  const inlineMessageId = target.inlineMessageId;
+  const chatId = target.chatId;
+  const messageId = target.messageId;
+  const inlineTarget = typeof inlineMessageId === "string" &&
+    inlineMessageId.length > 0 && inlineMessageId.length <= 256 &&
+    !/[\s\u0000-\u001f\u007f]/.test(inlineMessageId);
+  const chatTarget = ((Number.isSafeInteger(chatId) && chatId !== 0) ||
+    (typeof chatId === "string" && chatId.length > 0 && chatId.length <= 128 &&
+      (/^-?\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId)))) &&
+    Number.isSafeInteger(messageId) && messageId > 0;
+  if (inlineTarget === chatTarget) throw new Error("widget_edit_target_ambiguous");
+
+  const hasChatData = Object.prototype.hasOwnProperty.call(data, "chatData");
+  const hasPublicData = Object.prototype.hasOwnProperty.call(data, "publicData");
+  if (!hasChatData && !hasPublicData) throw new Error("widget_edit_state_missing");
+  const payload = inlineTarget
+    ? { inline_message_id: inlineMessageId }
+    : { chat_id: chatId, message_id: messageId };
+  if (hasChatData) payload.chat_data = nativeWidgetStateText(data.chatData, "chat_data");
+  if (hasPublicData) payload.public_data = nativeWidgetStateText(data.publicData, "public_data");
+  return callTelegramLookupApi(env, "editMessageWidgetData", payload, deps);
 }
 
 async function sendTelegramMessage(env, chatId, text, replyMarkup = undefined, parseMode = undefined, ephemeralMessageParameters = undefined, messageThreadId = 0, omitChatId = false) {
