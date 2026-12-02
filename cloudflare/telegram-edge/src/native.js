@@ -3329,6 +3329,29 @@ async function handleNativeBotSettings(env, message, deps = {}) {
   return { status: "bot_settings_reported" };
 }
 
+async function handleNativeBotInviteLink(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "ساخت لینک دعوت اختصاصی فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+
+  const info = await callTelegramLookupApi(env, "getMe", {}, deps);
+  const username = typeof info?.username === "string" ? info.username.replace(/^@/, "") : "";
+  if (!/^[A-Za-z0-9_]{5,32}$/.test(username)) {
+    await reply(env, message.chatId, "نام کاربری اصلی ربات از Bot API دریافت نشد؛ لینک دعوت ساخته نشد.", deps);
+    return { status: "bot_username_unavailable" };
+  }
+
+  const inviteUrl = "https://t.me/botinvite/" + username;
+  await reply(env, message.chatId, [
+    "لینک رسمی دعوت به گفت‌وگوی خصوصی ربات",
+    inviteUrl,
+    "تلگرام اجازه می‌دهد مالک ربات حداکثر ۱۰ نفر را در یک نوبت دعوت کند.",
+    "دعوت فقط وقتی انجام می‌شود که خودت لینک را در تلگرام باز کنی و افراد را انتخاب کنی؛ این فرمان کسی را خودکار اضافه نمی‌کند.",
+  ].join("\n"), deps);
+  return { status: "bot_invite_link_shown", username, url: inviteUrl };
+}
+
 async function handleNativeCallbackMode(env, message, deps = {}) {
   if (!message.isOwner) {
     await reply(env, message.chatId, "تغییر Callback Mode فقط در اختیار مالک ربات است.", deps);
@@ -3482,7 +3505,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/sharedwidget create|send|data — مدیریت ویجت اشتراکی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/pollmedia JSON و /quizmedia JSON — نظرسنجی و آزمون چندرسانه‌ای";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/botinvite — دریافت لینک رسمی دعوت حداکثر ۱۰ نفر\n/sharedwidget create|send|data — مدیریت ویجت اشتراکی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/pollmedia JSON و /quizmedia JSON — نظرسنجی و آزمون چندرسانه‌ای";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -3495,6 +3518,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return handleUniqueGiftInfo(env, message, deps);
   }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
+  if (command === "/botinvite") return handleNativeBotInviteLink(env, message, deps);
   if (command === "/sharedwidget") return handleNativeSharedWidgetCommand(env, message, deps);
   if (command === "/callbackmode") return handleNativeCallbackMode(env, message, deps);
   if (command === "/topic") return handlePrivateTopicCommand(env, message, deps);
