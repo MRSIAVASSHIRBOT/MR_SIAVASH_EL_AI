@@ -88,10 +88,16 @@ function normalizeNativePollFileId(value) {
 }
 
 function normalizeNativePollMedia(value, allowedTypes, errorCode) {
-  if (!value || typeof value !== "object" || Array.isArray(value) ||
-      typeof value.type !== "string" || !allowedTypes.includes(value.type)) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    typeof value.type !== "string" ||
+    !allowedTypes.includes(value.type)
+  ) {
     throw new Error(errorCode);
   }
+
   const type = value.type;
   const output = { type };
 
@@ -103,26 +109,53 @@ function normalizeNativePollMedia(value, allowedTypes, errorCode) {
   } else if (type === "link") {
     if (typeof value.url !== "string" || value.url.length > 2048) throw new Error(errorCode);
     let parsed;
-    try { parsed = new URL(value.url); } catch { throw new Error(errorCode); }
-    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) throw new Error(errorCode);
+    try {
+      parsed = new URL(value.url);
+    } catch {
+      throw new Error(errorCode);
+    }
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) {
+      throw new Error(errorCode);
+    }
     output.url = parsed.toString();
   } else if (type === "location") {
-    if (!Number.isFinite(value.latitude) || value.latitude < -90 || value.latitude > 90 ||
-        !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180) {
+    if (
+      !Number.isFinite(value.latitude) ||
+      value.latitude < -90 ||
+      value.latitude > 90 ||
+      !Number.isFinite(value.longitude) ||
+      value.longitude < -180 ||
+      value.longitude > 180
+    ) {
       throw new Error(errorCode);
     }
     output.latitude = value.latitude;
     output.longitude = value.longitude;
     if (value.horizontal_accuracy !== undefined) {
-      if (!Number.isFinite(value.horizontal_accuracy) || value.horizontal_accuracy < 0 ||
-          value.horizontal_accuracy > 1500) throw new Error(errorCode);
+      if (
+        !Number.isFinite(value.horizontal_accuracy) ||
+        value.horizontal_accuracy < 0 ||
+        value.horizontal_accuracy > 1500
+      ) {
+        throw new Error(errorCode);
+      }
       output.horizontal_accuracy = value.horizontal_accuracy;
     }
   } else if (type === "venue") {
-    if (!Number.isFinite(value.latitude) || value.latitude < -90 || value.latitude > 90 ||
-        !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180 ||
-        typeof value.title !== "string" || !value.title.trim() || value.title.length > 256 ||
-        typeof value.address !== "string" || !value.address.trim() || value.address.length > 256) {
+    if (
+      !Number.isFinite(value.latitude) ||
+      value.latitude < -90 ||
+      value.latitude > 90 ||
+      !Number.isFinite(value.longitude) ||
+      value.longitude < -180 ||
+      value.longitude > 180 ||
+      typeof value.title !== "string" ||
+      !value.title.trim() ||
+      value.title.length > 256 ||
+      typeof value.address !== "string" ||
+      !value.address.trim() ||
+      value.address.length > 256
+    ) {
       throw new Error(errorCode);
     }
     output.latitude = value.latitude;
@@ -131,44 +164,106 @@ function normalizeNativePollMedia(value, allowedTypes, errorCode) {
     output.address = value.address;
     for (const field of ["foursquare_id", "foursquare_type", "google_place_id", "google_place_type"]) {
       if (value[field] !== undefined) {
-        if (typeof value[field] !== "string" || value[field].length > 256) throw new Error(errorCode);
+        if (typeof value[field] !== "string" || value[field].length > 256) {
+          throw new Error(errorCode);
+        }
         output[field] = value[field];
       }
     }
   }
 
-  if (["photo", "video", "animation", "audio", "document", "live_photo"].includes(type)) {
+  const captionTypes = new Set(["animation", "audio", "document", "live_photo", "photo", "video"]);
+  if (captionTypes.has(type)) {
     if (value.caption !== undefined) {
-      if (typeof value.caption !== "string" || value.caption.length > 1024) throw new Error(errorCode);
+      if (typeof value.caption !== "string" || value.caption.length > 1024) {
+        throw new Error(errorCode);
+      }
       output.caption = value.caption;
     }
     if (value.parse_mode !== undefined) {
-      if (!["HTML", "Markdown", "MarkdownV2"].includes(value.parse_mode)) throw new Error(errorCode);
+      if (!["HTML", "Markdown", "MarkdownV2"].includes(value.parse_mode)) {
+        throw new Error(errorCode);
+      }
       output.parse_mode = value.parse_mode;
     }
-    const entities = validateNativePollEntities(value.caption_entities, errorCode);
-    if (entities !== undefined) output.caption_entities = entities;
-    for (const field of ["show_caption_above_media", "has_spoiler", "supports_streaming"]) {
+    if (value.caption_entities !== undefined) {
+      if (value.parse_mode !== undefined) throw new Error(errorCode);
+      output.caption_entities = validateNativePollEntities(value.caption_entities, errorCode);
+    }
+  }
+
+  if (["animation", "live_photo", "photo", "video"].includes(type)) {
+    for (const field of ["show_caption_above_media", "has_spoiler"]) {
       if (value[field] !== undefined) {
         if (typeof value[field] !== "boolean") throw new Error(errorCode);
         output[field] = value[field];
       }
     }
-    for (const field of ["width", "height", "duration"]) {
+  } else if (type === "audio" || type === "document") {
+    // These input media variants do not expose caption-placement or spoiler options.
+    if (value.show_caption_above_media !== undefined || value.has_spoiler !== undefined) {
+      throw new Error(errorCode);
+    }
+  }
+
+  if (["animation", "video"].includes(type)) {
+    for (const field of ["width", "height"]) {
       if (value[field] !== undefined) {
-        if (!Number.isSafeInteger(value[field]) || value[field] <= 0 || value[field] > 100000) throw new Error(errorCode);
+        if (!Number.isSafeInteger(value[field]) || value[field] < 1 || value[field] > 100000) {
+          throw new Error(errorCode);
+        }
         output[field] = value[field];
       }
     }
-    if (type === "audio") {
-      for (const field of ["title", "performer"]) {
-        if (value[field] !== undefined) {
-          if (typeof value[field] !== "string" || value[field].length > 256) throw new Error(errorCode);
-          output[field] = value[field];
+  } else if (value.width !== undefined || value.height !== undefined) {
+    throw new Error(errorCode);
+  }
+
+  if (["animation", "audio", "video"].includes(type)) {
+    if (value.duration !== undefined) {
+      if (!Number.isSafeInteger(value.duration) || value.duration < 1 || value.duration > 100000) {
+        throw new Error(errorCode);
+      }
+      output.duration = value.duration;
+    }
+  } else if (value.duration !== undefined) {
+    throw new Error(errorCode);
+  }
+
+  if (type === "audio") {
+    for (const field of ["title", "performer"]) {
+      if (value[field] !== undefined) {
+        if (typeof value[field] !== "string" || value[field].length > 256) {
+          throw new Error(errorCode);
         }
+        output[field] = value[field];
       }
     }
+  } else if (value.title !== undefined || value.performer !== undefined) {
+    // Venue title is handled above; it is not audio metadata.
+    if (type !== "venue") throw new Error(errorCode);
   }
+
+  if (type === "video") {
+    if (value.supports_streaming !== undefined) {
+      if (typeof value.supports_streaming !== "boolean") throw new Error(errorCode);
+      output.supports_streaming = value.supports_streaming;
+    }
+    if (value.cover !== undefined) output.cover = normalizeNativePollFileId(value.cover);
+    if (value.start_timestamp !== undefined) {
+      if (!Number.isSafeInteger(value.start_timestamp) || value.start_timestamp < 0) {
+        throw new Error(errorCode);
+      }
+      output.start_timestamp = value.start_timestamp;
+    }
+  } else if (
+    value.supports_streaming !== undefined ||
+    value.cover !== undefined ||
+    value.start_timestamp !== undefined
+  ) {
+    throw new Error(errorCode);
+  }
+
   return output;
 }
 
