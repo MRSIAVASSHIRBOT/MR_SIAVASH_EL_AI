@@ -1741,6 +1741,13 @@ async function handlePrivateTopicCommand(env, message, deps = {}) {
     return { status: "topic_help_shown" };
   }
 
+  if ((message.threadId ?? 0) > 0) {
+    await reply(env, message.chatId,
+      "مدیریت Topic را از گفت‌وگوی اصلی ربات اجرا کن، نه از داخل Topic هدف.",
+      deps);
+    return { status: "topic_manager_requires_root_chat" };
+  }
+
   if (!await privateTopicSchemaReady(env)) {
     await reply(env, message.chatId, "مدیریت Topic تا زمان اجرای migrationهای 0005 و 0006 روی D1 فعال نمی‌شود.", deps);
     return { status: "topic_schema_not_ready" };
