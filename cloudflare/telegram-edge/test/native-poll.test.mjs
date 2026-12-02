@@ -441,7 +441,7 @@ test("poll question and option entities follow custom emoji and parse-mode exclu
       text_parse_mode: "HTML",
       text_entities: [],
     }],
-  })), /parse_mode یا text_entities/);
+  })), /حالت قالب‌بندی گزینه و text_entities/);
 
   assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
     question: "سؤال",
