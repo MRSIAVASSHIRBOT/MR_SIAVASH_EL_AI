@@ -599,7 +599,7 @@ test("Telegram stopped_message_generation cancels only the matching topic draft 
   const stream = new ReadableStream({
     start(controller) {
       streamController = controller;
-      controller.enqueue(new TextEncoder().encode('data: {"response":"پاسخ نیمه‌کاره"}\\n\\n'));
+      controller.enqueue(new TextEncoder().encode('data: {"response":"پاسخ نیمه‌کاره"}\n\n'));
     },
   });
   const deps = {
