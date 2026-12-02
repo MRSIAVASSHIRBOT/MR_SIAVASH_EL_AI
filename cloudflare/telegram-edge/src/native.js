@@ -624,7 +624,10 @@ export function authorizeNativeWidgetQuery(update) {
     !Number.isSafeInteger(messageId) ||
     messageId <= 0 ||
     (data !== undefined && typeof data !== "string") ||
-    (typeof data === "string" && new TextEncoder().encode(data).byteLength > 64) ||
+    (typeof data === "string" && (
+      new TextEncoder().encode(data).byteLength > 64 ||
+      (data.length > 0 && !["profile", "stats", "tools", "privacy", "telegram", "help"].includes(data))
+    )) ||
     value.from?.is_bot === true
   ) return null;
   return {
@@ -1265,8 +1268,7 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
       }
     }
   }
-  if (media.title !== undefined || media.performer !== undefined) {
-    if (kind !== "audio") throw new Error("ephemeral_audio_metadata_invalid");
+  if (kind === "audio") {
     for (const field of ["title", "performer"]) {
       if (media[field] !== undefined) {
         if (typeof media[field] !== "string" || media[field].length > 256) {
@@ -1275,6 +1277,8 @@ export async function sendNativeEphemeralMedia(env, target, media, deps = {}) {
         payload[field] = media[field];
       }
     }
+  } else if (media.performer !== undefined || (media.title !== undefined && kind !== "venue")) {
+    throw new Error("ephemeral_audio_metadata_invalid");
   }
   if (media.disableContentTypeDetection !== undefined) {
     if (kind !== "document" || typeof media.disableContentTypeDetection !== "boolean") {
