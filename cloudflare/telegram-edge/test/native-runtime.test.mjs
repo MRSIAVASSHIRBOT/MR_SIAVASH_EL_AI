@@ -2744,3 +2744,94 @@ test("ephemeral media delivery rejects malformed or mixed callback and receiver 
     /ephemeral_delivery_target_ambiguous/,
   );
 });
+
+
+test("ephemeral media edits validate InputMedia fields by exact media type", async () => {
+  const calls = [];
+  const target = { chatId: 12345, receiverUserId: 12345, ephemeralMessageId: 120 };
+  const telegramMethod = async (_env, method, params) => {
+    calls.push({ method, params });
+    return true;
+  };
+
+  await editNativeEphemeralMessageMedia(environment(), target, {
+    type: "video",
+    media: "telegram-video-id",
+    caption: "ویدیو",
+    width: 1280,
+    height: 720,
+    duration: 35,
+    supports_streaming: true,
+    has_spoiler: true,
+    cover: "telegram-cover-id",
+    start_timestamp: 3,
+  }, {}, { telegramMethod });
+
+  await editNativeEphemeralMessageMedia(environment(), target, {
+    type: "audio",
+    media: "telegram-audio-id",
+    caption: "صوت",
+    duration: 45,
+    title: "عنوان",
+    performer: "EL_AI",
+  }, {}, { telegramMethod });
+
+  assert.equal(calls[0].method, "editEphemeralMessageMedia");
+  assert.equal(calls[0].params.media.supports_streaming, true);
+  assert.equal(calls[0].params.media.cover, "telegram-cover-id");
+  assert.equal(calls[0].params.media.start_timestamp, 3);
+  assert.equal(calls[1].params.media.title, "عنوان");
+  assert.equal(calls[1].params.media.performer, "EL_AI");
+
+  await assert.rejects(
+    editNativeEphemeralMessageMedia(environment(), target, {
+      type: "audio",
+      media: "telegram-audio-id",
+      supports_streaming: true,
+    }, {}, { telegramMethod }),
+    /ephemeral_media_option_invalid/,
+  );
+  await assert.rejects(
+    editNativeEphemeralMessageMedia(environment(), target, {
+      type: "photo",
+      media: "telegram-photo-id",
+      duration: 10,
+    }, {}, { telegramMethod }),
+    /ephemeral_media_duration_invalid/,
+  );
+  await assert.rejects(
+    editNativeEphemeralMessageMedia(environment(), target, {
+      type: "document",
+      media: "telegram-document-id",
+      has_spoiler: true,
+    }, {}, { telegramMethod }),
+    /ephemeral_media_option_invalid/,
+  );
+});
+
+test("ephemeral video notes cannot exceed Telegram's one-minute duration", async () => {
+  const calls = [];
+  const target = { callbackQueryId: "video-note-callback" };
+  await sendNativeEphemeralMedia(environment(), target, {
+    type: "video_note",
+    fileId: "telegram-video-note-id",
+    duration: 60,
+    length: 240,
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(calls[0].method, "sendVideoNote");
+  assert.equal(calls[0].params.duration, 60);
+
+  await assert.rejects(
+    sendNativeEphemeralMedia(environment(), target, {
+      type: "video_note",
+      fileId: "telegram-video-note-id",
+      duration: 61,
+    }, { telegramMethod: async () => true }),
+    /ephemeral_media_duration_invalid/,
+  );
+});
