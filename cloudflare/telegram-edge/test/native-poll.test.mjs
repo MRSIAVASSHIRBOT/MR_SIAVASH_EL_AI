@@ -322,6 +322,7 @@ test("owner help lists native poll and quiz commands", async () => {
   assert.equal(result.status, "replied");
   assert.ok(sent[0].includes("/poll پرسش | گزینه ۱ ; گزینه ۲"));
   assert.ok(sent[0].includes("/quiz پرسش | پاسخ درست ; گزینه دیگر"));
+  assert.ok(sent[0].includes("/botinvite"));
 });
 
 
@@ -390,6 +391,30 @@ test("poll question and option entities follow custom emoji and parse-mode exclu
   }));
   assert.equal(valid.question_entities[0].type, "custom_emoji");
   assert.equal(valid.options[0].text_entities[0].custom_emoji_id, "987654321");
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{
+      text: "الف",
+      text_entities: [{
+        type: "custom_emoji",
+        offset: 2,
+        length: 1,
+        custom_emoji_id: "987654321",
+      }],
+    }],
+  })), /فهرست موجودیت‌های گزینه معتبر نیست/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    question_entities: [{
+      type: "custom_emoji",
+      offset: 8,
+      length: 1,
+      custom_emoji_id: "123456789",
+    }],
+    options: [{ text: "الف" }],
+  })), /فهرست موجودیت‌های سؤال فقط می‌تواند Custom Emoji داشته باشد/);
 
   assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
     question: "سؤال",
