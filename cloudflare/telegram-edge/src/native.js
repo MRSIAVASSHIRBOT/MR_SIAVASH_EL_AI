@@ -284,6 +284,41 @@ export function authorizeNativeWidgetQuery(update) {
   };
 }
 
+export function authorizeNativeSharedWidgetQuery(update) {
+  const value = update?.shared_widget_query;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const queryId = value.id;
+  const userId = value.from?.id;
+  const widgetId = value.widget_id;
+  const data = value.data;
+  const queryType = value.type?.type;
+  if (
+    typeof queryId !== "string" || queryId.length < 1 || queryId.length > 256 || /\s/.test(queryId) ||
+    !Number.isSafeInteger(userId) || userId <= 0 ||
+    typeof widgetId !== "string" || widgetId.length < 1 || widgetId.length > 256 || /\s/.test(widgetId) ||
+    queryType !== "data" ||
+    typeof data !== "string" || new TextEncoder().encode(data).byteLength < 1 ||
+    new TextEncoder().encode(data).byteLength > 64
+  ) return null;
+  return {
+    queryId,
+    userId,
+    widgetId,
+    action: data,
+    profile: {
+      id: userId,
+      firstName: safeTelegramLabel(value.from?.first_name, 64),
+      lastName: safeTelegramLabel(value.from?.last_name, 64),
+      username: typeof value.from?.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(value.from.username)
+        ? value.from.username
+        : null,
+      languageCode: typeof value.from?.language_code === "string" && /^[A-Za-z-]{2,16}$/.test(value.from.language_code)
+        ? value.from.language_code
+        : null,
+    },
+  };
+}
+
 export function authorizeNativeGuestMessage(update) {
   const message = update?.guest_message;
   const queryId = message?.guest_query_id;
@@ -893,6 +928,103 @@ async function ensureGuestWebhookUpdates(env, deps) {
     }
   }
   return true;
+}
+
+
+async function handleNativeSharedWidgetCommand(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "مدیریت ویجت‌های اشتراکی فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+  const input = commandArgumentText(message.text);
+  const separator = input.indexOf(" ");
+  const action = (separator < 0 ? input : input.slice(0, separator)).toLowerCase();
+  const rest = separator < 0 ? "" : input.slice(separator + 1).trim();
+
+  if (!action || action === "help") {
+    await reply(env, message.chatId, [
+      "مدیریت Shared Widgets",
+      "/sharedwidget create — ساخت ویجت اشتراکی",
+      "/sharedwidget send شناسه — ارسال دوبارهٔ ویجت اشتراکی",
+      "/sharedwidget data شناسه | متن عمومی — بروزرسانی دادهٔ عمومی",
+      "دادهٔ عمومی بین همهٔ نسخه‌های ویجت مشترک است؛ اطلاعات خصوصی یا شناسه‌های شخصی را در آن قرار نده.",
+    ].join("\n"), deps);
+    return { status: "shared_widget_help" };
+  }
+
+  if (action === "create") {
+    if (message.threadId > 0) {
+      await reply(env, message.chatId, "ساخت ویجت اشتراکی را از گفت‌وگوی اصلی ربات انجام بده.", deps);
+      return { status: "shared_widget_root_chat_required" };
+    }
+    await ensureWidgetWebhookUpdates(env, deps);
+    const result = await callTelegramLookupApi(env, "sendWidget", {
+      chat_id: message.chatId,
+      html: buildDashboardWidgetHtml(),
+      caption: "MR_SIAVASH_EL_AI · ویجت اشتراکی",
+      width: 640,
+      height: 600,
+      allow_queries: true,
+      is_shared: true,
+      public_data: JSON.stringify({ version: 1, locale: "fa" }),
+      chat_data: JSON.stringify({ version: 1, locale: "fa" }),
+    }, deps);
+    const widgetId = typeof result?.widget?.id === "string" ? result.widget.id : "";
+    if (!widgetId || widgetId.length > 256) {
+      await reply(env, message.chatId,
+        "تلگرام پیام ویجت را پذیرفت، اما شناسهٔ اشتراک را برنگرداند؛ آن را به‌عنوان Shared Widget آماده ثبت نمی‌کنم.",
+        deps);
+      return { status: "shared_widget_id_unavailable" };
+    }
+    await reply(env, message.chatId,
+      "ویجت اشتراکی ساخته شد. شناسه برای ارسال دوباره:\n" + widgetId +
+      "\nبرای انتشار، از همین شناسه با /sharedwidget send استفاده کن.",
+      deps);
+    return { status: "shared_widget_created", widget_id: widgetId };
+  }
+
+  if (action === "send") {
+    if (!/^[A-Za-z0-9_-]{8,256}$/.test(rest)) {
+      await reply(env, message.chatId, "روش استفاده: /sharedwidget send شناسه", deps);
+      return { status: "invalid_shared_widget_id" };
+    }
+    const result = await callTelegramLookupApi(env, "sendSharedWidget", {
+      chat_id: message.chatId,
+      ...(Number.isSafeInteger(message.threadId) && message.threadId > 0
+        ? { message_thread_id: message.threadId }
+        : {}),
+      widget_id: rest,
+      chat_data: JSON.stringify({ version: 1, locale: "fa" }),
+      caption: "MR_SIAVASH_EL_AI · نسخهٔ اشتراکی",
+    }, deps);
+    await reply(env, message.chatId, "نسخهٔ اشتراکی ویجت ارسال شد.", deps);
+    return { status: "shared_widget_sent", message_id: result?.message_id ?? null };
+  }
+
+  if (action === "data") {
+    const match = rest.match(/^([A-Za-z0-9_-]{8,256})\s*\|\s*([\s\S]*)$/);
+    if (!match) {
+      await reply(env, message.chatId, "روش استفاده: /sharedwidget data شناسه | متن عمومی", deps);
+      return { status: "invalid_shared_widget_data" };
+    }
+    const publicData = JSON.stringify({ message: match[2].slice(0, 900) });
+    if (new TextEncoder().encode(publicData).byteLength > 1024) {
+      await reply(env, message.chatId, "دادهٔ عمومی از حد ۱۰۲۴ بایت بیشتر است.", deps);
+      return { status: "shared_widget_data_too_large" };
+    }
+    await callTelegramLookupApi(env, "editSharedWidgetData", {
+      widget_id: match[1],
+      public_data: publicData,
+      cache_time: 30,
+    }, deps);
+    await reply(env, message.chatId,
+      "دادهٔ عمومی ویجت بروزرسانی شد. این محتوا برای تمام نسخه‌های اشتراکی قابل مشاهده است.",
+      deps);
+    return { status: "shared_widget_data_updated", widget_id: match[1] };
+  }
+
+  await reply(env, message.chatId, "فرمان نامعتبر است؛ /sharedwidget help را ببین.", deps);
+  return { status: "invalid_shared_widget_action" };
 }
 
 async function sendDashboardWidget(env, message, deps) {
@@ -1691,6 +1823,65 @@ async function handleNativeWidgetQuery(env, update, deps = {}) {
     data,
   }, deps);
   return { status: "widget_answered", action: query.action };
+}
+
+async function handleNativeSharedWidgetQuery(env, update, deps = {}) {
+  const query = authorizeNativeSharedWidgetQuery(update);
+  if (!query) return { status: "shared_widget_query_ignored" };
+
+  // A forwarded shared widget has no private chat or message context.
+  // Never read a user's private archive or owner data from this update.
+  let response;
+  if (query.action === "profile") {
+    response = {
+      title: "پروفایل عمومی",
+      lines: [
+        "نام: " + ([query.profile.firstName, query.profile.lastName].filter(Boolean).join(" ") || "ثبت نشده"),
+        "نام کاربری: " + (query.profile.username ? "@" + query.profile.username : "تنظیم نشده"),
+        "شناسه تلگرام: " + String(query.userId),
+        "این نمایش فقط اطلاعات عمومی ارسالی تلگرام را دارد.",
+      ],
+    };
+  } else if (query.action === "privacy" || query.action === "stats") {
+    response = {
+      title: "حریم خصوصی",
+      lines: [
+        "گزارش خصوصی از داخل ویجت اشتراکی ارائه نمی‌شود.",
+        "برای دیدن آمار یا مدیریت تاریخچه، گفت‌وگوی خصوصی با ربات را باز کن.",
+        "/start",
+      ],
+    };
+  } else if (query.action === "tools") {
+    response = {
+      title: "مرکز ابزارها",
+      lines: [
+        "/me — پروفایل حساب",
+        "/stats — آمار خصوصی در گفت‌وگوی شخصی",
+        "/history on|off — کنترل آرشیو شخصی",
+        "/help — راهنمای کامل",
+      ],
+    };
+  } else {
+    response = {
+      title: "MR_SIAVASH_EL_AI",
+      lines: [
+        "این یک ویجت اشتراکی تعاملی است.",
+        "اطلاعات عمومی ویجت برای همهٔ نسخه‌های اشتراکی یکسان است.",
+        "برای امکانات شخصی، ربات را در گفت‌وگوی خصوصی باز کن.",
+      ],
+    };
+  }
+
+  let data = JSON.stringify(response);
+  while (new TextEncoder().encode(data).byteLength > 1000 && response.lines.length > 1) {
+    response.lines.pop();
+    data = JSON.stringify(response);
+  }
+  await callTelegramLookupApi(env, "answerWidgetQuery", {
+    widget_query_id: query.queryId,
+    data,
+  }, deps);
+  return { status: "shared_widget_answered", action: query.action };
 }
 
 function escapeTelegramHtml(value) {
@@ -2609,6 +2800,7 @@ async function handleNativeGuestSettings(env, message, deps = {}) {
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.stopped_message_generation) return handleNativeGenerationStopped(env, update, deps);
   if (update?.guest_message) return handleNativeGuestMessage(env, update, deps);
+  if (update?.shared_widget_query) return handleNativeSharedWidgetQuery(env, update, deps);
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
   if (inlineQuery) {
@@ -2641,7 +2833,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/sharedwidget create|send|data — مدیریت ویجت اشتراکی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -2654,6 +2846,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return handleUniqueGiftInfo(env, message, deps);
   }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
+  if (command === "/sharedwidget") return handleNativeSharedWidgetCommand(env, message, deps);
   if (command === "/callbackmode") return handleNativeCallbackMode(env, message, deps);
   if (command === "/topic") return handlePrivateTopicCommand(env, message, deps);
   if (command === "/topics") return handleNativeTopicsSettings(env, message, deps);
