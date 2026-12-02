@@ -50,10 +50,12 @@ class MemoryD1 {
       },
       async all() {
         if (sql.includes("FROM native_public_conversation_messages")) {
-          const [scope, limit] = this.values;
+          const [scope] = this.values;
+          const topicId = this.values.length === 3 ? this.values[1] : 0;
+          const limit = this.values.length === 3 ? this.values[2] : this.values[1];
           return {
             results: db.publicMessages
-              .filter((item) => item.user_scope === scope)
+              .filter((item) => item.user_scope === scope && (item.message_thread_id ?? 0) === topicId)
               .sort((a, b) => b.created_at - a.created_at)
               .slice(0, limit)
               .map(({ role, payload_ciphertext, created_at }) => ({ role, payload_ciphertext, created_at })),
@@ -61,10 +63,12 @@ class MemoryD1 {
         }
         if (sql.includes("FROM native_conversation_messages")) {
           db.conversationReads += 1;
-          const [scope, limit] = this.values;
+          const [scope] = this.values;
+          const topicId = this.values.length === 3 ? this.values[1] : 0;
+          const limit = this.values.length === 3 ? this.values[2] : this.values[1];
           return {
             results: db.messages
-              .filter((item) => item.owner_scope === scope)
+              .filter((item) => item.owner_scope === scope && (item.message_thread_id ?? 0) === topicId)
               .sort((a, b) => b.created_at - a.created_at)
               .slice(0, limit)
               .map(({ role, payload_ciphertext, created_at }) => ({ role, payload_ciphertext, created_at })),
@@ -78,8 +82,8 @@ class MemoryD1 {
           return db.historyPrefs.has(scope) ? { enabled: db.historyPrefs.get(scope).enabled } : null;
         }
         if (sql.includes("COUNT(*) AS total_messages") && sql.includes("native_public_conversation_messages")) {
-          const [scope] = this.values;
-          const rows = db.publicMessages.filter((item) => item.user_scope === scope);
+          const [scope, topicId = 0] = this.values;
+          const rows = db.publicMessages.filter((item) => item.user_scope === scope && (item.message_thread_id ?? 0) === topicId);
           return {
             total_messages: rows.length,
             user_messages: rows.filter((item) => item.role === "user").length,
@@ -89,8 +93,8 @@ class MemoryD1 {
           };
         }
         if (sql.includes("COUNT(*) AS total_messages")) {
-          const [scope] = this.values;
-          const rows = db.messages.filter((item) => item.owner_scope === scope);
+          const [scope, topicId = 0] = this.values;
+          const rows = db.messages.filter((item) => item.owner_scope === scope && (item.message_thread_id ?? 0) === topicId);
           return {
             total_messages: rows.length,
             user_messages: rows.filter((item) => item.role === "user").length,
@@ -100,9 +104,12 @@ class MemoryD1 {
           };
         }
         if (sql.includes("SELECT payload_ciphertext FROM native_conversation_messages")) {
-          const [scope, updateId] = this.values;
+          const [scope] = this.values;
+          const topicId = this.values.length === 3 ? this.values[1] : 0;
+          const updateId = this.values.at(-1);
           const row = db.messages.find((item) =>
-            item.owner_scope === scope && item.update_id === updateId && item.role === "assistant"
+            item.owner_scope === scope && (item.message_thread_id ?? 0) === topicId &&
+            item.update_id === updateId && item.role === "assistant"
           );
           return row ? { payload_ciphertext: row.payload_ciphertext } : null;
         }
@@ -132,30 +139,38 @@ class MemoryD1 {
         }
         if (sql.includes("INSERT INTO native_public_conversation_messages")) {
           const [message_id, user_scope, update_id, payload_ciphertext, created_at] = this.values;
+          const topicId = this.values.length === 6 ? this.values[5] : 0;
           const role = sql.includes("'user'") ? "user" : "assistant";
           if (!db.publicMessages.some((item) => item.user_scope === user_scope && item.update_id === update_id && item.role === role)) {
-            db.publicMessages.push({ message_id, user_scope, update_id, role, payload_ciphertext, created_at });
+            db.publicMessages.push({ message_id, user_scope, update_id, role, payload_ciphertext, created_at, message_thread_id: topicId });
           }
           return { meta: { changes: 1 } };
         }
         if (sql.includes("DELETE FROM native_public_conversation_messages")) {
           const [scope] = this.values;
+          const topicId = this.values.length === 2 ? this.values[1] : null;
           const before = db.publicMessages.length;
-          db.publicMessages = db.publicMessages.filter((item) => item.user_scope !== scope);
+          db.publicMessages = db.publicMessages.filter((item) =>
+            item.user_scope !== scope || (topicId !== null && (item.message_thread_id ?? 0) !== topicId)
+          );
           return { meta: { changes: before - db.publicMessages.length } };
         }
         if (sql.includes("INSERT INTO native_conversation_messages")) {
           const [message_id, owner_scope, update_id, payload_ciphertext, created_at] = this.values;
+          const topicId = this.values.length === 6 ? this.values[5] : 0;
           const role = sql.includes("'user'") ? "user" : "assistant";
           if (!db.messages.some((item) => item.update_id === update_id && item.role === role)) {
-            db.messages.push({ message_id, owner_scope, update_id, role, payload_ciphertext, created_at });
+            db.messages.push({ message_id, owner_scope, update_id, role, payload_ciphertext, created_at, message_thread_id: topicId });
           }
           return { meta: { changes: 1 } };
         }
         if (sql.includes("DELETE FROM native_conversation_messages")) {
           const [scope] = this.values;
+          const topicId = this.values.length === 2 ? this.values[1] : null;
           const before = db.messages.length;
-          db.messages = db.messages.filter((item) => item.owner_scope !== scope);
+          db.messages = db.messages.filter((item) =>
+            item.owner_scope !== scope || (topicId !== null && (item.message_thread_id ?? 0) !== topicId)
+          );
           return { meta: { changes: before - db.messages.length } };
         }
         throw new Error("unexpected query");
