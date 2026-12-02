@@ -1,4 +1,5 @@
 import { authorizeNativeMessage, checkNativeSchema, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
+import { buildTelegramMiniAppHtml, validateTelegramMiniAppInitData } from "./miniapp.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_NETWORK_ERROR_CODES = new Set([
@@ -1621,6 +1622,33 @@ export default {
       } catch {
         return json({ error: "audio_output_unavailable" }, 502);
       }
+    }
+    if (request.method === "GET" && url.pathname === "/miniapp") {
+      return new Response(buildTelegramMiniAppHtml(), {
+        status: 200,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'self'; script-src 'self' https://telegram.org 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'",
+        },
+      });
+    }
+    if (url.pathname === "/miniapp/session") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      const origin = request.headers.get("Origin");
+      if (origin && origin !== url.origin) return json({ error: "origin_rejected" }, 403);
+      const initData = request.headers.get("X-Telegram-Init-Data") || "";
+      const session = await validateTelegramMiniAppInitData(initData, env.TELEGRAM_BOT_TOKEN);
+      if (!session) return json({ error: "telegram_init_data_invalid" }, 401);
+      const isOwner = String(session.user.id) === String(env.ALLOWED_TELEGRAM_USER_ID || "");
+      return json({
+        ok: true,
+        auth_date: session.authDate,
+        user: session.user,
+        role: isOwner ? "owner" : "user",
+      });
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ status: "ok", service: "mr-siavash-el-ir-bot-edge" });
