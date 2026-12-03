@@ -2388,6 +2388,78 @@ test("owner can create, resend and edit a Shared Widget through Bot API methods"
   assert.ok(sent.length >= 3);
 });
 
+test("Shared Widget edits reject stale revisions, recover failed sync, and archive safely", async () => {
+  const calls = [];
+  const sent = [];
+  const env = environment();
+  env.TELEGRAM_BOT_TOKEN = "123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN_123456";
+  env.TELEGRAM_WEBHOOK_SECRET = "x".repeat(32);
+  env.TELEGRAM_WEBHOOK_URL = "https://elai-test.example/telegram/webhook";
+  const allowed = ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"];
+  let failEdit = false;
+  const deps = {
+    now: () => 1800000000000,
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      if (method === "getWebhookInfo") return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: allowed };
+      if (method === "sendWidget") return { message_id: 81, widget: { id: "widget-lifecycle-123" } };
+      if (method === "editSharedWidgetData" && failEdit) return false;
+      return true;
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  };
+
+  const created = await handleNativeTelegramUpdate(env, update("/sharedwidget create"), deps);
+  assert.equal(created.status, "shared_widget_created");
+
+  const stale = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget data widget-lifecycle-123 0 | stale"), deps);
+  assert.equal(stale.status, "invalid_shared_widget_data");
+
+  const firstEdit = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget data widget-lifecycle-123 1 | revision two"), deps);
+  assert.equal(firstEdit.status, "shared_widget_data_updated");
+
+  const staleRevision = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget data widget-lifecycle-123 1 | overwrite"), deps);
+  assert.equal(staleRevision.status, "shared_widget_revision_conflict");
+
+  failEdit = true;
+  const failedEdit = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget data widget-lifecycle-123 2 | revision three"), deps);
+  assert.equal(failedEdit.status, "shared_widget_sync_pending");
+
+  const pending = env.NATIVE_DB.sharedWidgets.get("widget-lifecycle-123");
+  assert.equal(pending.status, "sync_pending");
+  assert.equal(pending.revision, 2);
+  assert.equal(pending.pending_revision, 3);
+
+  failEdit = false;
+  const recovered = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget retry widget-lifecycle-123"), deps);
+  assert.equal(recovered.status, "shared_widget_recovered");
+  assert.equal(env.NATIVE_DB.sharedWidgets.get("widget-lifecycle-123").revision, 3);
+
+  const archived = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget archive widget-lifecycle-123"), deps);
+  assert.equal(archived.status, "shared_widget_status_updated");
+  const blockedSend = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget send widget-lifecycle-123"), deps);
+  assert.equal(blockedSend.status, "shared_widget_not_sendable");
+
+  const restored = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget restore widget-lifecycle-123"), deps);
+  assert.equal(restored.status, "shared_widget_status_updated");
+  const sentAgain = await handleNativeTelegramUpdate(env,
+    update("/sharedwidget send widget-lifecycle-123"), deps);
+  assert.equal(sentAgain.status, "shared_widget_sent");
+
+  const list = await handleNativeTelegramUpdate(env, update("/sharedwidget list"), deps);
+  assert.equal(list.status, "shared_widget_listed");
+  assert.ok(sent.length >= 8);
+  assert.equal(calls.filter(item => item.method === "editSharedWidgetData").length, 3);
+});
+
 test("media poll parser accepts InputPollOption media and Bot API poll-level media", () => {
   const parsed = parseNativePollCommand("/quizmedia " + JSON.stringify({
     question: "کدام گزینه درست است؟",
