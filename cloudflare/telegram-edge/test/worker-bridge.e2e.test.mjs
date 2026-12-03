@@ -74,7 +74,7 @@ class InMemoryD1 {
   async first(sql, values) {
     const now = Math.floor(Date.now() / 1000);
 
-    if (sql.startsWith("INSERT INTO telegram_processed_updates")) {
+    if (sql.startsWith("INSERT INTO telegram_processed_updates") || sql.startsWith("INSERT INTO native_processed_updates")) {
       const updateId = values[0];
       const current = this.processedUpdates.get(updateId);
       if (!current || (current.state !== "done" && current.leaseUntil < now)) {
@@ -87,7 +87,7 @@ class InMemoryD1 {
       return null;
     }
 
-    if (sql.startsWith("SELECT state FROM telegram_processed_updates")) {
+    if (sql.startsWith("SELECT state FROM telegram_processed_updates") || sql.startsWith("SELECT state FROM native_processed_updates")) {
       const current = this.processedUpdates.get(values[0]);
       return current ? { state: current.state } : null;
     }
@@ -308,7 +308,7 @@ class InMemoryD1 {
       return { meta: { changes: 1 } };
     }
 
-    if (sql.startsWith("UPDATE telegram_processed_updates SET state='done'")) {
+    if (sql.startsWith("UPDATE telegram_processed_updates SET state='done'") || sql.startsWith("UPDATE native_processed_updates SET state='done'")) {
       const current = this.processedUpdates.get(values[0]);
       if (current) {
         current.state = "done";
@@ -317,7 +317,7 @@ class InMemoryD1 {
       return { meta: { changes: current ? 1 : 0 } };
     }
 
-    if (sql.startsWith("UPDATE telegram_processed_updates SET state='retry'")) {
+    if (sql.startsWith("UPDATE telegram_processed_updates SET state='retry'") || sql.startsWith("UPDATE native_processed_updates SET state='retry'")) {
       const current = this.processedUpdates.get(values[0]);
       if (current && current.state === "processing") {
         current.state = "retry";
