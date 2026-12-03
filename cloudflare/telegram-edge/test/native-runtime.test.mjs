@@ -739,6 +739,7 @@ test("Rich Message navigation callback is authenticated and routes to the reques
     update_id: 890,
     callback_query: {
       id: "callback-1",
+      chat_instance: "test-chat-instance",
       data: "elai:profile",
       from: { id: 987654321, first_name: "Guest", username: "guest_user" },
       message: { message_id: 88, chat: { id: 987654321, type: "private" } },
@@ -765,6 +766,7 @@ test("Rich Message navigation rejects callback queries outside the viewer's own 
     update_id: 891,
     callback_query: {
       id: "callback-2",
+      chat_instance: "test-chat-instance",
       data: "elai:profile",
       from: { id: 987654321 },
       message: { message_id: 89, chat: { id: -100123, type: "supergroup" } },
@@ -787,6 +789,7 @@ test("rich callback responses use ephemeral sendMessage fallback when Rich Messa
     update_id: 892,
     callback_query: {
       id: "callback-ephemeral-fallback",
+      chat_instance: "test-chat-instance",
       data: "elai:tools",
       from: { id: 987654321 },
       message: { message_id: 90, chat: { id: 987654321, type: "private" } },
@@ -814,6 +817,7 @@ test("inline_message_id callbacks route to an ephemeral response without inventi
     update_id: 893,
     callback_query: {
       id: "inline-callback-1",
+      chat_instance: "test-chat-instance",
       data: "elai:profile",
       from: { id: 987654321, first_name: "Inline Guest", username: "inline_guest" },
       inline_message_id: "AAEAAAGInlineMessageId",
@@ -842,6 +846,7 @@ test("inline menu callbacks use an ephemeral Rich Message and never create a per
     update_id: 894,
     callback_query: {
       id: "inline-menu-callback",
+      chat_instance: "test-chat-instance",
       data: "elai:menu",
       from: { id: 987654321, first_name: "Guest" },
       inline_message_id: "AAEAAAGInlineDashboard",
@@ -861,6 +866,45 @@ test("inline menu callbacks use an ephemeral Rich Message and never create a per
   assert.deepEqual(response.params.ephemeral_message_parameters, {
     callback_query_id: "inline-menu-callback",
   });
+});
+
+test("callback query validation rejects missing chat_instance, invalid update IDs, and conflicting origins", async () => {
+  const validBase = {
+    id: "callback-validation",
+    chat_instance: "test-chat-instance",
+    data: "elai:profile",
+    from: { id: 987654321 },
+    message: { message_id: 91, chat: { id: 987654321, type: "private" } },
+  };
+  const invalidUpdates = [
+    {
+      name: "missing chat_instance",
+      update: { update_id: 895, callback_query: { ...validBase, chat_instance: undefined } },
+    },
+    {
+      name: "invalid update_id",
+      update: { update_id: "896", callback_query: validBase },
+    },
+    {
+      name: "conflicting inline and chat message origins",
+      update: {
+        update_id: 897,
+        callback_query: { ...validBase, inline_message_id: "AAEAAAGInlineMessageId" },
+      },
+    },
+  ];
+
+  for (const item of invalidUpdates) {
+    const calls = [];
+    const result = await handleNativeTelegramCallback(environment(), item.update, {
+      telegramMethod: async (_env, method, params) => {
+        calls.push({ method, params });
+        return true;
+      },
+    });
+    assert.equal(result.status, "callback_rejected", item.name);
+    assert.deepEqual(calls.map(call => call.method), ["answerCallbackQuery"], item.name);
+  }
 });
 
 test("owner /callbackmode changes only callback_query_mode and verifies Bot API readback", async () => {
