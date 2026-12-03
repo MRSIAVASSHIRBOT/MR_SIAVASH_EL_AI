@@ -2397,8 +2397,9 @@ test("Shared Widget edits reject stale revisions, recover failed sync, and archi
   env.TELEGRAM_WEBHOOK_URL = "https://elai-test.example/telegram/webhook";
   const allowed = ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"];
   let failEdit = false;
+  let clock = 1800000000000;
   const deps = {
-    now: () => 1800000000000,
+    now: () => clock,
     telegramMethod: async (_env, method, params) => {
       calls.push({ method, params });
       if (method === "getWebhookInfo") return { url: env.TELEGRAM_WEBHOOK_URL, allowed_updates: allowed };
@@ -2424,6 +2425,7 @@ test("Shared Widget edits reject stale revisions, recover failed sync, and archi
     update("/sharedwidget data widget-lifecycle-123 1 | overwrite"), deps);
   assert.equal(staleRevision.status, "shared_widget_revision_conflict");
 
+  clock += 1000;
   failEdit = true;
   const failedEdit = await handleNativeTelegramUpdate(env,
     update("/sharedwidget data widget-lifecycle-123 2 | revision three"), deps);
