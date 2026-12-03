@@ -29,7 +29,6 @@ const MEDIA_ALLOWED_FIELDS = {
   animation: ["type", "media", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler", "width", "height", "duration"],
   audio: ["type", "media", "caption", "parse_mode", "caption_entities", "duration", "title", "performer"],
   document: ["type", "media", "caption", "parse_mode", "caption_entities", "disable_content_type_detection"],
-  document: ["type", "media", "caption", "parse_mode", "caption_entities", "disable_content_type_detection"],
   photo: ["type", "media", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler"],
   video: ["type", "media", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler", "width", "height", "duration", "supports_streaming", "cover", "start_timestamp"],
   voice_note: ["type", "media", "duration"],
