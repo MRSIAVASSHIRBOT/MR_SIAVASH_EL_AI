@@ -51,6 +51,8 @@ class MemoryD1 {
     this.rates = new Map();
     this.generations = new Map();
     this.conversationReads = 0;
+    this.sharedWidgets = new Map();
+    this.viewerStates = new Map();
   }
 
   prepare(sql) {
@@ -66,8 +68,16 @@ class MemoryD1 {
           sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
           sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
-          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit") ||
+          sql.startsWith("SELECT widget_id, revision, pending_revision FROM native_shared_widgets") ||
+          sql.startsWith("SELECT target_key, viewer_scope, sync_status FROM native_widget_viewer_state")
         ) return { results: [] };
+        if (sql.startsWith("SELECT widget_id, revision, status, cache_time, updated_at FROM native_shared_widgets")) {
+          return { results: [...db.sharedWidgets.values()].map(row => ({
+            widget_id: row.widget_id, revision: row.revision, status: row.status,
+            cache_time: row.cache_time, updated_at: row.updated_at,
+          })) };
+        }
         if (sql.includes("FROM native_public_conversation_messages")) {
           const [scope] = this.values;
           const topicId = this.values.length === 3 ? this.values[1] : 0;
@@ -96,6 +106,68 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("SELECT widget_id, schema_version, revision, public_data")) {
+          return db.sharedWidgets.get(this.values[0]) || null;
+        }
+        if (sql.includes("SELECT pending_revision, pending_public_data")) {
+          const row = db.sharedWidgets.get(this.values[0]);
+          return row && row.lease_token === this.values[1] && row.status === "sync_pending"
+            ? { pending_revision: row.pending_revision, pending_public_data: row.pending_public_data, cache_time: row.cache_time }
+            : null;
+        }
+        if (sql.includes("UPDATE native_shared_widgets SET revision = pending_revision")) {
+          const [now, updatedAt, widgetId, leaseToken, pendingRevision] = this.values;
+          const row = db.sharedWidgets.get(widgetId);
+          if (!row || row.lease_token !== leaseToken || row.pending_revision !== pendingRevision) return null;
+          Object.assign(row, {
+            revision: row.pending_revision, public_data: row.pending_public_data,
+            pending_revision: null, pending_public_data: null, status: "active",
+            lease_token: null, lease_until: 0, last_error: null,
+            last_edit_at: now, updated_at: updatedAt,
+          });
+          return { revision: row.revision };
+        }
+        if (sql.includes("UPDATE native_shared_widgets SET lease_token = ?, lease_until = ?, pending_revision")) {
+          const [leaseToken, leaseUntil, pendingRevision, pendingData, widgetId, expectedRevision, now] = this.values;
+          const row = db.sharedWidgets.get(widgetId);
+          if (!row || row.revision !== expectedRevision || row.status !== "active" || row.lease_until > now) return null;
+          Object.assign(row, {
+            lease_token: leaseToken, lease_until: leaseUntil,
+            pending_revision: pendingRevision, pending_public_data: pendingData,
+            status: "sync_pending", last_error: null,
+          });
+          return { widget_id: widgetId };
+        }
+        if (sql.includes("UPDATE native_shared_widgets SET lease_token = ?, lease_until = ?")) {
+          const [leaseToken, leaseUntil, widgetId, now] = this.values;
+          const row = db.sharedWidgets.get(widgetId);
+          if (!row || row.status !== "sync_pending" || row.lease_until > now) return null;
+          row.lease_token = leaseToken; row.lease_until = leaseUntil;
+          return { widget_id: widgetId };
+        }
+        if (sql.includes("UPDATE native_shared_widgets SET status = ?")) {
+          const [status, updatedAt, widgetId] = this.values;
+          const row = db.sharedWidgets.get(widgetId);
+          if (!row || row.status === "sync_pending") return null;
+          row.status = status; row.updated_at = updatedAt;
+          return { widget_id: widgetId };
+        }
+        if (sql.includes("INSERT INTO native_widget_viewer_state")) {
+          const [targetKey, widgetId, viewerScope, revision, chatData, updatedAt] = this.values;
+          const current = db.viewerStates.get(targetKey);
+          if (current && current.viewer_scope !== viewerScope) return null;
+          db.viewerStates.set(targetKey, {
+            target_key: targetKey, widget_id: widgetId, viewer_scope: viewerScope,
+            schema_version: 1, revision, chat_data: chatData,
+            sync_status: "pending", updated_at: updatedAt,
+          });
+          return { target_key: targetKey };
+        }
+        if (sql.includes("SELECT widget_id, revision, chat_data, sync_status FROM native_widget_viewer_state")) {
+          const [targetKey, viewerScope] = this.values;
+          const row = db.viewerStates.get(targetKey);
+          return row && row.viewer_scope === viewerScope ? row : null;
+        }
         if (sql.includes("SELECT state FROM native_generation_controls")) {
           const [scope, chatId, threadId, draftId, expiresAfter] = this.values;
           const row = db.generations.get(scope + ":" + chatId + ":" + threadId + ":" + draftId);
@@ -151,6 +223,34 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_shared_widgets")) {
+          const [widgetId, publicData, createdAt, updatedAt] = this.values;
+          db.sharedWidgets.set(widgetId, {
+            widget_id: widgetId, owner_scope: "owner", schema_version: 1, revision: 1,
+            public_data: publicData, cache_time: 30, status: "active",
+            lease_token: null, lease_until: 0, pending_revision: null,
+            pending_public_data: null, last_error: null, last_edit_at: 0,
+            created_at: createdAt, updated_at: updatedAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("UPDATE native_shared_widgets SET lease_token = NULL, lease_until = 0")) {
+          const [lastError, widgetId, leaseToken] = this.values;
+          const row = db.sharedWidgets.get(widgetId);
+          if (row && row.lease_token === leaseToken) {
+            row.lease_token = null; row.lease_until = 0;
+            row.status = "sync_pending"; row.last_error = lastError;
+          }
+          return { meta: { changes: row ? 1 : 0 } };
+        }
+        if (sql.includes("UPDATE native_widget_viewer_state SET sync_status = 'synced'")) {
+          const [targetKey, viewerScope, revision] = this.values;
+          const row = db.viewerStates.get(targetKey);
+          if (row && row.viewer_scope === viewerScope && (revision === undefined || row.revision === revision)) {
+            row.sync_status = "synced";
+          }
+          return { meta: { changes: row ? 1 : 0 } };
+        }
         if (sql.includes("INSERT INTO native_generation_controls")) {
           const [scope, chatId, threadId, draftId, expiresAt, createdAt, updatedAt] = this.values;
           const key = scope + ":" + chatId + ":" + threadId + ":" + draftId;
