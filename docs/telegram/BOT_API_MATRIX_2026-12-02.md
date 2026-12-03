@@ -125,7 +125,7 @@ Official Mini App reference: https://core.telegram.org/bots/webapps
 
 The branch contains these source changes:
 1. Native Rich Message buttons and structured profile, statistics, search, group and sticker reports, with a plain-text fallback.
-2. Callback routing for private-message callbacks and `inline_message_id`, plus owner-only `/callbackmode` with Bot API read-back.
+2. Callback routing for private-message callbacks and `inline_message_id`; the handler validates required `chat_instance`, bounded callback data, numeric `update_id`, and exactly one valid origin context. Owner-only `/callbackmode` includes Bot API read-back.
 3. Ephemeral media send/edit/delete primitives and inline ephemeral markup editing. Test coverage validates payload shape; test-bot delivery is still outstanding.
 4. Shared Widget creation, resend and public-data editing commands, plus stateless `shared_widget_query` handling. Forwarded-widget acceptance is test-server-only.
 5. Media-aware `/pollmedia JSON` and `/quizmedia JSON` parsing and idempotent sendPoll payload generation.
