@@ -3871,18 +3871,33 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
     ["elai:privacy", "/history"],
     ["elai:help", "/help"],
   ]);
-  const command = routes.get(callback.data);
-  const userId = Number(callback.from?.id);
+  const callbackData = callback.data;
+  const hasGameShortName = callback.game_short_name !== undefined;
+  const validCallbackData = !hasGameShortName &&
+    typeof callbackData === "string" && callbackData.length > 0 &&
+    new TextEncoder().encode(callbackData).byteLength <= 64;
+  const command = validCallbackData ? routes.get(callbackData) : undefined;
+  const userId = callback.from?.id;
   const inlineMessageId = callback.inline_message_id;
-  const isInlineCallback = typeof inlineMessageId === "string" &&
-    inlineMessageId.length > 0 && inlineMessageId.length <= 256 &&
-    !/[\s\u0000-\u001f\u007f]/.test(inlineMessageId);
+  const hasInlineMessageId = inlineMessageId !== undefined;
+  const hasOriginMessage = callback.message !== undefined && callback.message !== null;
+  const isInlineCallback = hasInlineMessageId &&
+    typeof inlineMessageId === "string" && inlineMessageId.length > 0 &&
+    inlineMessageId.length <= 256 &&
+    !/[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId);
   const chat = isInlineCallback ? { id: userId, type: "private" } : callback.message?.chat;
   const validCallbackId = typeof callback.id === "string" && callback.id.length > 0 &&
-    callback.id.length <= 256 && !/[\s\u0000-\u001f\u007f]/.test(callback.id);
+    callback.id.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(callback.id);
+  const validChatInstance = typeof callback.chat_instance === "string" &&
+    callback.chat_instance.length > 0 && callback.chat_instance.length <= 256 &&
+    !/[\\u0000-\\u001f\\u007f]/.test(callback.chat_instance);
+  const validUpdateId = Number.isSafeInteger(update.update_id) && update.update_id >= 0;
+  const validOrigin = hasInlineMessageId
+    ? isInlineCallback && !hasOriginMessage
+    : hasOriginMessage && chat?.type === "private" && Number(chat.id) === userId;
 
-  if (!command || !validCallbackId || !Number.isSafeInteger(userId) || userId <= 0 ||
-      (isInlineCallback ? !inlineMessageId : chat?.type !== "private" || Number(chat.id) !== userId)) {
+  if (!command || !validCallbackId || !validChatInstance || !validUpdateId ||
+      !Number.isSafeInteger(userId) || userId <= 0 || !validOrigin) {
     if (validCallbackId) {
       await callTelegramLookupApi(env, "answerCallbackQuery", {
         callback_query_id: callback.id,
@@ -3895,7 +3910,7 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
 
   await callTelegramLookupApi(env, "answerCallbackQuery", { callback_query_id: callback.id }, deps);
   return handleNativeTelegramUpdate(env, {
-    update_id: Number.isSafeInteger(update.update_id) ? update.update_id : 0,
+    update_id: update.update_id,
     message: {
       text: command,
       from: callback.from,
