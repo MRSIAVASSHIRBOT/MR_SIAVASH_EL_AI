@@ -14,9 +14,18 @@ CREATE TABLE IF NOT EXISTS native_shared_widgets (
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived', 'sync_pending')),
     lease_token TEXT,
     lease_until INTEGER NOT NULL DEFAULT 0 CHECK (lease_until >= 0),
+    pending_revision INTEGER CHECK (pending_revision IS NULL OR pending_revision > revision),
+    pending_public_data TEXT CHECK (
+        pending_public_data IS NULL OR length(CAST(pending_public_data AS BLOB)) <= 1024
+    ),
+    last_error TEXT CHECK (last_error IS NULL OR length(last_error) <= 256),
     last_edit_at INTEGER NOT NULL DEFAULT 0 CHECK (last_edit_at >= 0),
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    CHECK (
+        (pending_revision IS NULL AND pending_public_data IS NULL)
+        OR (pending_revision IS NOT NULL AND pending_public_data IS NOT NULL)
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_native_shared_widgets_status_updated
@@ -37,6 +46,7 @@ CREATE TABLE IF NOT EXISTS native_widget_viewer_state (
     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
     chat_data TEXT NOT NULL DEFAULT '{}'
         CHECK (length(CAST(chat_data AS BLOB)) <= 1024),
+    sync_status TEXT NOT NULL DEFAULT 'synced' CHECK (sync_status IN ('pending', 'synced')),
     updated_at INTEGER NOT NULL,
     CHECK (widget_id IS NULL OR (length(widget_id) BETWEEN 1 AND 256 AND widget_id NOT GLOB '*[^A-Za-z0-9_-]*'))
 );
