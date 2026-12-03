@@ -8,7 +8,8 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "sendSharedWidget", "editSharedWidgetData", "editMessageWidgetData", "editMessageReplyMarkup", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendPhoto", "sendVideo", "sendAnimation", "sendAudio", "sendDocument", "sendLivePhoto", "sendSticker", "sendLocation", "sendVenue", "sendContact", "sendVoice", "sendVideoNote", "sendRichMessage", "sendRichMessageDraft", "editEphemeralMessageText", "editEphemeralMessageMedia", "editEphemeralMessageCaption", "editEphemeralMessageReplyMarkup", "deleteEphemeralMessage"]);
+import { normalizeNativeRichMessage } from "./rich_message.js";
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "sendSharedWidget", "editSharedWidgetData", "editMessageWidgetData", "editMessageReplyMarkup", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendPhoto", "sendVideo", "sendAnimation", "sendAudio", "sendDocument", "sendLivePhoto", "sendSticker", "sendLocation", "sendVenue", "sendContact", "sendVoice", "sendVideoNote", "sendRichMessage", "sendRichMessageDraft", "editMessageText", "editEphemeralMessageText", "editEphemeralMessageMedia", "editEphemeralMessageCaption", "editEphemeralMessageReplyMarkup", "deleteEphemeralMessage"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
@@ -1488,13 +1489,75 @@ async function reply(env, chatId, text, deps, replyMarkup = undefined, parseMode
   );
 }
 
+function validateNativeRichChatId(value) {
+  return (Number.isSafeInteger(value) && value !== 0) ||
+    (typeof value === "string" && value.length > 0 && value.length <= 128 &&
+      (/^-?\\d{1,20}$/.test(value) || /^@[A-Za-z0-9_]{5,32}$/.test(value)));
+}
+
+export async function sendNativeRichMessage(env, target, richMessage, options = {}, deps = {}) {
+  if (!target || typeof target !== "object" || Array.isArray(target) ||
+      !options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("rich_message_target_invalid");
+  }
+  const callbackQueryId = target.callbackQueryId;
+  const chatId = target.chatId;
+  const hasCallback = typeof callbackQueryId === "string" &&
+    callbackQueryId.length > 0 && callbackQueryId.length <= 256 &&
+    !/[\\s\\u0000-\\u001f\\u007f]/.test(callbackQueryId);
+  const hasChat = validateNativeRichChatId(chatId);
+  if (hasCallback === hasChat || (target.callbackQueryId !== undefined && !hasCallback) ||
+      (target.chatId !== undefined && !hasChat)) {
+    throw new Error("rich_message_target_ambiguous");
+  }
+  const payload = {
+    ...(hasChat ? { chat_id: chatId } : {}),
+    ...(Number.isSafeInteger(target.messageThreadId) && target.messageThreadId > 0
+      ? { message_thread_id: target.messageThreadId }
+      : {}),
+    ...(hasCallback
+      ? { ephemeral_message_parameters: { callback_query_id: callbackQueryId } }
+      : {}),
+    rich_message: normalizeNativeRichMessage(richMessage),
+    ...(options.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
+    ...(options.disableNotification === true ? { disable_notification: true } : {}),
+    ...(options.protectContent === true ? { protect_content: true } : {}),
+  };
+  return callTelegramLookupApi(env, "sendRichMessage", payload, deps);
+}
+
+export async function editNativeRichMessage(env, target, richMessage, options = {}, deps = {}) {
+  if (!target || typeof target !== "object" || Array.isArray(target) ||
+      !options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("rich_message_edit_target_invalid");
+  }
+  const inlineMessageId = target.inlineMessageId;
+  const chatId = target.chatId;
+  const messageId = target.messageId;
+  const inlineTarget = typeof inlineMessageId === "string" && inlineMessageId.length > 0 &&
+    inlineMessageId.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId);
+  const chatTarget = validateNativeRichChatId(chatId) &&
+    Number.isSafeInteger(messageId) && messageId > 0;
+  if (inlineTarget === chatTarget ||
+      (target.inlineMessageId !== undefined && !inlineTarget) ||
+      (target.chatId !== undefined && !validateNativeRichChatId(chatId)) ||
+      (target.messageId !== undefined && (!Number.isSafeInteger(messageId) || messageId <= 0))) {
+    throw new Error("rich_message_edit_target_ambiguous");
+  }
+  return callTelegramLookupApi(env, "editMessageText", {
+    ...(inlineTarget ? { inline_message_id: inlineMessageId } : { chat_id: chatId, message_id: messageId }),
+    rich_message: normalizeNativeRichMessage(richMessage),
+    ...(options.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
+  }, deps);
+}
+
 async function sendRichHtml(env, chatId, html, deps, replyMarkup = undefined) {
   const payload = {
     ...(!deps?.ephemeralCallbackQueryId ? { chat_id: chatId } : {}),
     ...(Number.isSafeInteger(deps?.messageThreadId) && deps.messageThreadId > 0
       ? { message_thread_id: deps.messageThreadId }
       : {}),
-    rich_message: { html: String(html).slice(0, 28000), is_rtl: true },
+    rich_message: normalizeNativeRichMessage({ html: String(html).slice(0, 28000), is_rtl: true }),
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     ...(deps?.ephemeralMessageParameters
       ? { ephemeral_message_parameters: deps.ephemeralMessageParameters }
