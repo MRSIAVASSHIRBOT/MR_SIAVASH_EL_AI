@@ -3031,13 +3031,15 @@ test("owner invite service events are stored once and visible only in the owner'
 test("owner invite events fail closed when native storage is unavailable", async () => {
   const env = environment();
   delete env.NATIVE_DB;
-  const result = await handleNativeTelegramUpdate(env, {
-    update_id: 9520,
-    message: {
-      from: { id: 987654321 },
-      chat: { id: 987654321, type: "private" },
-      write_access_allowed: { inviter: { id: OWNER_ID } },
-    },
-  });
-  assert.equal(result.status, "owner_invite_audit_unavailable");
+  await assert.rejects(
+    () => handleNativeTelegramUpdate(env, {
+      update_id: 9520,
+      message: {
+        from: { id: 987654321 },
+        chat: { id: 987654321, type: "private" },
+        write_access_allowed: { inviter: { id: OWNER_ID } },
+      },
+    }),
+    /owner_invite_audit_storage_unavailable/,
+  );
 });
