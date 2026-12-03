@@ -35,6 +35,8 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_topic_delete_confirmations",
             "native_generation_controls",
             "native_bot_invite_audit",
+            "native_shared_widgets",
+            "native_widget_viewer_state",
         }
 
         indexes = {
@@ -59,6 +61,8 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_topic_delete_confirmations_expiry",
             "idx_native_generation_controls_expiry",
             "idx_native_bot_invite_audit_inviter_created",
+            "idx_native_shared_widgets_status_updated",
+            "idx_native_widget_viewer_state_scope_updated",
         }
 
         database.execute(
@@ -236,7 +240,7 @@ def test_public_conversation_history_is_opt_in_user_scoped_and_ciphertext_only()
 def test_public_rate_limit_migration_preserves_owner_counter_and_allows_scoped_users():
     with sqlite3.connect(":memory:") as database:
         first = MIGRATION_DIR / "0001_native_runtime.sql"
-        second = MIGRATION_DIR / "0002_public_user_rate_limits.sql"
+        second = MIGRATION_DIR / "0002z_public_user_rate_limits.sql"
         database.executescript(first.read_text(encoding="utf-8"))
         database.execute(
             "INSERT INTO native_rate_limits (owner_scope, window_start, request_count) VALUES (?, ?, ?)",
@@ -534,3 +538,81 @@ def test_bot_invite_audit_is_minimal_private_and_update_idempotent():
             "WHERE update_id = ?",
             (9001,),
         ).fetchone() == (987654321, 123456789)
+
+
+def test_shared_widget_state_is_versioned_bounded_and_viewer_isolated():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        shared = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_shared_widgets)")
+        }
+        assert shared == {
+            "widget_id", "owner_scope", "schema_version", "revision", "public_data",
+            "cache_time", "status", "lease_token", "lease_until", "pending_revision",
+            "pending_public_data", "last_error", "last_edit_at", "created_at", "updated_at",
+        }
+
+        viewer = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_widget_viewer_state)")
+        }
+        assert viewer == {
+            "target_key", "widget_id", "viewer_scope", "schema_version", "revision",
+            "chat_data", "sync_status", "updated_at",
+        }
+
+        database.execute(
+            "INSERT INTO native_shared_widgets "
+            "(widget_id, owner_scope, public_data, created_at, updated_at) "
+            "VALUES (?, 'owner', ?, 100, 100)",
+            ("widget-12345678", '{"schema_version":1,"revision":1,"message":"public"}'),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_shared_widgets "
+                "(widget_id, owner_scope, public_data, created_at, updated_at) "
+                "VALUES (?, 'other', '{}', 100, 100)",
+                ("widget-22345678",),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_shared_widgets "
+                "(widget_id, owner_scope, public_data, created_at, updated_at) "
+                "VALUES (?, 'owner', ?, 100, 100)",
+                ("widget-too-large", "x" * 1025),
+            )
+
+        database.execute(
+            "INSERT INTO native_widget_viewer_state "
+            "(target_key, widget_id, viewer_scope, revision, chat_data, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("v1:" + "a" * 64, "widget-12345678", "user:123456789", 1, '{"liked":true}', 100),
+        )
+        # A second viewer gets a separate key/row for the same widget message.
+        database.execute(
+            "INSERT INTO native_widget_viewer_state "
+            "(target_key, widget_id, viewer_scope, revision, chat_data, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("v1:" + "b" * 64, "widget-12345678", "user:987654321", 1, '{"liked":false}', 100),
+        )
+        assert database.execute(
+            "SELECT COUNT(*) FROM native_widget_viewer_state WHERE widget_id = ?",
+            ("widget-12345678",),
+        ).fetchone() == (2,)
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_widget_viewer_state "
+                "(target_key, widget_id, viewer_scope, revision, chat_data, updated_at) "
+                "VALUES (?, ?, 'user:123456789', 1, ?, 100)",
+                ("v1:" + "c" * 64, "widget-12345678", "x" * 1025),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_widget_viewer_state "
+                "(target_key, widget_id, viewer_scope, revision, chat_data, updated_at) "
+                "VALUES (?, ?, 'user:0', 1, '{}', 100)",
+                ("v1:" + "d" * 64, "widget-12345678"),
+            )
