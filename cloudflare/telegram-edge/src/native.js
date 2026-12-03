@@ -2524,6 +2524,136 @@ async function handlePublicHistoryCommand(env, message, deps, nowMs) {
 }
 
 
+async function hashNativeWidgetTarget(value) {
+  const digest = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  ));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function parseNativeWidgetChatData(value) {
+  if (typeof value !== "string" || new TextEncoder().encode(value).byteLength > 1024) return null;
+  try {
+    const parsed = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return {
+      liked: parsed.liked === true,
+      bookmarked: parsed.bookmarked === true,
+      revision: Number.isSafeInteger(parsed.revision) && parsed.revision >= 1 ? parsed.revision : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function applyNativeWidgetViewerAction(env, query, deps = {}) {
+  // chat_data is per original message, but this feature is deliberately limited
+  // to a private chat so one viewer cannot overwrite another viewer's group state.
+  if (!Number.isSafeInteger(query.chatId) || !Number.isSafeInteger(query.messageId)) {
+    return {
+      title: "حالت این درخواست پشتیبانی نمی‌شود",
+      lines: ["ویرایش دادهٔ شخصی فقط برای ویجت اصلی در گفت‌وگوی خصوصی فعال است."],
+    };
+  }
+  const viewerScope = "user:" + String(query.userId);
+  const targetKey = "v1:" + await hashNativeWidgetTarget(
+    "private:" + String(query.chatId) + ":" + String(query.messageId) + ":" + viewerScope,
+  );
+  let stored = await env.NATIVE_DB.prepare(
+    "SELECT widget_id, revision, chat_data, sync_status FROM native_widget_viewer_state WHERE target_key = ? AND viewer_scope = ?",
+  ).bind(targetKey, viewerScope).first();
+
+  // Repair a previously staged state before applying another viewer action.
+  if (stored?.sync_status === "pending") {
+    const pendingPayload = {
+      chat_id: query.chatId,
+      message_id: query.messageId,
+      chat_data: stored.chat_data,
+    };
+    try {
+      await callTelegramLookupApi(env, "editMessageWidgetData", pendingPayload, deps);
+    } catch (error) {
+      if (!String(error?.message || error).toLowerCase().includes("message is not modified")) throw error;
+    }
+    await env.NATIVE_DB.prepare(
+      "UPDATE native_widget_viewer_state SET sync_status = 'synced' WHERE target_key = ? AND viewer_scope = ?",
+    ).bind(targetKey, viewerScope).run();
+    stored.sync_status = "synced";
+  }
+
+  const previous = parseNativeWidgetChatData(stored?.chat_data) || {
+    liked: false,
+    bookmarked: false,
+    revision: Number.isSafeInteger(stored?.revision) ? stored.revision : 0,
+  };
+  const next = {
+    schema_version: 1,
+    revision: previous.revision + 1,
+    liked: previous.liked,
+    bookmarked: previous.bookmarked,
+  };
+  if (query.action === "viewer:like") next.liked = !previous.liked;
+  else if (query.action === "viewer:bookmark") next.bookmarked = !previous.bookmarked;
+  else if (query.action === "viewer:clear") {
+    next.liked = false;
+    next.bookmarked = false;
+  } else {
+    throw new Error("widget_viewer_action_invalid");
+  }
+  const chatData = JSON.stringify(next);
+  if (new TextEncoder().encode(chatData).byteLength > 1024) {
+    throw new Error("widget_viewer_state_too_large");
+  }
+
+  const nowSeconds = Math.floor((typeof deps.now === "function" ? deps.now() : Date.now()) / 1000);
+  const staged = await env.NATIVE_DB.prepare(
+    "INSERT INTO native_widget_viewer_state " +
+    "(target_key, widget_id, viewer_scope, schema_version, revision, chat_data, sync_status, updated_at) " +
+    "VALUES (?, ?, ?, 1, ?, ?, 'pending', ?) " +
+    "ON CONFLICT(target_key) DO UPDATE SET widget_id = excluded.widget_id, " +
+    "schema_version = excluded.schema_version, revision = excluded.revision, " +
+    "chat_data = excluded.chat_data, sync_status = 'pending', updated_at = excluded.updated_at " +
+    "WHERE native_widget_viewer_state.viewer_scope = excluded.viewer_scope " +
+    "RETURNING target_key",
+  ).bind(
+    targetKey,
+    query.widgetId,
+    viewerScope,
+    next.revision,
+    chatData,
+    nowSeconds,
+  ).first();
+  if (!staged) throw new Error("widget_viewer_state_scope_conflict");
+
+  try {
+    await callTelegramLookupApi(env, "editMessageWidgetData", {
+      chat_id: query.chatId,
+      message_id: query.messageId,
+      chat_data: chatData,
+    }, deps);
+    await env.NATIVE_DB.prepare(
+      "UPDATE native_widget_viewer_state SET sync_status = 'synced' " +
+      "WHERE target_key = ? AND viewer_scope = ? AND revision = ?",
+    ).bind(targetKey, viewerScope, next.revision).run();
+  } catch (error) {
+    if (!String(error?.message || error).toLowerCase().includes("message is not modified")) throw error;
+    await env.NATIVE_DB.prepare(
+      "UPDATE native_widget_viewer_state SET sync_status = 'synced' " +
+      "WHERE target_key = ? AND viewer_scope = ? AND revision = ?",
+    ).bind(targetKey, viewerScope, next.revision).run();
+  }
+
+  return {
+    title: "وضعیت شخصی ویجت ذخیره شد",
+    lines: [
+      "نشان پسندیدن: " + (next.liked ? "فعال" : "خاموش"),
+      "ذخیره‌شده: " + (next.bookmarked ? "بله" : "خیر"),
+      "نسخهٔ داده: " + String(next.revision),
+    ],
+  };
+}
+
 async function handleNativeWidgetQuery(env, update, deps = {}) {
   const query = authorizeNativeWidgetQuery(update);
   if (!query) return { status: "widget_query_ignored" };
@@ -2535,7 +2665,9 @@ async function handleNativeWidgetQuery(env, update, deps = {}) {
   };
   let response = { title: "مرکز هوشمند", lines: ["درخواست پردازش شد."] };
   try {
-    if (query.action === "profile") {
+    if (query.action.startsWith("viewer:")) {
+      response = await applyNativeWidgetViewerAction(env, query, deps);
+    } else if (query.action === "profile") {
       response = {
         title: "👤 پروفایل کاربری",
         lines: [
