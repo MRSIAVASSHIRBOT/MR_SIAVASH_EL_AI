@@ -3884,13 +3884,13 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
   const isInlineCallback = hasInlineMessageId &&
     typeof inlineMessageId === "string" && inlineMessageId.length > 0 &&
     inlineMessageId.length <= 256 &&
-    !/[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId);
+    !/[\s\u0000-\u001f\u007f]/.test(inlineMessageId);
   const chat = isInlineCallback ? { id: userId, type: "private" } : callback.message?.chat;
   const validCallbackId = typeof callback.id === "string" && callback.id.length > 0 &&
-    callback.id.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(callback.id);
+    callback.id.length <= 256 && !/[\s\u0000-\u001f\u007f]/.test(callback.id);
   const validChatInstance = typeof callback.chat_instance === "string" &&
     callback.chat_instance.length > 0 && callback.chat_instance.length <= 256 &&
-    !/[\\u0000-\\u001f\\u007f]/.test(callback.chat_instance);
+    !/[\u0000-\u001f\u007f]/.test(callback.chat_instance);
   const validUpdateId = Number.isSafeInteger(update.update_id) && update.update_id >= 0;
   const validOrigin = hasInlineMessageId
     ? isInlineCallback && !hasOriginMessage
