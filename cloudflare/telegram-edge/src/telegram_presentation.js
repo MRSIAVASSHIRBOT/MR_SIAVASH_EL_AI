@@ -84,6 +84,49 @@ if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function"
 </script></body></html>`;
 }
 
+export function buildSharedDashboardWidgetHtml() {
+  // Shared widgets expose publicData to every forward; never embed account data here.
+  return String.raw`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{color-scheme:dark;--bg:var(--tg-theme-bg-color,#111820);--card:var(--tg-theme-secondary-bg-color,#1b2630);--text:var(--tg-theme-text-color,#f3f6fa);--muted:var(--tg-theme-hint-color,#9ba9b7);--accent:#69d5d0;--line:rgba(255,255,255,.1)}
+*{box-sizing:border-box}body{margin:0;padding:12px;background:radial-gradient(ellipse at 12% 0%,rgba(54,159,153,.2),transparent 44%),var(--bg);color:var(--text);font:14px/1.7 system-ui,sans-serif}
+main{border:1px solid var(--line);border-radius:22px;padding:16px;background:linear-gradient(145deg,rgba(40,58,66,.96),rgba(22,31,40,.96));box-shadow:0 12px 32px rgba(0,0,0,.24)}
+header{display:flex;align-items:center;gap:12px}.logo{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#62d4c8,#398b9c 55%,#477fc2);color:#07191d;font-size:20px;font-weight:900}h1{font-size:16px;margin:0}small,.muted{color:var(--muted)}
+.card{margin-top:16px;padding:14px;border:1px solid rgba(105,213,208,.2);border-radius:16px;background:rgba(105,213,208,.07)}.caption{font-size:11px;color:var(--muted)}.message{font-size:15px;font-weight:750;margin:7px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+button{width:100%;margin-top:12px;padding:11px;border:1px solid rgba(105,213,208,.24);border-radius:13px;background:rgba(105,213,208,.12);color:var(--text);font:inherit;font-weight:700}
+.status{margin-top:10px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between}
+</style><body><main><header><div class="logo">EL</div><div><h1>MR_SIAVASH_EL_AI</h1><small>ویجت اشتراکی و همگام‌شونده</small></div></header>
+<section class="card"><div class="caption">اطلاعیهٔ عمومی · برای همهٔ نسخه‌ها یکسان</div><div class="message" id="message">در حال دریافت دادهٔ عمومی…</div><div class="caption" id="revision">نسخهٔ داده: —</div></section>
+<button id="refresh" type="button">↻ دریافت آخرین وضعیت</button><div class="status"><span>حالت اشتراکی</span><span id="status">آماده</span></div>
+</main><script>
+(function(){
+"use strict";
+var message=document.getElementById("message"),revision=document.getElementById("revision"),status=document.getElementById("status");
+function render(raw){
+ var value=raw;
+ if(typeof raw==="string"){try{value=JSON.parse(raw);}catch(_){value={message:raw};}}
+ if(!value||typeof value!=="object"||Array.isArray(value))value={};
+ message.textContent=typeof value.message==="string"?value.message:"وضعیت عمومی ثبت نشده است.";
+ revision.textContent="نسخهٔ داده: "+String(Number.isSafeInteger(value.revision)?value.revision:"—");
+}
+function read(){try{render(TelegramWidget.publicData||"{}");}catch(_){render("{}");}}
+function refresh(){
+ status.textContent="در حال دریافت…";
+ TelegramWidget.request("refresh").then(function(answer){
+  try{var value=JSON.parse(answer.result||"{}");render(value.public_data||"{}");status.textContent="بروزرسانی شد";}
+  catch(_){status.textContent="پاسخ معتبر نبود";}
+ },function(error){status.textContent=error&&error.name==="WidgetRequestError"?"درخواست پذیرفته نشد":"ارتباط برقرار نشد";});
+}
+document.getElementById("refresh").addEventListener("click",refresh);
+if(typeof TelegramWidget!=="undefined"){
+ if(typeof TelegramWidget.watchPublicData==="function")TelegramWidget.watchPublicData();
+ if(typeof TelegramWidget.onEvent==="function")TelegramWidget.onEvent("publicDataChanged",read);
+ if(typeof TelegramWidget.ready==="function")TelegramWidget.ready();
+}
+read();
+})();
+</script></body></html>`;
+}
+
 export function buildDashboardFallbackHtml() {
   return [
     "<h1>✨ MR_SIAVASH_EL_AI</h1>",
