@@ -685,7 +685,8 @@ function validateTelegramEnvironment(env) {
     return "Telegram bot credentials are missing";
   }
   if (!getTelegramWebhookUrl(env)) return "Telegram webhook URL is invalid";
-  if (!env.DB || typeof env.DB.prepare !== "function") return "D1 database binding is missing";
+  const updateDb = env.TELEGRAM_RUNTIME_MODE === "native" ? env.NATIVE_DB : env.DB;
+  if (!updateDb || typeof updateDb.prepare !== "function") return "D1 database binding is missing";
   if (!/^\d{1,20}$/.test(String(env.ALLOWED_TELEGRAM_USER_ID || ""))) return "Owner Telegram ID is invalid";
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(String(env.TELEGRAM_WEBHOOK_SECRET))) return "Telegram webhook secret format is invalid";
   return null;
@@ -724,26 +725,43 @@ function validateNativeEnvironment(env) {
   return null;
 }
 
+function getUpdateDatabase(env) {
+  return env.TELEGRAM_RUNTIME_MODE === "native" ? env.NATIVE_DB : env.DB;
+}
+
+function getUpdateTableName(env) {
+  return env.TELEGRAM_RUNTIME_MODE === "native"
+    ? "native_processed_updates"
+    : "telegram_processed_updates";
+}
+
 async function claimUpdate(env, updateId) {
-  const result = await env.DB.prepare(
-    "INSERT INTO telegram_processed_updates (update_id, state, lease_until, processed_at) VALUES (?, 'processing', unixepoch()+15, NULL) ON CONFLICT(update_id) DO UPDATE SET state='processing', lease_until=unixepoch()+15 WHERE telegram_processed_updates.state != 'done' AND telegram_processed_updates.lease_until < unixepoch() RETURNING update_id",
+  const db = getUpdateDatabase(env);
+  if (!db || typeof db.prepare !== "function") throw new Error("telegram_update_database_missing");
+  const table = getUpdateTableName(env);
+  const result = await db.prepare(
+    `INSERT INTO ${table} (update_id, state, lease_until, processed_at) VALUES (?, 'processing', unixepoch()+15, NULL) ON CONFLICT(update_id) DO UPDATE SET state='processing', lease_until=unixepoch()+15 WHERE ${table}.state != 'done' AND ${table}.lease_until < unixepoch() RETURNING update_id`,
   ).bind(updateId).first();
   if (result) return "claimed";
-  const existing = await env.DB.prepare(
-    "SELECT state FROM telegram_processed_updates WHERE update_id = ?",
-  ).bind(updateId).first();
+  const existing = await db.prepare(`SELECT state FROM ${table} WHERE update_id = ?`).bind(updateId).first();
   return existing?.state === "done" ? "done" : "busy";
 }
 
 async function completeUpdate(env, updateId) {
-  await env.DB.prepare(
-    "UPDATE telegram_processed_updates SET state='done', lease_until=0, processed_at=unixepoch() WHERE update_id=?",
+  const db = getUpdateDatabase(env);
+  if (!db || typeof db.prepare !== "function") throw new Error("telegram_update_database_missing");
+  const table = getUpdateTableName(env);
+  await db.prepare(
+    `UPDATE ${table} SET state='done', lease_until=0, processed_at=unixepoch() WHERE update_id=?`,
   ).bind(updateId).run();
 }
 
 async function releaseUpdate(env, updateId) {
-  await env.DB.prepare(
-    "UPDATE telegram_processed_updates SET state='retry', lease_until=unixepoch() WHERE update_id=? AND state='processing'",
+  const db = getUpdateDatabase(env);
+  if (!db || typeof db.prepare !== "function") throw new Error("telegram_update_database_missing");
+  const table = getUpdateTableName(env);
+  await db.prepare(
+    `UPDATE ${table} SET state='retry', lease_until=unixepoch() WHERE update_id=? AND state='processing'`,
   ).bind(updateId).run();
 }
 
@@ -1317,6 +1335,14 @@ async function handleNativeBridgeCommand(env, update) {
     if (!mediaMessage) return true;
     // Do not turn arbitrary public media updates into outbound-message work.
     if (!mediaMessage.isOwner || mediaMessage.chatId !== mediaMessage.userId) return true;
+    if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
+      await sendMessage(
+        env,
+        mediaMessage.chatId,
+        "پردازش فایل به اتصال امن Bridge و دیتابیس جداگانه آن نیاز دارد؛ در این محیط Native-only فقط پیام‌ها و قابلیت‌های ابری فعال‌اند.",
+      );
+      return true;
+    }
     return await queueTelegramAttachment(
       env,
       update,
@@ -1672,7 +1698,13 @@ export default {
       if (!constantTimeEqual(authorization, `Bearer ${env.WEBHOOK_SETUP_SECRET}`)) {
         return json({ error: "unauthorized" }, 401);
       }
-      if (validateTelegramEnvironment(env)) return json({ error: "service_not_configured" }, 503);
+      const nativeConfigError = env.TELEGRAM_RUNTIME_MODE === "native"
+        ? validateNativeEnvironment(env)
+        : null;
+      const nativeSchemaReady = env.TELEGRAM_RUNTIME_MODE !== "native" || await checkNativeSchema(env);
+      if (validateTelegramEnvironment(env) || nativeConfigError || !nativeSchemaReady) {
+        return json({ error: "service_not_configured" }, 503);
+      }
       try {
         const info = await registerWebhook(env);
         return json({
@@ -1779,7 +1811,9 @@ export default {
 
   async scheduled(_event, env) {
     console.log(JSON.stringify({ event: "scheduled_handler_started", cron: _event?.cron || null }));
-    if (!env.DB) {
+    const nativeMode = env.TELEGRAM_RUNTIME_MODE === "native";
+    const schedulerDb = nativeMode ? env.NATIVE_DB : env.DB;
+    if (!schedulerDb || typeof schedulerDb.prepare !== "function") {
       console.error(JSON.stringify({ event: "scheduled_handler_missing_d1" }));
       return;
     }
@@ -1791,7 +1825,7 @@ export default {
       return;
     }
     const reminderTick = _event?.cron === "* * * * *";
-    if (!reminderTick) {
+    if (!nativeMode && !reminderTick) {
       await Promise.all([
         env.DB.prepare("DELETE FROM telegram_processed_updates WHERE state='done' AND processed_at < unixepoch()-604800").run(),
         env.DB.prepare("DELETE FROM telegram_jobs WHERE state='done' AND updated_at < unixepoch()-604800").run(),
@@ -1799,7 +1833,7 @@ export default {
         env.DB.prepare("DELETE FROM telegram_audio_choices WHERE expires_at < unixepoch()-604800").run(),
       ]);
     }
-    if (env.TELEGRAM_RUNTIME_MODE === "native") {
+    if (nativeMode) {
       try {
         await runNativeScheduled(env, Date.now(), {}, { cleanup: !reminderTick });
       } catch {
