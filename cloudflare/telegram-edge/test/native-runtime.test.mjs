@@ -69,6 +69,7 @@ class MemoryD1 {
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
           sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
           sql.startsWith("SELECT update_id FROM native_bot_invite_audit") ||
+          sql.startsWith("SELECT update_id, state, lease_until, processed_at FROM native_processed_updates") ||
           sql.startsWith("SELECT widget_id, revision, pending_revision FROM native_shared_widgets") ||
           sql.startsWith("SELECT target_key, viewer_scope, sync_status FROM native_widget_viewer_state")
         ) return { results: [] };
@@ -1540,7 +1541,8 @@ test("private topic manager creates, renames, links and deletes only after expli
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
           sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
-          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")) {
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit") ||
+          sql.startsWith("SELECT update_id, state, lease_until, processed_at FROM native_processed_updates")) {
         return { all: async () => ({ results: [] }) };
       }
       if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
@@ -1684,7 +1686,8 @@ test("public user topic deletion clears only that user's topic archive", async (
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
           sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
-          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")) {
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit") ||
+          sql.startsWith("SELECT update_id, state, lease_until, processed_at FROM native_processed_updates")) {
         return { all: async () => ({ results: [] }) };
       }
       if (sql.startsWith("INSERT INTO native_topic_delete_confirmations")) {
@@ -1886,7 +1889,8 @@ test("private topic settings are owner-only and require the complete topic schem
       if (sql.startsWith("SELECT message_thread_id FROM native_") ||
           sql.startsWith("SELECT confirmation_id FROM native_topic_delete_confirmations") ||
           sql.startsWith("SELECT draft_id FROM native_generation_controls") ||
-          sql.startsWith("SELECT update_id FROM native_bot_invite_audit")) {
+          sql.startsWith("SELECT update_id FROM native_bot_invite_audit") ||
+          sql.startsWith("SELECT update_id, state, lease_until, processed_at FROM native_processed_updates")) {
         return { all: async () => ({ results: [] }) };
       }
       return baseDb.prepare(sql);
