@@ -4,6 +4,12 @@ Status: owner-requested backlog, not a claim that all features are implemented.
 Source: 58-item capability brief and Telegram screenshots, 2026-11-29.
 Canonical runtime: MR_SIAVASH_EL_AI. Private control plane: MR_SIAVASH_HUB_AI. The active portfolio boundary is ADR-0051; MR_SIAVASH_EL_IR_BOT is excluded from active scope.
 
+## Official Telegram API compatibility
+
+The upstream Bot API feature surface is tracked in the dated [Bot API 10.0–10.5 and Mini Apps capability matrix](../telegram/BOT_API_MATRIX_2026-12-02.md). Keep this compatibility register alongside the product backlog, but do not count API methods as separate product capabilities when they implement an existing EL_AI feature.
+
+The official changelog currently lists Bot API 10.5 (2026-11-22) as the latest release available on 2026-12-02. The matrix distinguishes implementation in `main`, tested branch work, partial adapters, explicit opt-in settings, and deferred capabilities that depend on data isolation or Telegram permissions.
+
 ## Architecture
 
 **Portfolio authority:** Accepted [ADR-0051](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/architecture/decisions/ADR-0051-four-product-ecosystem-scope-and-telegram-ownership.md) assigns Telegram transport and user-facing delivery to EL_AI and excludes EL_IR_BOT from active execution. HUB PR [#670](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/pull/670) is an unaccepted proposal and does not change this boundary.

@@ -120,7 +120,7 @@ test("parses regular poll and quiz commands with Telegram bot suffix", () => {
 test("validates Telegram UTF-16 limits and option counts", () => {
   assert.equal(parseNativePollCommand("/poll " + "😀".repeat(150) + " | A ; B").question.length, 300);
   assert.throws(() => parseNativePollCommand("/poll " + "😀".repeat(151) + " | A ; B"));
-  assert.throws(() => parseNativePollCommand("/poll Q? | A"));
+  assert.equal(parseNativePollCommand("/poll Q? | A").options.length, 1);
   assert.throws(() => parseNativePollCommand("/poll Q? | A ; ; B"));
   assert.throws(() => parseNativePollCommand("/poll Q? | " + "x".repeat(101) + " ; B"));
   assert.throws(() => parseNativePollCommand("/poll Q? | " + Array.from({ length: 13 }, (_, index) => "O" + index).join(" ; ")));
@@ -144,7 +144,7 @@ test("sends a native poll once and persists only its digest", async () => {
   assert.deepEqual(calls[0], {
     chat_id: OWNER_ID,
     question: "Best language?",
-    options: ["Python", "Rust"],
+    options: [{ text: "Python" }, { text: "Rust" }],
     type: "regular",
     is_anonymous: true,
     allows_multiple_answers: false,
@@ -177,7 +177,12 @@ test("sends a native quiz with the first option marked correct", async () => {
   );
   assert.equal(result.status, "poll_created");
   assert.equal(calls[0].type, "quiz");
-  assert.equal(calls[0].correct_option_id, 0);
+  assert.deepEqual(calls[0].options, [
+    { text: "4" },
+    { text: "5" },
+    { text: "3" },
+  ]);
+  assert.deepEqual(calls[0].correct_option_ids, [0]);
   assert.equal(calls[0].allows_multiple_answers, false);
 });
 
@@ -317,4 +322,171 @@ test("owner help lists native poll and quiz commands", async () => {
   assert.equal(result.status, "replied");
   assert.ok(sent[0].includes("/poll پرسش | گزینه ۱ ; گزینه ۲"));
   assert.ok(sent[0].includes("/quiz پرسش | پاسخ درست ; گزینه دیگر"));
+  assert.ok(sent[0].includes("/botinvite"));
+  assert.ok(sent[0].includes("/inviteaudit"));
+});
+
+
+test("poll media validation rejects fields unsupported by the selected InputMedia type", () => {
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [
+      { text: "گزینهٔ یک", media: { type: "photo", media: "telegram-photo-id", duration: 12 } },
+      { text: "گزینهٔ دو" },
+    ],
+    correct_option_ids: [0],
+  })), /رسانه گزینهٔ نظرسنجی معتبر نیست/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+    media: {
+      type: "audio",
+      media: "telegram-audio-id",
+      show_caption_above_media: true,
+    },
+  })), /رسانهٔ توضیح نظرسنجی معتبر نیست/);
+
+  const validVideo = parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+    media: {
+      type: "video",
+      media: "telegram-video-id",
+      width: 1280,
+      height: 720,
+      duration: 20,
+      supports_streaming: true,
+      cover: "telegram-cover-id",
+      start_timestamp: 2,
+    },
+  }));
+  assert.equal(validVideo.media.supports_streaming, true);
+  assert.equal(validVideo.media.cover, "telegram-cover-id");
+});
+
+
+test("poll media rejects unsupported fields instead of silently discarding them", () => {
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [
+      { text: "الف", media: { type: "photo", media: "telegram-photo-id", unrecognized_flag: true } },
+      { text: "ب" },
+    ],
+  })), /رسانه گزینهٔ نظرسنجی معتبر نیست/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+    media: { type: "location", latitude: 35.7, longitude: 51.4, heading: 90 },
+  })), /رسانهٔ توضیح نظرسنجی معتبر نیست/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [
+      { text: "الف", media: { type: "link", url: "https://example.test/", caption: "unsupported" } },
+      { text: "ب" },
+    ],
+  })), /رسانه گزینهٔ نظرسنجی معتبر نیست/);
+});
+
+test("poll question and option entities follow custom emoji and parse-mode exclusivity rules", () => {
+  const valid = parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "کدام نشان؟",
+    question_entities: [{
+      type: "custom_emoji",
+      offset: 0,
+      length: 1,
+      custom_emoji_id: "123456789",
+    }],
+    options: [
+      {
+        text: "گزینهٔ ویژه",
+        text_entities: [{
+          type: "custom_emoji",
+          offset: 0,
+          length: 1,
+          custom_emoji_id: "987654321",
+        }],
+      },
+      { text: "گزینهٔ ساده" },
+    ],
+    correct_option_ids: [0],
+    explanation: "توضیح کوتاه",
+  }));
+  assert.equal(valid.question_entities[0].type, "custom_emoji");
+  assert.equal(valid.options[0].text_entities[0].custom_emoji_id, "987654321");
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{
+      text: "الف",
+      text_entities: [{
+        type: "custom_emoji",
+        offset: 3,
+        length: 1,
+        custom_emoji_id: "987654321",
+      }],
+    }],
+  })), /فهرست موجودیت‌های گزینه معتبر نیست/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    question_entities: [{
+      type: "custom_emoji",
+      offset: 8,
+      length: 1,
+      custom_emoji_id: "123456789",
+    }],
+    options: [{ text: "الف" }],
+  })), /فهرست موجودیت‌های سؤال فقط می‌تواند Custom Emoji داشته باشد/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    question_parse_mode: "HTML",
+    question_entities: [],
+    options: [{ text: "الف" }],
+  })), /parse_mode یا entities/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    question_entities: [{
+      type: "text_link",
+      offset: 0,
+      length: 1,
+      url: "https://example.test/",
+    }],
+    options: [{ text: "الف" }],
+  })), /فقط می‌تواند Custom Emoji/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{
+      text: "الف",
+      text_parse_mode: "HTML",
+      text_entities: [],
+    }],
+  })), /حالت قالب‌بندی گزینه و text_entities/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{ text: "الف" }],
+    explanation: "برای نظرسنجی معمولی مجاز نیست",
+  })), /فقط برای \/quizmedia/);
+});
+
+test("quiz explanation is limited to 200 characters and two line feeds", () => {
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{ text: "الف" }],
+    correct_option_ids: [0],
+    explanation: "الف\nب\nج\nد",
+  })), /۲ خط جدید/);
+
+  assert.throws(() => parseNativePollCommand("/quizmedia " + JSON.stringify({
+    question: "سؤال",
+    options: [{ text: "الف" }],
+    correct_option_ids: [0],
+    explanation: "x".repeat(201),
+  })), /۲۰۰ نویسه/);
 });

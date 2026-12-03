@@ -28,6 +28,7 @@ function createMemoryD1() {
   const processedUpdates = new Map();
   const jobs = new Map();
   const nonces = new Map();
+  const generationControls = new Map();
   const now = () => Math.floor(Date.now() / 1000);
 
   const DB = {
@@ -38,7 +39,7 @@ function createMemoryD1() {
         bind(...values) {
           return {
             async first() {
-              if (query.startsWith("INSERT INTO telegram_processed_updates")) {
+              if (query.startsWith("INSERT INTO telegram_processed_updates") || query.startsWith("INSERT INTO native_processed_updates")) {
                 const [updateId] = values;
                 const existing = processedUpdates.get(updateId);
                 if (
@@ -56,7 +57,7 @@ function createMemoryD1() {
                 return null;
               }
 
-              if (query.startsWith("SELECT state FROM telegram_processed_updates")) {
+              if (query.startsWith("SELECT state FROM telegram_processed_updates") || query.startsWith("SELECT state FROM native_processed_updates")) {
                 const [updateId] = values;
                 const existing = processedUpdates.get(updateId);
                 return existing ? { state: existing.state } : null;
@@ -132,14 +133,26 @@ function createMemoryD1() {
             },
 
             async run() {
-              if (query.startsWith("UPDATE telegram_processed_updates SET state='done'")) {
+              if (query.startsWith("UPDATE native_generation_controls SET state = 'stopped'")) {
+                const [updatedAt, scope, chatId, threadId, draftId, expiresAfter] = values;
+                const key = scope + ":" + chatId + ":" + threadId + ":" + draftId;
+                const row = generationControls.get(key);
+                if (!row || row.state !== "running" || row.expires_at <= expiresAfter) {
+                  return { meta: { changes: 0 } };
+                }
+                row.state = "stopped";
+                row.updated_at = updatedAt;
+                return { meta: { changes: 1 } };
+              }
+
+              if (query.startsWith("UPDATE telegram_processed_updates SET state='done'") || query.startsWith("UPDATE native_processed_updates SET state='done'")) {
                 const [updateId] = values;
                 const row = processedUpdates.get(updateId);
                 if (row) Object.assign(row, { state: "done", lease_until: 0, processed_at: now() });
                 return { meta: { changes: row ? 1 : 0 } };
               }
 
-              if (query.startsWith("UPDATE telegram_processed_updates SET state='retry'")) {
+              if (query.startsWith("UPDATE telegram_processed_updates SET state='retry'") || query.startsWith("UPDATE native_processed_updates SET state='retry'")) {
                 const [updateId] = values;
                 const row = processedUpdates.get(updateId);
                 if (row?.state === "processing") Object.assign(row, { state: "retry", lease_until: now() });
@@ -264,13 +277,23 @@ function createMemoryD1() {
 
               throw new Error(`Unsupported test D1 run() query: ${query}`);
             },
+
+            async all() {
+              if (query.startsWith("SELECT")) return { results: [] };
+              throw new Error(`Unsupported test D1 all() query: ${query}`);
+            },
           };
+        },
+
+        async all() {
+          if (query.startsWith("SELECT")) return { results: [] };
+          throw new Error(`Unsupported test D1 all() query: ${query}`);
         },
       };
     },
   };
 
-  return { DB, processedUpdates, jobs, nonces };
+  return { DB, processedUpdates, jobs, nonces, generationControls };
 }
 
 async function signedBridgeRequest(env, path, body, options = {}) {
@@ -434,7 +457,7 @@ test("webhook registration verifies Telegram's read-back before returning succes
   assert.ok(requests[1].url.endsWith("/getWebhookInfo"));
   assert.equal(requests[0].body.url, WEBHOOK_URL);
   assert.equal(requests[0].body.drop_pending_updates, false);
-  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query"]);
+  assert.deepEqual(requests[0].body.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"]);
 });
 
 test("queues allowlisted owner Hub commands and rejects bridge-only unsupported commands", async () => {
@@ -1185,7 +1208,27 @@ test("native runtime requires Workers AI and the existing encryption secret for 
     service: "mr-siavash-el-ai-edge",
   });
 
-  env.NATIVE_DB = env.DB;
+  env.NATIVE_DB = {
+    prepare(sql) {
+      const requiredPrefixes = [
+        "SELECT message_thread_id FROM native_conversation_messages",
+        "SELECT message_thread_id FROM native_public_conversation_messages",
+        "SELECT message_thread_id FROM native_tasks",
+        "SELECT message_thread_id FROM native_memory_items",
+        "SELECT message_thread_id FROM native_reminders",
+        "SELECT confirmation_id FROM native_topic_delete_confirmations",
+        "SELECT draft_id FROM native_generation_controls",
+        "SELECT update_id FROM native_bot_invite_audit",
+        "SELECT update_id, state, lease_until, processed_at FROM native_processed_updates",
+        "SELECT widget_id, revision, pending_revision FROM native_shared_widgets",
+        "SELECT target_key, viewer_scope, sync_status FROM native_widget_viewer_state",
+      ];
+      if (requiredPrefixes.some(prefix => sql.startsWith(prefix))) {
+        return { all: async () => ({ results: [] }) };
+      }
+      return env.DB.prepare(sql);
+    },
+  };
   env.AI = { run: async () => ({ response: "test" }) };
   env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
   const ready = await worker.fetch(new Request("https://edge.test/ready"), env);
@@ -1194,6 +1237,100 @@ test("native runtime requires Workers AI and the existing encryption secret for 
     status: "ready",
     service: "mr-siavash-el-ai-edge",
   });
+});
+
+test("native-only readiness and webhook idempotency use NATIVE_DB without the legacy DB binding", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  delete env.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.NATIVE_DB = d1.DB;
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+
+  const ready = await worker.fetch(new Request("https://edge.test/ready"), env);
+  assert.equal(ready.status, 200);
+
+  const telegramRequests = [];
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 91 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const update = {
+      update_id: 54001,
+      message: {
+        from: { id: 123456789 },
+        chat: { id: 123456789, type: "private" },
+        text: "/status",
+      },
+    };
+    const request = () => new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(update),
+    });
+
+    const first = await worker.fetch(request(), env);
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { ok: true });
+
+    const duplicate = await worker.fetch(request(), env);
+    assert.equal(duplicate.status, 200);
+    assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
+  });
+
+  assert.equal(d1.processedUpdates.get(54001).state, "done");
+  assert.equal(telegramRequests.length, 1, "duplicate native Telegram updates must not be replied to twice");
+});
+
+test("native scheduled webhook verification runs with NATIVE_DB and no legacy DB binding", async () => {
+  const env = createEnv();
+  delete env.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  const queries = [];
+  env.NATIVE_DB = {
+    prepare(sql) {
+      queries.push(sql.replace(/\\s+/g, " ").trim());
+      return {
+        bind() {
+          return {
+            run: async () => ({ meta: { changes: 0 } }),
+            all: async () => ({ results: [] }),
+          };
+        },
+        all: async () => ({ results: [] }),
+      };
+    },
+  };
+  const telegramRequests = [];
+  const logs = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const method = String(input).split("/").pop();
+      telegramRequests.push({ method, payload: init?.body ? JSON.parse(init.body) : null });
+      return Response.json({
+        ok: true,
+        result: {
+          url: WEBHOOK_URL,
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"],
+        },
+      });
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  assert.equal(queries.length > 0, true, "native scheduled processing must use NATIVE_DB");
+  assert.deepEqual(telegramRequests.map(item => item.method), ["getWebhookInfo"]);
+  assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
 });
 
 test("native runtime handles owner /start directly and does not enqueue a legacy bridge job", async () => {
@@ -1215,7 +1352,7 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
       if (method === "getWebhookInfo") {
         return Response.json({ ok: true, result: {
           url: env.TELEGRAM_WEBHOOK_URL,
-          allowed_updates: ["message", "inline_query", "callback_query", "widget_query"],
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"],
         } });
       }
       if (method === "setMySettings") return Response.json({ ok: true, result: true });
@@ -1368,7 +1505,7 @@ test("native runtime keeps /start available when the bridge secret is missing", 
       if (method === "getWebhookInfo") {
         return Response.json({ ok: true, result: {
           url: env.TELEGRAM_WEBHOOK_URL,
-          allowed_updates: ["message", "inline_query", "callback_query", "widget_query"],
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"],
         } });
       }
       if (method === "setMySettings") return Response.json({ ok: true, result: true });
@@ -1502,7 +1639,7 @@ test("minute reminder tick also verifies and repairs the Telegram webhook", asyn
         ok: true,
         result: {
           url: WEBHOOK_URL,
-          allowed_updates: ["message", "inline_query", "callback_query"],
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"],
         },
       });
     },
@@ -1542,7 +1679,7 @@ test("minute reminder tick repairs a webhook missing callback_query updates", as
           url: WEBHOOK_URL,
           allowed_updates: webhookRead === 1
             ? ["message", "inline_query"]
-            : ["message", "inline_query", "callback_query", "widget_query"],
+            : ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "stopped_message_generation"],
         },
       });
     },
@@ -1556,7 +1693,7 @@ test("minute reminder tick repairs a webhook missing callback_query updates", as
     ["getWebhookInfo", "setWebhook", "getWebhookInfo"],
   );
   const registration = telegramRequests.find(request => request.method === "setWebhook");
-  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query", "widget_query"]);
+  assert.deepEqual(registration.payload.allowed_updates, ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"]);
   assert.ok(logs.some(line => line.includes("telegram_webhook_auto_registered")));
 });
 
@@ -1670,7 +1807,7 @@ test("Bot API accepts a successful HTTP response in manual redirect mode", async
       assert.equal(url, actualUrl);
       return Response.json({
         ok: true,
-        result: { url: WEBHOOK_URL, pending_update_count: 0, allowed_updates: ["message", "inline_query", "callback_query"] },
+        result: { url: WEBHOOK_URL, pending_update_count: 0, allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"] },
       }, { status: 200 });
     },
     logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
@@ -1683,6 +1820,60 @@ test("Bot API accepts a successful HTTP response in manual redirect mode", async
   assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
 });
 
+
+
+test("webhook routes stopped_message_generation to the matching native D1 control", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  env.DB = d1.DB;
+  env.NATIVE_DB = d1.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+  const draftId = 7001;
+  const control = {
+    owner_scope: "owner",
+    chat_id: 123456789,
+    message_thread_id: 202,
+    draft_id: draftId,
+    state: "running",
+    expires_at: Math.floor(Date.now() / 1000) + 300,
+    created_at: Math.floor(Date.now() / 1000),
+    updated_at: Math.floor(Date.now() / 1000),
+  };
+  d1.generationControls.set("owner:123456789:202:" + draftId, control);
+
+  const update = {
+    update_id: 60001,
+    stopped_message_generation: {
+      chat: { id: 123456789, type: "private" },
+      message_thread_id: 202,
+      draft_id: draftId,
+    },
+  };
+  const logs = [];
+  const originalFetch = globalThis.fetch;
+  let response;
+  await withRuntimeMocks({
+    fetchImpl: (...args) => originalFetch(...args),
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    response = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(update),
+    }), env);
+  });
+
+  const responseBody = await response.text();
+  assert.equal(response.status, 200, responseBody + "\\n" + logs.join("\\n"));
+  assert.deepEqual(JSON.parse(responseBody), { ok: true });
+  assert.equal(control.state, "stopped");
+  assert.equal(d1.processedUpdates.get(60001).state, "done");
+});
 
 test("webhook dispatches inline queries to the native inline answer path", async () => {
   const env = createEnv();
@@ -1735,4 +1926,106 @@ test("webhook dispatches inline queries to the native inline answer path", async
     requests[0].body.results[0].input_message_content.message_text,
     "سلام از وبهوک",
   );
+});
+
+
+test("serves the Telegram Mini App and authenticates initData on the Worker", async () => {
+  const env = createEnv();
+  const now = Math.floor(Date.now() / 1000);
+  const fields = new Map([
+    ["auth_date", String(now)],
+    ["query_id", "worker-miniapp-query"],
+    ["user", JSON.stringify({
+      id: 123456789,
+      first_name: "Siavash",
+      last_name: "Owner",
+      username: "MR_SIAVASH_IR_BOT",
+      language_code: "fa",
+    })],
+  ]);
+  const checkString = Array.from(fields.entries())
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .map(([key, value]) => key + "=" + value)
+    .join("\n");
+  const secretKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("WebAppData"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const secret = await crypto.subtle.sign(
+    "HMAC",
+    secretKey,
+    new TextEncoder().encode(env.TELEGRAM_BOT_TOKEN),
+  );
+  const dataKey = await crypto.subtle.importKey(
+    "raw",
+    secret,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const hashBytes = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    dataKey,
+    new TextEncoder().encode(checkString),
+  ));
+  const hash = Array.from(hashBytes, value => value.toString(16).padStart(2, "0")).join("");
+  const params = new URLSearchParams();
+  for (const [key, value] of fields.entries()) params.set(key, value);
+  params.set("hash", hash);
+
+  const page = await worker.fetch(new Request("https://edge.test/miniapp"), env);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type"), /text\/html/);
+  assert.match(page.headers.get("content-security-policy"), /https:\/\/telegram\.org/);
+  const html = await page.text();
+  assert.match(html, /MR_SIAVASH_EL_AI/);
+  assert.match(html, /X-Telegram-Init-Data/);
+  assert.doesNotMatch(html, /initDataUnsafe/);
+
+  const session = await worker.fetch(new Request("https://edge.test/miniapp/session", {
+    method: "POST",
+    headers: {
+      "Origin": "https://edge.test",
+      "Content-Type": "application/json",
+      "X-Telegram-Init-Data": params.toString(),
+    },
+    body: "{}",
+  }), env);
+  assert.equal(session.status, 200);
+  assert.deepEqual(await session.json(), {
+    ok: true,
+    auth_date: now,
+    user: {
+      id: 123456789,
+      firstName: "Siavash",
+      lastName: "Owner",
+      username: "MR_SIAVASH_IR_BOT",
+      languageCode: "fa",
+      isPremium: false,
+    },
+    role: "owner",
+  });
+});
+
+test("Mini App session endpoint rejects absent initData, stale browser origins and wrong methods", async () => {
+  const env = createEnv();
+  const missing = await worker.fetch(new Request("https://edge.test/miniapp/session", {
+    method: "POST",
+    headers: { "Origin": "https://edge.test" },
+    body: "{}",
+  }), env);
+  assert.equal(missing.status, 401);
+
+  const crossOrigin = await worker.fetch(new Request("https://edge.test/miniapp/session", {
+    method: "POST",
+    headers: { "Origin": "https://attacker.example", "X-Telegram-Init-Data": "anything" },
+    body: "{}",
+  }), env);
+  assert.equal(crossOrigin.status, 403);
+
+  const wrongMethod = await worker.fetch(new Request("https://edge.test/miniapp/session"), env);
+  assert.equal(wrongMethod.status, 405);
 });

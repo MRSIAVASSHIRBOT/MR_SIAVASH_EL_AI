@@ -35,8 +35,8 @@
   "d1_databases": [
     {
       "binding": "NATIVE_DB",
-      "database_name": "mr-siavash-el-ai-native-state-dev",
-      "database_id": "REPLACE_WITH_NATIVE_DEV_D1_ID",
+      "database_name": "mr-siavash-el-ai-dev",
+      "database_id": "a2da93ba-7237-410b-9fd3-f31f72e7c205",
       "migrations_dir": "native-migrations"
     }
   ]

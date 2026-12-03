@@ -44,7 +44,11 @@ The tests use Node's built-in test runner and require no third-party Node packag
 - successful `setWebhook` plus `getWebhookInfo` read-back;
 - fail-closed readiness for missing or invalid `TELEGRAM_WEBHOOK_URL` values; and
 - a Worker-level bridge round-trip using an in-memory D1 test double: private owner webhook ingress and non-owner filtering, encrypted queue insertion, duplicate-update idempotency, signed HMAC pull and nonce replay rejection, invalid/expired lease fencing with recovery, re-queue and fresh-lease retry after a transient Telegram delivery failure, Telegram reply delivery through a mocked HTTP boundary, duplicate-completion prevention, and empty-queue read-back after completion;
-- command-dispatch regression proving allowlisted Hub commands enter the encrypted bridge queue while background-notification commands remain outside the bridge.
+- command-dispatch regression proving allowlisted Hub commands enter the encrypted bridge queue while background-notification commands remain outside the bridge;
+- native Widget and Shared Widget authorization, empty/background query responses, bounded stateless wallet-query fallbacks, and chat/public Widget data editing;
+- native Poll and Quiz payload validation, media-bearing `InputPollOption` values, poll-level/explanation media, correct-answer indices and idempotent delivery through the native poll receipt table;
+- per-method ephemeral send/edit/delete payload validation, including callback and receiver targets, Live Photos, voice/video-note, location, venue, contact, and Rich Message editing;
+- Telegram Mini App HTML, Worker HTTP routes and signed `initData` verification, including stale, tampered, duplicate-field and cross-origin rejection.
 
 A shared deterministic HMAC-SHA256 vector at `test/fixtures/bridge-hmac-v1.json` is consumed by both the Worker E2E test and the Python `TelegramBridgeClient` unit tests. This catches cross-language drift in newline separators, body serialization, hashing, and signature generation.
 
@@ -71,6 +75,107 @@ Bridge mode loads the private local `task-plans.json` store and runs a bounded f
 Owner-private Telegram audio and voice uploads use the browser workbench rather than the local Bridge queue. After the owner selects 3D or 8D, the Worker offers an inline Telegram Mini App button. The Mini App's signed `initData` is verified against the bot token and configured owner ID before the Worker downloads the original Telegram file and returns it to that authenticated session. Web Audio API decodes and renders the selected spatial preset on the owner's phone. The resulting PCM-16 stereo WAV is returned to the Worker, which checks the RIFF/WAVE structure, format, duration, and 20 MB bound before sending it to the same private chat with Telegram `sendDocument`. File bytes are not stored in D1 or sent to a third-party audio provider.
 
 Telegram `audio` and `voice` uploads are not processed until the owner selects a profile. The Worker stores encrypted attachment metadata for 10 minutes and presents `3D` and `8D` inline buttons. The callback is owner-private, single-use, and bound to the original attachment; replayed, expired, malformed, or foreign callbacks cannot open the source-file route. The selected profile is recorded in D1 as `web_ready`. The follow-up Mini App session must pass Telegram HMAC validation, match the owner, and use the exact unexpired request ID. The phone applies the preset through Web Audio and submits a WAV; the Worker atomically claims the output state and sends one file to the same chat. Presets: 3D uses a 12-second rotation and wet reflection 0.08; 8D uses a 6-second rotation and wet reflection 0.22. Audio input/output remains capped at 20 MB, decoded duration at 90 seconds, and accepted WAV output is stereo PCM-16 at 8–48 kHz. This Mini App path does not require a local consumer or Containers. Document/photo and command Bridge jobs still require the local EL_AI consumer.
+
+## Telegram Widgets, Shared Widgets, Poll media and Ephemeral replies
+
+The existing `/start` and `/menu` commands keep using the private dashboard Widget. Bot API 10.4 Shared Widget support is added separately:
+
+- `/sharedwidget create` creates a shared Widget from the owner's private bot chat and returns its Telegram Widget ID.
+- `/sharedwidget send <widget_id>` resends a previously created shared Widget.
+- `/sharedwidget data <widget_id> | <public text>` updates the shared public data. Treat that content as public; never put private IDs, owner records or secrets in it.
+- Owner-only `/botinvite` reads the canonical username through `getMe` and displays Telegram's official `https://t.me/botinvite/<bot_username>` link. The owner must open it and select up to ten invitees; the command does not invite anyone automatically.
+- Owner-only `/inviteaudit` reports up to ten recent accepted owner-invitation events. The Worker records only the invited user ID, chat ID, configured owner ID, Telegram update ID and timestamp, deduplicated by update ID. It does not store names, message bodies, or send an automatic greeting; native migration `0008_bot_invite_audit.sql` is required.
+- Normal `widget_query` updates are bound to the viewer's own private chat. Forwarded `shared_widget_query` updates are handled statelessly and never read private history. Plain `data` queries are handled; wallet-signature and transaction query types receive an explicit unsupported response.
+
+Telegram currently allows production HTML Widgets only in private chats. Forwarded Shared Widget queries and inline/group Widget variants are test-server-only; the current branch does not promise those flows in production.
+
+Owner Poll and Quiz commands:
+
+- `/poll` and `/quiz` retain the compact question/options syntax.
+- `/pollmedia JSON` and `/quizmedia JSON` accept typed media for poll questions, answer options and quiz explanations.
+- The parser follows Telegram's 1–12 option range and validates media identifiers, URLs, text sizes, answer indexes and closing times.
+- Native migration `0003_native_poll_deliveries.sql` stores an idempotency digest and delivery status, so an ambiguous send is not blindly repeated.
+
+The native ephemeral helpers support callback-query replies and receiver-targeted messages across Telegram's documented send methods. Separate helpers edit text/Rich Message content, media, captions and reply markup, or delete an ephemeral message. The per-method parameter validator rejects fields that the selected Telegram method does not support. Callback-query ephemeral sends must still be followed by `answerCallbackQuery`; the callback navigation handler does this before sending its response.
+
+Ephemeral lifetime is managed by Telegram clients: messages may disappear after an unspecified period or when the app is restarted. Delivery and edit/delete events are not guaranteed when the user is offline. Telegram may reuse an `ephemeral_message_id` after the message is deleted or expires. EL_AI therefore does not persist ephemeral message IDs in D1 or invent its own TTL; edit/delete calls must use a fresh, exact `chat_id` + `receiver_user_id` + `ephemeral_message_id` tuple obtained from the current interaction. The helper tests validate request contracts only; they do not establish live delivery, expiry timing or client behaviour.
+
+## Personal Telegram Mini App workspace
+
+- `/app` sends a Telegram keyboard button that opens `/miniapp`.
+- `GET /miniapp` serves the Persian workspace shell.
+- `POST /miniapp/session` verifies Telegram's signed `initData` with the bot token, applies an `auth_date` freshness check and returns only the validated viewer identity and owner/user role.
+- The page does not use `initDataUnsafe` or browser-supplied user IDs as authorization. Its current shortcuts use `Telegram.WebApp.sendData`, which returns a service message to the normal private bot command path.
+- `TELEGRAM_MINI_APP_URL` is an optional non-secret HTTPS URL override. When absent, the launch URL is derived from the origin of `TELEGRAM_WEBHOOK_URL` plus `/miniapp`.
+
+This is a functional launch, session-authentication and command-navigation foundation, not a finished replacement for every bot feature. It has not been deployed to the production Worker or accepted against a real test bot. Do not treat successful local HMAC/HTTP unit tests as proof of deployment or Telegram UI acceptance.
+
+## Native private-topic migrations and guarded Topic Mode
+
+The native Telegram runtime uses the D1 binding `NATIVE_DB` and the separate `native-migrations/` directory. These migrations are not the Worker bridge migrations in `migrations/`; use the native-only config example, whose D1 binding sets `migrations_dir: "native-migrations"`.
+
+The current branch adds:
+
+- `0005_private_topic_isolation.sql`: thread-scoped columns and indexes for owner/public conversation history, tasks, encrypted memory and reminders. Legacy rows remain in Topic 0.
+- `0006_topic_delete_confirmation.sql`: one-time, five-minute deletion proofs bound to owner/user scope, private chat and exact topic. Only the SHA-256 token hash is stored; the proof is atomically consumed.
+- `0007_generation_stop_controls.sql`: active rich-message generation state keyed by owner/user scope, private chat, topic and draft ID. Stop requests are one-draft-only and expire automatically.
+- `0008_bot_invite_audit.sql`: minimal, idempotent record of owner-invited private-chat access grants. Only numeric user/chat/inviter IDs, Telegram update ID and event time are stored; message content and profile names are excluded.
+- `0009_shared_widget_state.sql`: persists the versioned Shared Widget lifecycle and per-viewer data state.
+- `0010_native_update_deduplication.sql`: adds a native-only Telegram update lease/ledger so `/ready`, webhook deduplication and Cron do not require the legacy Bridge `DB` binding.
+
+### Isolated local development
+
+From `cloudflare/telegram-edge`, copy the native Worker config and set a valid local/test-only D1 database identifier and test owner ID:
+
+PowerShell:
+
+```powershell
+Copy-Item wrangler.native.dev.jsonc.example wrangler.native.dev.jsonc
+```
+
+Bash:
+
+```bash
+cp wrangler.native.dev.jsonc.example wrangler.native.dev.jsonc
+```
+
+Apply and inspect the native migrations locally, then start the Worker:
+
+```bash
+npx wrangler d1 migrations apply mr-siavash-el-ai-dev --local --config wrangler.native.dev.jsonc
+npx wrangler d1 migrations list mr-siavash-el-ai-dev --local --config wrangler.native.dev.jsonc
+npx wrangler dev --config wrangler.native.dev.jsonc
+```
+
+The development config must be copied and edited locally; never commit bot tokens or secrets. Use only the isolated `mr-siavash-el-ai-dev` database and a separate test Telegram bot for remote acceptance. The branch's migration `0010_native_update_deduplication.sql` has been applied to this development D1 with idempotent DDL through the Cloudflare D1 API and its table/index/readiness probes were read back. Its `d1_migrations` ledger entry is still pending Wrangler reconciliation; do not treat direct SQL execution as a Wrangler migration run.
+
+For a real remote development deployment, set the independent test-bot secrets through Wrangler's interactive secret prompts (never paste them into source or chat), then reconcile the migration ledger and deploy only the isolated config:
+
+```bash
+npx wrangler secret put TELEGRAM_BOT_TOKEN --config wrangler.native.dev.jsonc
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET --config wrangler.native.dev.jsonc
+npx wrangler secret put QUEUE_ENCRYPTION_KEY --config wrangler.native.dev.jsonc
+npx wrangler secret put WEBHOOK_SETUP_SECRET --config wrangler.native.dev.jsonc
+npx wrangler d1 migrations apply mr-siavash-el-ai-dev --remote --config wrangler.native.dev.jsonc
+npx wrangler d1 migrations list mr-siavash-el-ai-dev --remote --config wrangler.native.dev.jsonc
+npx wrangler deploy --config wrangler.native.dev.jsonc
+```
+
+Only after deployment should the isolated test bot webhook be registered and `/health` plus `/ready` checked. Do not use the production bot token, production Worker config, or production D1 database for this sequence.
+
+### Required rollout order
+
+1. Apply native migrations 0001–0010 to the dedicated development D1 database `mr-siavash-el-ai-dev` using only `wrangler.native.dev.jsonc`.
+2. Confirm `wrangler d1 migrations list` reports all files through `0010_native_update_deduplication.sql` as applied.
+3. Deploy the isolated development Worker and verify `/ready`, webhook read-back and the test-bot end-to-end flow.
+4. Send messages in two separate private Topics; verify AI context, history, tasks, notes and reminders never cross Topic boundaries.
+5. Verify create, rename and link commands. Verify delete preview produces a one-time code, missing/wrong/expired/replayed codes do not delete, and a valid code deletes only that Topic's data.
+6. On the isolated test bot only, run `/topics status`, then explicitly `/topics on`. Enable Sidebar separately with `/topics sidebar on` only after that acceptance passes.
+7. Verify streamed drafts include `can_stop` and `keep_on_stop`, the webhook subscribes to `stopped_message_generation`, a stop event cancels only the matching topic draft, and partial text is not added to conversation history.
+
+The runtime fails closed: `/topics on` and Topic lifecycle commands report schema-not-ready until migrations 0005 and 0006 exist; stop-controlled streaming requires migration 0007; `/ready` checks the owner-invite audit, Shared Widget state, viewer state and native webhook idempotency tables from migrations 0008–0010. If an owner-invitation event cannot be recorded, the webhook returns a temporary failure so Telegram can retry rather than silently acknowledge the event. `/topics sidebar on` also requires Topic Mode to be enabled. Topic deletion must be initiated from the root private bot chat so the completion message is not routed into the Topic being deleted.
+
+**Production status:** the branch contains native migrations 0005–0010 and automated migration, invite-audit, Shared Widget, webhook-idempotency and isolation tests, but no production D1 migration has been applied, no production Worker has been deployed, and no Telegram Topic Mode, Sidebar, stop-generation or invite-audit setting has been activated. Apply and verify native migrations 0001–0010 on the isolated development database before deploying this source version. Production remains a separately approved release gate.
 
 ## Deployment boundary
 

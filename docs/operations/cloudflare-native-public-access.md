@@ -10,9 +10,9 @@ Public messages are sent to the configured Workers AI model for response generat
 
 ## Database migration
 
-`native-migrations/0002_public_user_rate_limits.sql` expands only the `native_rate_limits.owner_scope` constraint to accept `global` and validated `user:<Telegram ID>` keys. It preserves the existing owner counter. Conversation, task, memory and reminder tables are unchanged.
+`native-migrations/0002z_public_user_rate_limits.sql` expands only the `native_rate_limits.owner_scope` constraint to accept `global` and validated `user:<Telegram ID>` keys. It preserves the existing owner counter. Conversation, task, memory and reminder tables are unchanged.
 
-Apply migration 0002 to the `mr-siavash-el-ai-native-state` D1 database before deploying the Worker source that writes public rate-limit keys.
+Migration `0002z_public_user_rate_limits.sql` is part of the complete native chain. It has been applied to the isolated `mr-siavash-el-ai-dev` D1 database only. Do not apply it independently or target the legacy bridge or production database.
 
 ## Privacy and trust boundaries
 

@@ -11,13 +11,14 @@ const OWNER_ID = 123456789;
 const KEY = Buffer.alloc(32, 9).toString("base64url");
 const NOW = 1_800_000_000_000;
 
-function update(text, updateId = 9001) {
+function update(text, updateId = 9001, messageThreadId = 0) {
   return {
     update_id: updateId,
     message: {
       text,
       from: { id: OWNER_ID },
       chat: { id: OWNER_ID, type: "private" },
+      ...(messageThreadId > 0 ? { message_thread_id: messageThreadId } : {}),
     },
   };
 }
@@ -40,16 +41,26 @@ class ProductivityD1 {
       async all() {
         if (sql.includes("FROM native_tasks")) {
           const [scope] = this.values;
-          return { results: db.tasks.filter(row => row.owner_scope === scope && row.status === "open").slice(0, 10) };
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[1] : 0;
+          return { results: db.tasks.filter(row => row.owner_scope === scope && (row.message_thread_id ?? 0) === threadId && row.status === "open").slice(0, 10) };
         }
         if (sql.includes("FROM native_memory_items")) {
           const [scope] = this.values;
-          return { results: db.memories.filter(row => row.owner_scope === scope).slice(0, 10) };
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[1] : 0;
+          return { results: db.memories.filter(row => row.owner_scope === scope && (row.message_thread_id ?? 0) === threadId).slice(0, 10) };
         }
         if (sql.includes("FROM native_reminders")) {
           const [scope] = this.values;
-          const [, dueAt] = this.values;
-          return { results: db.reminders.filter(row => row.owner_scope === scope && row.status === "pending" && (dueAt === undefined || row.due_at <= dueAt)).slice(0, 10) };
+          const dueAt = sql.includes("due_at <= ?") ? this.values[1] : undefined;
+          const threadId = sql.includes("message_thread_id = ?")
+            ? this.values[1]
+            : (dueAt === undefined ? 0 : null);
+          return { results: db.reminders.filter(row =>
+            row.owner_scope === scope &&
+            (threadId === null || (row.message_thread_id ?? 0) === threadId) &&
+            row.status === "pending" &&
+            (dueAt === undefined || row.due_at <= dueAt)
+          ).slice(0, 10) };
         }
         throw new Error("unexpected all query: " + sql);
       },
@@ -57,7 +68,7 @@ class ProductivityD1 {
         throw new Error("unexpected first query: " + sql);
       },
       async run() {
-        if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_public_conversation_messages") || sql.includes("DELETE FROM native_rate_limits") || sql.includes("DELETE FROM native_poll_deliveries")) {
+        if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_public_conversation_messages") || sql.includes("DELETE FROM native_rate_limits") || sql.includes("DELETE FROM native_poll_deliveries") || sql.includes("DELETE FROM native_topic_delete_confirmations") || sql.includes("DELETE FROM native_generation_controls") || sql.includes("DELETE FROM native_processed_updates")) {
           return { meta: { changes: 0 } };
         }
         if (sql.includes("DELETE FROM native_tasks WHERE status = 'done'")) {
@@ -74,34 +85,40 @@ class ProductivityD1 {
         }
         if (sql.includes("INSERT INTO native_tasks")) {
           const [task_id, owner_scope, title_ciphertext, created_at, updated_at] = this.values;
-          db.tasks.push({ task_id, owner_scope, title_ciphertext, status: "open", created_at, updated_at });
+          const threadId = this.values.length === 6 ? this.values[5] : 0;
+          db.tasks.push({ task_id, owner_scope, title_ciphertext, status: "open", created_at, updated_at, message_thread_id: threadId });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("UPDATE native_tasks SET status = 'done'")) {
           const [updated_at, task_id, scope] = this.values;
-          const row = db.tasks.find(item => item.task_id === task_id && item.owner_scope === scope && item.status === "open");
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[3] : 0;
+          const row = db.tasks.find(item => item.task_id === task_id && item.owner_scope === scope && (item.message_thread_id ?? 0) === threadId && item.status === "open");
           if (row) { row.status = "done"; row.updated_at = updated_at; }
           return { meta: { changes: row ? 1 : 0 } };
         }
         if (sql.includes("INSERT INTO native_memory_items")) {
           const [memory_id, owner_scope, content_ciphertext, created_at] = this.values;
-          db.memories.push({ memory_id, owner_scope, content_ciphertext, created_at });
+          const threadId = this.values.length === 5 ? this.values[4] : 0;
+          db.memories.push({ memory_id, owner_scope, content_ciphertext, created_at, message_thread_id: threadId });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("DELETE FROM native_memory_items")) {
           const [memory_id, scope] = this.values;
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[2] : 0;
           const before = db.memories.length;
-          db.memories = db.memories.filter(item => !(item.memory_id === memory_id && item.owner_scope === scope));
+          db.memories = db.memories.filter(item => !(item.memory_id === memory_id && item.owner_scope === scope && (item.message_thread_id ?? 0) === threadId));
           return { meta: { changes: before - db.memories.length } };
         }
         if (sql.includes("INSERT INTO native_reminders")) {
           const [reminder_id, owner_scope, payload_ciphertext, due_at, created_at, updated_at] = this.values;
-          db.reminders.push({ reminder_id, owner_scope, payload_ciphertext, due_at, status: "pending", lease_until: 0, created_at, updated_at, sent_at: null, failure_reason: null });
+          const threadId = this.values.length === 7 ? this.values[6] : 0;
+          db.reminders.push({ reminder_id, owner_scope, payload_ciphertext, due_at, status: "pending", lease_until: 0, created_at, updated_at, sent_at: null, failure_reason: null, message_thread_id: threadId });
           return { meta: { changes: 1 } };
         }
         if (sql.includes("UPDATE native_reminders SET status = 'cancelled'")) {
           const [updated_at, reminder_id, scope] = this.values;
-          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.owner_scope === scope && item.status === "pending");
+          const threadId = sql.includes("message_thread_id = ?") ? this.values[3] : 0;
+          const row = db.reminders.find(item => item.reminder_id === reminder_id && item.owner_scope === scope && (item.message_thread_id ?? 0) === threadId && item.status === "pending");
           if (row) { row.status = "cancelled"; row.updated_at = updated_at; }
           return { meta: { changes: row ? 1 : 0 } };
         }
@@ -187,6 +204,56 @@ test("stores, lists, and forgets encrypted memory entries", async () => {
   const id = db.memories[0].memory_id;
   assert.equal((await handleNativeTelegramUpdate(env, update("/forget " + id, 9003), deps)).status, "memory_forgotten");
   assert.equal(db.memories.length, 0);
+});
+
+
+test("tasks, memories and reminders remain scoped to private topics and reminder delivery returns to its topic", async () => {
+  const db = new ProductivityD1();
+  const env = environment(db);
+  const sent = [];
+  const deps = {
+    now: () => NOW,
+    sendMessage: async (_env, chatId, text, _markup, _parseMode, _ephemeral, threadId) => {
+      sent.push({ chatId, text, threadId: threadId ?? 0 });
+    },
+  };
+
+  const taskA = await handleNativeTelegramUpdate(env, update("/task Topic A only", 9101, 101), deps);
+  const taskB = await handleNativeTelegramUpdate(env, update("/task Topic B only", 9102, 202), deps);
+  assert.equal(taskA.status, "task_created");
+  assert.equal(taskB.status, "task_created");
+  assert.deepEqual(db.tasks.map(row => row.message_thread_id), [101, 202]);
+
+  const aTasks = await handleNativeTelegramUpdate(env, update("/tasks", 9103, 101), deps);
+  assert.equal(aTasks.count, 1);
+  assert.match(sent.at(-1).text, /Topic A only/);
+  assert.doesNotMatch(sent.at(-1).text, /Topic B only/);
+  const crossTopicComplete = await handleNativeTelegramUpdate(env, update("/done " + taskA.id, 9104, 202), deps);
+  assert.equal(crossTopicComplete.status, "task_not_found");
+  const completed = await handleNativeTelegramUpdate(env, update("/done " + taskA.id, 9105, 101), deps);
+  assert.equal(completed.status, "task_completed");
+
+  await handleNativeTelegramUpdate(env, update("/memory Topic A memory", 9111, 101), deps);
+  await handleNativeTelegramUpdate(env, update("/memory Topic B memory", 9112, 202), deps);
+  const aMemories = await handleNativeTelegramUpdate(env, update("/memories", 9113, 101), deps);
+  assert.equal(aMemories.count, 1);
+  assert.match(sent.at(-1).text, /Topic A memory/);
+  assert.doesNotMatch(sent.at(-1).text, /Topic B memory/);
+
+  const due = new Date(NOW + 120000).toISOString();
+  await handleNativeTelegramUpdate(env, update("/remind " + due + " | Topic A reminder", 9121, 101), deps);
+  await handleNativeTelegramUpdate(env, update("/remind " + due + " | Topic B reminder", 9122, 202), deps);
+  const aReminders = await handleNativeTelegramUpdate(env, update("/reminders", 9123, 101), deps);
+  assert.equal(aReminders.count, 1);
+  assert.match(sent.at(-1).text, /Topic A reminder/);
+  assert.doesNotMatch(sent.at(-1).text, /Topic B reminder/);
+
+  await runNativeScheduled(env, NOW + 180000, deps, { cleanup: false });
+  const delivered = sent.filter(item => item.text.startsWith("⏰ یادآوری:"));
+  assert.deepEqual(delivered.map(item => item.threadId).sort((a,b) => a-b), [101, 202]);
+  assert.match(delivered.find(item => item.threadId === 101).text, /Topic A reminder/);
+  assert.match(delivered.find(item => item.threadId === 202).text, /Topic B reminder/);
+  assert.ok(db.reminders.every(row => row.status === "sent"));
 });
 
 test("creates, lists, and cancels timezone-aware reminders", async () => {
