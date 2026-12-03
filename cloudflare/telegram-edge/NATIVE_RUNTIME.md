@@ -7,7 +7,7 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 - `TELEGRAM_BOT_TOKEN`: existing secret binding.
 - `TELEGRAM_WEBHOOK_SECRET`: existing secret binding.
 - `QUEUE_ENCRYPTION_KEY`: existing 32-byte base64url secret; reused to encrypt conversation turns.
-- `NATIVE_DB`: dedicated D1 binding for native conversations, tasks, notes, and reminders. The legacy `DB` binding remains reserved for the bridge.
+- `NATIVE_DB`: dedicated D1 binding for native conversations, tasks, notes, reminders, Shared Widgets, and native webhook update idempotency. Native-only readiness, webhook handling and Cron use this binding; the legacy `DB` binding is optional and reserved for Bridge/file-processing commands.
 - `AI`: Workers AI binding.
 - `ALLOWED_TELEGRAM_USER_ID`: numeric owner ID.
 - `TELEGRAM_WEBHOOK_URL`: HTTPS URL ending in `/telegram/webhook`.
@@ -16,7 +16,7 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 
 The Worker does not read or print secret values. Never place secrets in Wrangler vars or source files.
 
-The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) has the complete native schema through `0009_shared_widget_state.sql`. Its 13 application tables and 10 applied migration names are read back and verified in `d1_migrations`. This is a development database only; no production D1 migration was run.
+The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) was inspected with direct read-only SQL: it currently has 13 application tables through `0009_shared_widget_state.sql`, and ten expected migration filenames are present in `d1_migrations`. The Wrangler CLI migration list has not been independently run, and the ledger was reconciled after a prior duplicate-column error; ledger rows alone are not treated as proof that Wrangler executed each migration. New migration `0010_native_update_deduplication.sql` is in this branch and has not yet been applied to the remote development database. The database is development-only; no production D1 migration was run.
 
 ## First supported slice
 
@@ -51,7 +51,7 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002z_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, `0004_public_user_dashboard.sql`, `0005_private_topic_isolation.sql`, `0006_topic_delete_confirmation.sql`, `0007_generation_stop_controls.sql`, `0008_bot_invite_audit.sql`, and `0009_shared_widget_state.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
+The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002z_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, `0004_public_user_dashboard.sql`, `0005_private_topic_isolation.sql`, `0006_topic_delete_confirmation.sql`, `0007_generation_stop_controls.sql`, `0008_bot_invite_audit.sql`, `0009_shared_widget_state.sql`, and `0010_native_update_deduplication.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
 
 1. Verify the exact production Worker name and current deployment version.
 2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
