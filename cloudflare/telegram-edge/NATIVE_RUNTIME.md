@@ -16,7 +16,7 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 
 The Worker does not read or print secret values. Never place secrets in Wrangler vars or source files.
 
-The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) was inspected with direct read-only SQL: it currently has 13 application tables through `0009_shared_widget_state.sql`, and ten expected migration filenames are present in `d1_migrations`. The Wrangler CLI migration list has not been independently run, and the ledger was reconciled after a prior duplicate-column error; ledger rows alone are not treated as proof that Wrangler executed each migration. New migration `0010_native_update_deduplication.sql` is in this branch and has not yet been applied to the remote development database. The database is development-only; no production D1 migration was run.
+The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) now has 14 application tables. Migration `0010_native_update_deduplication.sql` was applied as idempotent DDL through the Cloudflare D1 API; its four columns, required index, empty row count, and all 11 `checkNativeSchema` SQL probes were read back successfully. The `d1_migrations` ledger still contains ten filenames through `0009_shared_widget_state.sql`: direct SQL execution does not register a Wrangler migration. The Wrangler CLI `d1 migrations list` has not been independently run. Run `wrangler d1 migrations apply mr-siavash-el-ai-dev --remote --config wrangler.native.dev.jsonc` to reapply the `IF NOT EXISTS` DDL idempotently and register migration 0010 with Wrangler before deploying. This database is development-only; no production D1 migration was run.
 
 ## First supported slice
 
@@ -37,7 +37,7 @@ Commands outside this slice are explicitly reported as unsupported rather than b
 
 ## Development
 
-Copy `wrangler.native.dev.jsonc.example` to an ignored local config file, create a separate development D1 database and test Telegram bot, and configure independent development secrets. Do not reuse the production D1 database or production bot token in development.
+Copy `wrangler.native.dev.jsonc.example` to an ignored local config file, use the isolated development D1 database `mr-siavash-el-ai-dev`, and configure a separate test Telegram bot with independent development secrets. Do not reuse the production D1 database or production bot token in development.
 
 Apply the native runtime's standalone migrations to the isolated development database:
 
@@ -47,7 +47,7 @@ npm test
 npx wrangler dev --config wrangler.native.dev.jsonc
 ```
 
-For remote development, create a dedicated development database and test bot first, set the five secret bindings, and use only that local development config with `--remote`. Never use the all-zero placeholder database ID remotely.
+For remote development, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `QUEUE_ENCRYPTION_KEY`, and `WEBHOOK_SETUP_SECRET` as Wrangler secrets through interactive prompts. Then run `npx wrangler d1 migrations apply mr-siavash-el-ai-dev --remote --config wrangler.native.dev.jsonc`, verify with `npx wrangler d1 migrations list mr-siavash-el-ai-dev --remote --config wrangler.native.dev.jsonc`, and deploy only with `npx wrangler deploy --config wrangler.native.dev.jsonc`. Never use the production bot token or a production database in this flow.
 
 ## Production release gate
 
