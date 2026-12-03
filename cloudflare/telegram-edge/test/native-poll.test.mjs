@@ -366,6 +366,30 @@ test("poll media validation rejects fields unsupported by the selected InputMedi
 });
 
 
+test("poll media rejects unsupported fields instead of silently discarding them", () => {
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [
+      { text: "الف", media: { type: "photo", media: "telegram-photo-id", unrecognized_flag: true } },
+      { text: "ب" },
+    ],
+  })), /رسانه گزینهٔ نظرسنجی معتبر نیست/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [{ text: "الف" }, { text: "ب" }],
+    media: { type: "location", latitude: 35.7, longitude: 51.4, heading: 90 },
+  })), /رسانهٔ توضیح نظرسنجی معتبر نیست/);
+
+  assert.throws(() => parseNativePollCommand("/pollmedia " + JSON.stringify({
+    question: "پرسش",
+    options: [
+      { text: "الف", media: { type: "link", url: "https://example.test/", caption: "unsupported" } },
+      { text: "ب" },
+    ],
+  })), /رسانه گزینهٔ نظرسنجی معتبر نیست/);
+});
+
 test("poll question and option entities follow custom emoji and parse-mode exclusivity rules", () => {
   const valid = parseNativePollCommand("/quizmedia " + JSON.stringify({
     question: "کدام نشان؟",
