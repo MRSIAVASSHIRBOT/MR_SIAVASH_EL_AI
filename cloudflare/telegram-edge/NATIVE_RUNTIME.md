@@ -40,7 +40,7 @@ Copy `wrangler.native.dev.jsonc.example` to an ignored local config file, create
 Apply the native runtime's standalone migrations to the isolated development database:
 
 ```bash
-npx wrangler d1 migrations apply mr-siavash-el-ai-native-state-dev --local --config wrangler.native.dev.jsonc
+npx wrangler d1 migrations apply mr-siavash-el-ai-dev --local --config wrangler.native.dev.jsonc
 npm test
 npx wrangler dev --config wrangler.native.dev.jsonc
 ```
@@ -49,7 +49,7 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_public_user_rate_limits.sql`, and `0003_native_poll_deliveries.sql` must be applied in order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
+The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002z_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, `0004_public_user_dashboard.sql`, `0005_private_topic_isolation.sql`, `0006_topic_delete_confirmation.sql`, `0007_generation_stop_controls.sql`, `0008_bot_invite_audit.sql`, and `0009_shared_widget_state.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
 
 1. Verify the exact production Worker name and current deployment version.
 2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
