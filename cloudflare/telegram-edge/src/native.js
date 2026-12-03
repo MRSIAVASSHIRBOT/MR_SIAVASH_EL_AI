@@ -99,6 +99,21 @@ function normalizeNativePollMedia(value, allowedTypes, errorCode) {
   }
 
   const type = value.type;
+  const allowedFields = {
+    animation: ["type", "media", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler", "width", "height", "duration"],
+    audio: ["type", "media", "caption", "parse_mode", "caption_entities", "duration", "title", "performer"],
+    document: ["type", "media", "caption", "parse_mode", "caption_entities"],
+    live_photo: ["type", "media", "photo", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler"],
+    link: ["type", "url"],
+    location: ["type", "latitude", "longitude", "horizontal_accuracy"],
+    photo: ["type", "media", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler"],
+    sticker: ["type", "media"],
+    venue: ["type", "latitude", "longitude", "title", "address", "foursquare_id", "foursquare_type", "google_place_id", "google_place_type"],
+    video: ["type", "media", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler", "width", "height", "duration", "supports_streaming", "cover", "start_timestamp"],
+  }[type];
+  if (!allowedFields || Object.keys(value).some(field => !allowedFields.includes(field))) {
+    throw new Error(errorCode);
+  }
   const output = { type };
 
   if (["photo", "video", "animation", "audio", "document", "sticker"].includes(type)) {
