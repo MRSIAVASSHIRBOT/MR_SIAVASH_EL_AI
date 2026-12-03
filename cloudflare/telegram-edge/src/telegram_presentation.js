@@ -35,6 +35,7 @@ h1{font-size:17px;margin:0;font-weight:850}small,.muted{color:var(--muted)}.sub{
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 button{border:1px solid var(--line);border-radius:15px;text-align:right;padding:11px 12px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font:inherit;min-height:75px}
 button:active{transform:scale(.985);border-color:var(--accent)}button b{display:block;font-size:13px}button span{display:block;color:var(--muted);font-size:10px;line-height:1.55;margin-top:3px}.ico{font-size:18px;margin-left:5px}
+.viewer{margin-top:11px;padding:10px;border:1px solid var(--line);border-radius:15px;background:rgba(255,255,255,.025)}.viewerGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.viewerGrid button{min-height:38px;text-align:center;padding:7px}.viewerState{font-size:10px;color:var(--muted);margin-top:6px}
 .result{display:none;margin-top:12px;padding:12px;border:1px solid rgba(112,174,247,.28);background:rgba(48,85,119,.15);border-radius:15px;overflow-wrap:anywhere}.result.show{display:block}.result h2{font-size:13px;margin:0 0 7px}.result p{margin:4px 0;font-size:12px}.actions{display:flex;gap:8px;margin-top:12px}.actions button{min-height:40px;flex:1;text-align:center;padding:7px;background:rgba(105,213,208,.12);border-color:rgba(105,213,208,.2);font-size:11px}
 .footer{margin:12px 2px 0;display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}.status{color:var(--accent)}
 </style><body><main class="shell">
@@ -48,6 +49,11 @@ button:active{transform:scale(.985);border-color:var(--accent)}button b{display:
 <button data-action="telegram"><b><span class="ico">⌘</span>قابلیت‌های تلگرام</b><span>Rich Messages، Widget و Inline</span></button>
 <button data-action="help"><b><span class="ico">?</span>راهنما و پشتیبانی</b><span>روش استفاده و فهرست فرمان‌ها</span></button>
 </section>
+<section class="viewer">
+<div class="caption">تنظیمات شخصی همین پیام</div>
+<div class="viewerGrid"><button id="viewerLike" type="button">♡ پسندیدن</button><button id="viewerBookmark" type="button">☆ ذخیره</button></div>
+<div class="viewerState" id="viewerState">وضعیت شخصی هنوز تنظیم نشده است.</div>
+</section>
 <section class="result" id="result" aria-live="polite"><h2 id="title">اطلاعات</h2><div id="body"></div></section>
 <div class="actions"><button id="refresh">↻ بروزرسانی</button><button id="hide">بستن جزئیات</button></div>
 <footer class="footer"><span>طراحی فارسی · راست‌چین · تعاملی</span><span class="status" id="status">آماده</span></footer>
@@ -55,6 +61,21 @@ button:active{transform:scale(.985);border-color:var(--accent)}button b{display:
 (function(){
 "use strict";
 var result=document.getElementById("result"),title=document.getElementById("title"),body=document.getElementById("body"),status=document.getElementById("status");
+var viewerState=document.getElementById("viewerState"),viewerLike=document.getElementById("viewerLike"),viewerBookmark=document.getElementById("viewerBookmark");
+function renderChatData(){
+ var value={};try{value=JSON.parse(TelegramWidget.chatData||"{}");}catch(_){}
+ var liked=value&&value.liked===true,bookmarked=value&&value.bookmarked===true;
+ viewerLike.textContent=liked?"♥ پسندیده شد":"♡ پسندیدن";
+ viewerBookmark.textContent=bookmarked?"★ ذخیره شد":"☆ ذخیره";
+ viewerState.textContent="نسخهٔ داده: "+String(Number.isSafeInteger(value&&value.revision)?value.revision:"—");
+}
+function changeViewerState(action){
+ status.textContent="در حال ذخیره…";
+ TelegramWidget.request(action).then(function(answer){
+  try{var value=JSON.parse(answer.result||"{}");show(value);status.textContent="ذخیره شد";}
+  catch(_){status.textContent="پاسخ معتبر نبود";}
+ },function(){status.textContent="ذخیره انجام نشد";});
+}
 function show(data){
  if(!data||typeof data!=="object")return;
  title.textContent=String(data.title||"اطلاعات");
@@ -76,10 +97,13 @@ Array.prototype.forEach.call(document.querySelectorAll("[data-action]"),function
 });
 document.getElementById("refresh").addEventListener("click",function(){ask("stats");});
 document.getElementById("hide").addEventListener("click",function(){result.classList.remove("show");status.textContent="آماده";});
+viewerLike.addEventListener("click",function(){changeViewerState("viewer:like");});
+viewerBookmark.addEventListener("click",function(){changeViewerState("viewer:bookmark");});
 if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.onEvent==="function"){
  TelegramWidget.onEvent("themeChanged",function(){status.textContent="پوسته بروزرسانی شد";});
+ TelegramWidget.onEvent("chatDataChanged",renderChatData);
 }
-if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function")TelegramWidget.ready();
+if(typeof TelegramWidget!=="undefined"){renderChatData();if(typeof TelegramWidget.ready==="function")TelegramWidget.ready();}
 })();
 </script></body></html>`;
 }
