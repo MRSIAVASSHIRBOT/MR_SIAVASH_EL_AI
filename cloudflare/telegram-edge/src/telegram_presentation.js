@@ -136,7 +136,7 @@ function read(){try{render(TelegramWidget.publicData||"{}");}catch(_){render("{}
 function refresh(){
  status.textContent="در حال دریافت…";
  TelegramWidget.request("refresh").then(function(answer){
-  try{var value=JSON.parse(answer.result||"{}");render(value.public_data||"{}");status.textContent="بروزرسانی شد";}
+  try{render(answer.result||"{}");status.textContent="بروزرسانی شد";}
   catch(_){status.textContent="پاسخ معتبر نبود";}
  },function(error){status.textContent=error&&error.name==="WidgetRequestError"?"درخواست پذیرفته نشد":"ارتباط برقرار نشد";});
 }
