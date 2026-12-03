@@ -3043,9 +3043,10 @@ async function handleNativeSharedWidgetQuery(env, update, deps = {}) {
   const query = authorizeNativeSharedWidgetQuery(update);
   if (!query) return { status: "shared_widget_query_ignored" };
 
-  // A forwarded shared widget has no private chat or message context.
-  // Never read a user's private archive or owner data from this update.
-  let response;
+  // Forwarded widgets carry no chat/message context. Their queries are strictly
+  // public and may never trigger retrieval of private history or owner records.
+  let response = null;
+  let data;
   if (query.queryType !== "data") {
     response = {
       title: "این نوع درخواست فعال نیست",
@@ -3054,6 +3055,20 @@ async function handleNativeSharedWidgetQuery(env, update, deps = {}) {
         "امضای کیف پول و اعلان تراکنش در این ربات فعال نشده است.",
       ],
     };
+  } else if (query.action === "refresh") {
+    let row = null;
+    try {
+      row = await env.NATIVE_DB.prepare(
+        "SELECT public_data, status FROM native_shared_widgets WHERE widget_id = ? AND owner_scope = 'owner'",
+      ).bind(query.widgetId).first();
+    } catch {
+      row = null;
+    }
+    if (!row || row.status !== "active" || typeof row.public_data !== "string") {
+      data = JSON.stringify({ schema_version: 1, revision: 0, message: "دادهٔ عمومی این ویجت فعلاً در دسترس نیست." });
+    } else {
+      data = row.public_data;
+    }
   } else if (query.action === "profile") {
     response = {
       title: "پروفایل عمومی",
@@ -3094,10 +3109,12 @@ async function handleNativeSharedWidgetQuery(env, update, deps = {}) {
     };
   }
 
-  let data = JSON.stringify(response);
-  while (new TextEncoder().encode(data).byteLength > 1000 && response.lines.length > 1) {
-    response.lines.pop();
-    data = JSON.stringify(response);
+  if (data === undefined) data = JSON.stringify(response);
+  if (new TextEncoder().encode(data).byteLength > 1024) {
+    data = JSON.stringify({
+      title: "پاسخ بیش از حد مجاز است",
+      lines: ["درخواست را کوتاه‌تر کن."],
+    });
   }
   await callTelegramLookupApi(env, "answerWidgetQuery", {
     widget_query_id: query.queryId,
