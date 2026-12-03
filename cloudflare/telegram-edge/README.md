@@ -96,7 +96,9 @@ Owner Poll and Quiz commands:
 - The parser follows Telegram's 1–12 option range and validates media identifiers, URLs, text sizes, answer indexes and closing times.
 - Native migration `0003_native_poll_deliveries.sql` stores an idempotency digest and delivery status, so an ambiguous send is not blindly repeated.
 
-The native ephemeral helpers support callback-query replies and receiver-targeted messages across Telegram's documented send methods. Separate helpers edit text/Rich Message content, media, captions and reply markup, or delete an ephemeral message. The per-method parameter validator rejects fields that the selected Telegram method does not support. Source-level tests mock Bot API delivery; they do not prove a live Telegram ephemeral message has been delivered or edited.
+The native ephemeral helpers support callback-query replies and receiver-targeted messages across Telegram's documented send methods. Separate helpers edit text/Rich Message content, media, captions and reply markup, or delete an ephemeral message. The per-method parameter validator rejects fields that the selected Telegram method does not support. Callback-query ephemeral sends must still be followed by `answerCallbackQuery`; the callback navigation handler does this before sending its response.
+
+Ephemeral lifetime is managed by Telegram clients: messages may disappear after an unspecified period or when the app is restarted. Delivery and edit/delete events are not guaranteed when the user is offline. Telegram may reuse an `ephemeral_message_id` after the message is deleted or expires. EL_AI therefore does not persist ephemeral message IDs in D1 or invent its own TTL; edit/delete calls must use a fresh, exact `chat_id` + `receiver_user_id` + `ephemeral_message_id` tuple obtained from the current interaction. The helper tests validate request contracts only; they do not establish live delivery, expiry timing or client behaviour.
 
 ## Personal Telegram Mini App workspace
 
