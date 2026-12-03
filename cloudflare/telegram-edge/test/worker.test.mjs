@@ -39,7 +39,7 @@ function createMemoryD1() {
         bind(...values) {
           return {
             async first() {
-              if (query.startsWith("INSERT INTO telegram_processed_updates")) {
+              if (query.startsWith("INSERT INTO telegram_processed_updates") || query.startsWith("INSERT INTO native_processed_updates")) {
                 const [updateId] = values;
                 const existing = processedUpdates.get(updateId);
                 if (
@@ -57,7 +57,7 @@ function createMemoryD1() {
                 return null;
               }
 
-              if (query.startsWith("SELECT state FROM telegram_processed_updates")) {
+              if (query.startsWith("SELECT state FROM telegram_processed_updates") || query.startsWith("SELECT state FROM native_processed_updates")) {
                 const [updateId] = values;
                 const existing = processedUpdates.get(updateId);
                 return existing ? { state: existing.state } : null;
@@ -145,14 +145,14 @@ function createMemoryD1() {
                 return { meta: { changes: 1 } };
               }
 
-              if (query.startsWith("UPDATE telegram_processed_updates SET state='done'")) {
+              if (query.startsWith("UPDATE telegram_processed_updates SET state='done'") || query.startsWith("UPDATE native_processed_updates SET state='done'")) {
                 const [updateId] = values;
                 const row = processedUpdates.get(updateId);
                 if (row) Object.assign(row, { state: "done", lease_until: 0, processed_at: now() });
                 return { meta: { changes: row ? 1 : 0 } };
               }
 
-              if (query.startsWith("UPDATE telegram_processed_updates SET state='retry'")) {
+              if (query.startsWith("UPDATE telegram_processed_updates SET state='retry'") || query.startsWith("UPDATE native_processed_updates SET state='retry'")) {
                 const [updateId] = values;
                 const row = processedUpdates.get(updateId);
                 if (row?.state === "processing") Object.assign(row, { state: "retry", lease_until: now() });
@@ -277,7 +277,17 @@ function createMemoryD1() {
 
               throw new Error(`Unsupported test D1 run() query: ${query}`);
             },
+
+            async all() {
+              if (query.startsWith("SELECT")) return { results: [] };
+              throw new Error(`Unsupported test D1 all() query: ${query}`);
+            },
           };
+        },
+
+        async all() {
+          if (query.startsWith("SELECT")) return { results: [] };
+          throw new Error(`Unsupported test D1 all() query: ${query}`);
         },
       };
     },
@@ -1226,6 +1236,100 @@ test("native runtime requires Workers AI and the existing encryption secret for 
     status: "ready",
     service: "mr-siavash-el-ai-edge",
   });
+});
+
+test("native-only readiness and webhook idempotency use NATIVE_DB without the legacy DB binding", async () => {
+  const env = createEnv();
+  const d1 = createMemoryD1();
+  delete env.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.NATIVE_DB = d1.DB;
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
+
+  const ready = await worker.fetch(new Request("https://edge.test/ready"), env);
+  assert.equal(ready.status, 200);
+
+  const telegramRequests = [];
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      telegramRequests.push({ url: String(input), payload: JSON.parse(init.body) });
+      return Response.json({ ok: true, result: { message_id: 91 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    const update = {
+      update_id: 54001,
+      message: {
+        from: { id: 123456789 },
+        chat: { id: 123456789, type: "private" },
+        text: "/status",
+      },
+    };
+    const request = () => new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(update),
+    });
+
+    const first = await worker.fetch(request(), env);
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { ok: true });
+
+    const duplicate = await worker.fetch(request(), env);
+    assert.equal(duplicate.status, 200);
+    assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
+  });
+
+  assert.equal(d1.processedUpdates.get(54001).state, "done");
+  assert.equal(telegramRequests.length, 1, "duplicate native Telegram updates must not be replied to twice");
+});
+
+test("native scheduled webhook verification runs with NATIVE_DB and no legacy DB binding", async () => {
+  const env = createEnv();
+  delete env.DB;
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  const queries = [];
+  env.NATIVE_DB = {
+    prepare(sql) {
+      queries.push(sql.replace(/\\s+/g, " ").trim());
+      return {
+        bind() {
+          return {
+            run: async () => ({ meta: { changes: 0 } }),
+            all: async () => ({ results: [] }),
+          };
+        },
+        all: async () => ({ results: [] }),
+      };
+    },
+  };
+  const telegramRequests = [];
+  const logs = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const method = String(input).split("/").pop();
+      telegramRequests.push({ method, payload: init?.body ? JSON.parse(init.body) : null });
+      return Response.json({
+        ok: true,
+        result: {
+          url: WEBHOOK_URL,
+          allowed_updates: ["message", "inline_query", "callback_query", "widget_query", "shared_widget_query", "guest_message", "stopped_message_generation"],
+        },
+      });
+    },
+    logImpl: (...parts) => logs.push(parts.map(String).join(" ")),
+  }, async () => {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  });
+
+  assert.equal(queries.length > 0, true, "native scheduled processing must use NATIVE_DB");
+  assert.deepEqual(telegramRequests.map(item => item.method), ["getWebhookInfo"]);
+  assert.ok(logs.some(line => line.includes("telegram_webhook_already_registered")));
 });
 
 test("native runtime handles owner /start directly and does not enqueue a legacy bridge job", async () => {
