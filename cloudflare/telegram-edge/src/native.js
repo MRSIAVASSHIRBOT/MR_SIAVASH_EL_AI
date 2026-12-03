@@ -2039,7 +2039,7 @@ async function handleNativeSharedWidgetCommand(env, message, deps = {}) {
         ? "ویجت آرشیو شد؛ ارسال‌های جدید از EL_AI متوقف می‌شود. نسخه‌های قبلی و خود شیء در تلگرام باقی می‌مانند."
         : "ویجت دوباره برای ارسال از EL_AI فعال شد.",
       deps);
-    return { status: "shared_widget_status_updated", widget_id: rest, status: nextStatus };
+    return { status: "shared_widget_status_updated", widget_id: rest, widget_status: nextStatus };
   }
 
   if (action === "delete") {
