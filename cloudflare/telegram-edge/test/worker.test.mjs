@@ -1209,6 +1209,8 @@ test("native runtime requires Workers AI and the existing encryption secret for 
         "SELECT confirmation_id FROM native_topic_delete_confirmations",
         "SELECT draft_id FROM native_generation_controls",
         "SELECT update_id FROM native_bot_invite_audit",
+        "SELECT widget_id, revision, pending_revision FROM native_shared_widgets",
+        "SELECT target_key, viewer_scope, sync_status FROM native_widget_viewer_state",
       ];
       if (requiredPrefixes.some(prefix => sql.startsWith(prefix))) {
         return { all: async () => ({ results: [] }) };
