@@ -1685,6 +1685,94 @@ async function ensureGuestWebhookUpdates(env, deps) {
 }
 
 
+function nativeSharedWidgetNow(deps = {}) {
+  const value = typeof deps.now === "function" ? deps.now() : Date.now();
+  return Math.floor(Number(value) / 1000);
+}
+
+function normalizeNativeSharedWidgetContent(input, revision) {
+  let parsed;
+  if (typeof input === "string" && input.trim().startsWith("{")) {
+    try { parsed = JSON.parse(input); } catch { throw new Error("shared_widget_json_invalid"); }
+  } else {
+    parsed = { message: String(input ?? "") };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("shared_widget_content_invalid");
+  }
+  const allowed = ["message", "status"];
+  if (Object.keys(parsed).some(key => !allowed.includes(key))) {
+    throw new Error("shared_widget_content_fields_invalid");
+  }
+  const message = typeof parsed.message === "string" ? parsed.message : "";
+  if (Array.from(message).length > 850 || new TextEncoder().encode(message).byteLength > 900 ||
+      /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(message)) {
+    throw new Error("shared_widget_message_invalid");
+  }
+  const state = {
+    schema_version: 1,
+    revision,
+    message,
+    ...(parsed.status === undefined ? {} : {
+      status: typeof parsed.status === "string" && parsed.status.length <= 48
+        ? parsed.status
+        : (() => { throw new Error("shared_widget_status_invalid"); })(),
+    }),
+  };
+  const encoded = JSON.stringify(state);
+  if (new TextEncoder().encode(encoded).byteLength > 1024) {
+    throw new Error("shared_widget_data_too_large");
+  }
+  return encoded;
+}
+
+async function readNativeSharedWidget(env, widgetId) {
+  return env.NATIVE_DB.prepare(
+    "SELECT widget_id, schema_version, revision, public_data, cache_time, status, lease_token, " +
+    "lease_until, pending_revision, pending_public_data, last_error, last_edit_at, created_at, updated_at " +
+    "FROM native_shared_widgets WHERE widget_id = ?",
+  ).bind(widgetId).first();
+}
+
+async function deliverPendingNativeSharedWidget(env, widgetId, leaseToken, nowSeconds, deps = {}) {
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT pending_revision, pending_public_data, cache_time FROM native_shared_widgets " +
+    "WHERE widget_id = ? AND lease_token = ? AND status = 'sync_pending'",
+  ).bind(widgetId, leaseToken).first();
+  if (!row || !Number.isSafeInteger(row.pending_revision) ||
+      typeof row.pending_public_data !== "string") {
+    throw new Error("shared_widget_pending_state_missing");
+  }
+  try {
+    try {
+      const result = await callTelegramLookupApi(env, "editSharedWidgetData", {
+        widget_id: widgetId,
+        public_data: row.pending_public_data,
+        cache_time: row.cache_time,
+      }, deps);
+      if (result !== true) throw new Error("telegram_shared_widget_edit_not_confirmed");
+    } catch (error) {
+      // Retrying the exact pending revision is safe when Telegram already applied
+      // the edit but the HTTP response was lost.
+      if (!String(error?.message || error).toLowerCase().includes("message is not modified")) throw error;
+    }
+    const committed = await env.NATIVE_DB.prepare(
+      "UPDATE native_shared_widgets SET revision = pending_revision, public_data = pending_public_data, " +
+      "pending_revision = NULL, pending_public_data = NULL, status = 'active', lease_token = NULL, " +
+      "lease_until = 0, last_error = NULL, last_edit_at = ?, updated_at = ? " +
+      "WHERE widget_id = ? AND lease_token = ? AND pending_revision = ? RETURNING revision",
+    ).bind(nowSeconds, nowSeconds, widgetId, leaseToken, row.pending_revision).first();
+    if (!committed) throw new Error("shared_widget_commit_pending");
+    return committed.revision;
+  } catch (error) {
+    await env.NATIVE_DB.prepare(
+      "UPDATE native_shared_widgets SET lease_token = NULL, lease_until = 0, " +
+      "status = 'sync_pending', last_error = ? WHERE widget_id = ? AND lease_token = ?",
+    ).bind(String(error?.message || error).slice(0, 256), widgetId, leaseToken).run();
+    throw error;
+  }
+}
+
 async function handleNativeSharedWidgetCommand(env, message, deps = {}) {
   if (!message.isOwner) {
     await reply(env, message.chatId, "مدیریت ویجت‌های اشتراکی فقط در اختیار مالک ربات است.", deps);
@@ -1697,50 +1785,130 @@ async function handleNativeSharedWidgetCommand(env, message, deps = {}) {
 
   if (!action || action === "help") {
     await reply(env, message.chatId, [
-      "مدیریت Shared Widgets",
-      "/sharedwidget create — ساخت ویجت اشتراکی",
-      "/sharedwidget send شناسه — ارسال دوبارهٔ ویجت اشتراکی",
-      "/sharedwidget data شناسه | متن عمومی — بروزرسانی دادهٔ عمومی",
-      "دادهٔ عمومی بین همهٔ نسخه‌های ویجت مشترک است؛ اطلاعات خصوصی یا شناسه‌های شخصی را در آن قرار نده.",
+      "مدیریت Shared Widgets · نسخهٔ پایدار",
+      "/sharedwidget create — ساخت و ثبت ویجت اشتراکی",
+      "/sharedwidget list — فهرست و Revision ویجت‌ها",
+      "/sharedwidget inspect شناسه — مشاهدهٔ وضعیت و دادهٔ عمومی",
+      "/sharedwidget send شناسه — ارسال دوبارهٔ ویجت ثبت‌شده",
+      "/sharedwidget data شناسه [Revision] | JSON یا متن — انتشار دادهٔ جدید",
+      "/sharedwidget retry شناسه — بازیابی انتشار ناموفق",
+      "/sharedwidget archive شناسه — توقف ارسال‌های جدید",
+      "/sharedwidget restore شناسه — فعال‌سازی دوباره",
+      "Revision جلوی بازنویسی ناخواستهٔ تغییرات قدیمی را می‌گیرد.",
+      "Shared Widget در تلگرام دائمی است و API حذف ندارد؛ آرشیو آن را از ارسال‌های جدید EL_AI خارج می‌کند.",
+      "public_data برای همه قابل مشاهده است؛ دادهٔ خصوصی را هرگز در آن قرار نده.",
     ].join("\n"), deps);
     return { status: "shared_widget_help" };
   }
 
+  if (!await checkNativeSchema(env)) {
+    await reply(env, message.chatId,
+      "ساختار D1 برای مدیریت نسخه‌بندی‌شدهٔ Shared Widget آماده نیست. ابتدا Migrationهای 0001 تا 0009 را روی D1 آزمایشی اجرا و /ready را بررسی کن.",
+      deps);
+    return { status: "shared_widget_schema_not_ready" };
+  }
+
+  const nowSeconds = nativeSharedWidgetNow(deps);
+  const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
+
   if (action === "create") {
-    if (message.threadId > 0) {
-      await reply(env, message.chatId, "ساخت ویجت اشتراکی را از گفت‌وگوی اصلی ربات انجام بده.", deps);
+    if ((message.threadId ?? 0) > 0) {
+      await reply(env, message.chatId, "ساخت Shared Widget را از گفت‌وگوی اصلی ربات انجام بده.", deps);
       return { status: "shared_widget_root_chat_required" };
     }
     await ensureWidgetWebhookUpdates(env, deps);
+    const initialData = normalizeNativeSharedWidgetContent(
+      "ویجت اشتراکی MR_SIAVASH_EL_AI آماده است. مالک می‌تواند دادهٔ عمومی را با Revision جدید منتشر کند.",
+      1,
+    );
     const result = await callTelegramLookupApi(env, "sendWidget", {
       chat_id: message.chatId,
-      html: buildDashboardWidgetHtml(),
-      caption: "MR_SIAVASH_EL_AI · ویجت اشتراکی",
+      html: buildSharedDashboardWidgetHtml(),
+      caption: "MR_SIAVASH_EL_AI · ویجت اشتراکی زنده",
       width: 640,
-      height: 600,
+      height: 360,
       allow_queries: true,
       is_shared: true,
-      public_data: JSON.stringify({ version: 1, locale: "fa" }),
-      chat_data: JSON.stringify({ version: 1, locale: "fa" }),
+      public_data: initialData,
+      chat_data: JSON.stringify({ schema_version: 1, locale: "fa" }),
     }, deps);
-    const widgetId = typeof result?.widget?.id === "string" ? result.widget.id : "";
-    if (!widgetId || widgetId.length > 256) {
+    const widgetId = typeof result?.widget?.id === "string" && validId(result.widget.id)
+      ? result.widget.id
+      : "";
+    if (!widgetId) {
       await reply(env, message.chatId,
-        "تلگرام پیام ویجت را پذیرفت، اما شناسهٔ اشتراک را برنگرداند؛ آن را به‌عنوان Shared Widget آماده ثبت نمی‌کنم.",
+        "تلگرام پیام را پذیرفت، اما شناسهٔ معتبر ویجت را برنگرداند؛ آن را ثبت‌شده فرض نمی‌کنم.",
         deps);
       return { status: "shared_widget_id_unavailable" };
     }
+    try {
+      await env.NATIVE_DB.prepare(
+        "INSERT INTO native_shared_widgets " +
+        "(widget_id, owner_scope, schema_version, revision, public_data, cache_time, status, created_at, updated_at) " +
+        "VALUES (?, 'owner', 1, 1, ?, 30, 'active', ?, ?)",
+      ).bind(widgetId, initialData, nowSeconds, nowSeconds).run();
+    } catch {
+      await reply(env, message.chatId,
+        "ویجت ساخته شد، اما ثبت پایدار شناسه در D1 شکست خورد. تا ثبت دستی/بازیابی، آن را ارسال مجدد نکن.",
+        deps);
+      return { status: "shared_widget_created_untracked", widget_id: widgetId };
+    }
     await reply(env, message.chatId,
-      "ویجت اشتراکی ساخته شد. شناسه برای ارسال دوباره:\n" + widgetId +
-      "\nبرای انتشار، از همین شناسه با /sharedwidget send استفاده کن.",
+      "Shared Widget ساخته و در D1 ثبت شد.\nشناسه: " + widgetId + "\nRevision: 1",
       deps);
-    return { status: "shared_widget_created", widget_id: widgetId };
+    return { status: "shared_widget_created", widget_id: widgetId, revision: 1 };
+  }
+
+  if (action === "list") {
+    const rows = await env.NATIVE_DB.prepare(
+      "SELECT widget_id, revision, status, cache_time, updated_at FROM native_shared_widgets " +
+      "WHERE owner_scope = 'owner' ORDER BY updated_at DESC LIMIT 20",
+    ).all();
+    const items = (rows?.results || []).map(row =>
+      row.widget_id + " · r" + row.revision + " · " + row.status + " · cache " + row.cache_time + "s");
+    await reply(env, message.chatId,
+      items.length ? "ویجت‌های ثبت‌شده:\n" + items.join("\n") : "هنوز Shared Widget ثبت‌شده‌ای وجود ندارد.",
+      deps);
+    return { status: "shared_widget_listed", count: items.length };
+  }
+
+  if (action === "inspect") {
+    if (!validId(rest)) {
+      await reply(env, message.chatId, "روش استفاده: /sharedwidget inspect شناسه", deps);
+      return { status: "invalid_shared_widget_id" };
+    }
+    const row = await readNativeSharedWidget(env, rest);
+    if (!row) {
+      await reply(env, message.chatId, "این شناسه در فهرست مدیریت‌شدهٔ D1 ثبت نشده است.", deps);
+      return { status: "shared_widget_not_found" };
+    }
+    await reply(env, message.chatId, [
+      "شناسه: " + row.widget_id,
+      "وضعیت: " + row.status,
+      "Schema: " + row.schema_version,
+      "Revision: " + row.revision,
+      "Cache: " + row.cache_time + "s",
+      "آخرین ویرایش: " + row.last_edit_at,
+      "دادهٔ عمومی:",
+      String(row.public_data || "{}"),
+      row.last_error ? "آخرین خطا: " + String(row.last_error).slice(0, 160) : "",
+    ].filter(Boolean).join("\n"), deps);
+    return { status: "shared_widget_inspected", revision: row.revision };
   }
 
   if (action === "send") {
-    if (!/^[A-Za-z0-9_-]{8,256}$/.test(rest)) {
+    if (!validId(rest)) {
       await reply(env, message.chatId, "روش استفاده: /sharedwidget send شناسه", deps);
       return { status: "invalid_shared_widget_id" };
+    }
+    const row = await readNativeSharedWidget(env, rest);
+    if (!row || row.status !== "active") {
+      await reply(env, message.chatId,
+        row?.status === "sync_pending"
+          ? "این ویجت یک ویرایش همگام‌نشده دارد؛ ابتدا /sharedwidget retry شناسه را اجرا کن."
+          : "این ویجت ثبت نشده یا آرشیو شده است.",
+        deps);
+      return { status: "shared_widget_not_sendable" };
     }
     const result = await callTelegramLookupApi(env, "sendSharedWidget", {
       chat_id: message.chatId,
@@ -1748,39 +1916,142 @@ async function handleNativeSharedWidgetCommand(env, message, deps = {}) {
         ? { message_thread_id: message.threadId }
         : {}),
       widget_id: rest,
-      chat_data: JSON.stringify({ version: 1, locale: "fa" }),
+      chat_data: JSON.stringify({ schema_version: 1, locale: "fa" }),
       caption: "MR_SIAVASH_EL_AI · نسخهٔ اشتراکی",
     }, deps);
-    await reply(env, message.chatId, "نسخهٔ اشتراکی ویجت ارسال شد.", deps);
-    return { status: "shared_widget_sent", message_id: result?.message_id ?? null };
+    await reply(env, message.chatId, "نسخهٔ اشتراکی ارسال شد. Revision: " + row.revision, deps);
+    return { status: "shared_widget_sent", message_id: result?.message_id ?? null, revision: row.revision };
   }
 
   if (action === "data") {
-    const match = rest.match(/^([A-Za-z0-9_-]{8,256})\s*\|\s*([\s\S]*)$/);
+    const match = rest.match(/^([A-Za-z0-9_-]{1,256})(?:\\s+([1-9]\\d{0,8}))?\\s*\\|\\s*([\\s\\S]*)$/);
     if (!match) {
-      await reply(env, message.chatId, "روش استفاده: /sharedwidget data شناسه | متن عمومی", deps);
+      await reply(env, message.chatId,
+        "روش استفاده: /sharedwidget data شناسه [Revision] | متن یا JSON عمومی",
+        deps);
       return { status: "invalid_shared_widget_data" };
     }
-    const publicData = JSON.stringify({ message: match[2].slice(0, 900) });
-    if (new TextEncoder().encode(publicData).byteLength > 1024) {
-      await reply(env, message.chatId, "دادهٔ عمومی از حد ۱۰۲۴ بایت بیشتر است.", deps);
-      return { status: "shared_widget_data_too_large" };
+    const widgetId = match[1];
+    const expectedRevision = match[2] ? Number(match[2]) : null;
+    const row = await readNativeSharedWidget(env, widgetId);
+    if (!row || row.status !== "active") {
+      await reply(env, message.chatId, "ویجت ثبت نشده یا در وضعیت قابل ویرایش نیست.", deps);
+      return { status: "shared_widget_not_editable" };
     }
-    await callTelegramLookupApi(env, "editSharedWidgetData", {
-      widget_id: match[1],
-      public_data: publicData,
-      cache_time: 30,
-    }, deps);
+    if (expectedRevision !== null && expectedRevision !== row.revision) {
+      await reply(env, message.chatId,
+        "Revision قدیمی است. آخرین نسخه r" + row.revision + " است؛ ابتدا inspect را اجرا کن.",
+        deps);
+      return { status: "shared_widget_revision_conflict", revision: row.revision };
+    }
+    if (row.lease_until > nowSeconds) {
+      await reply(env, message.chatId, "ویرایش دیگری در حال همگام‌سازی است؛ کمی بعد retry کن.", deps);
+      return { status: "shared_widget_edit_busy" };
+    }
+    if (row.last_edit_at > 0 && nowSeconds - row.last_edit_at < 1) {
+      await reply(env, message.chatId, "تلگرام برای ویرایش Shared Widget محدودیت یک ویرایش در ثانیه دارد.", deps);
+      return { status: "shared_widget_rate_limited" };
+    }
+    let publicData;
+    try {
+      publicData = normalizeNativeSharedWidgetContent(match[3], row.revision + 1);
+    } catch (error) {
+      await reply(env, message.chatId,
+        "دادهٔ عمومی معتبر نیست: " + String(error?.message || error).slice(0, 120),
+        deps);
+      return { status: "invalid_shared_widget_data" };
+    }
+    const leaseToken = crypto.randomUUID();
+    const claimed = await env.NATIVE_DB.prepare(
+      "UPDATE native_shared_widgets SET lease_token = ?, lease_until = ?, pending_revision = ?, " +
+      "pending_public_data = ?, status = 'sync_pending', last_error = NULL " +
+      "WHERE widget_id = ? AND revision = ? AND status = 'active' AND lease_until <= ? " +
+      "RETURNING widget_id",
+    ).bind(leaseToken, nowSeconds + 30, row.revision + 1, publicData, widgetId, row.revision, nowSeconds).first();
+    if (!claimed) {
+      await reply(env, message.chatId, "این ویجت هم‌زمان تغییر کرده است؛ فهرست را دوباره بخوان.", deps);
+      return { status: "shared_widget_revision_conflict" };
+    }
+    try {
+      const revision = await deliverPendingNativeSharedWidget(env, widgetId, leaseToken, nowSeconds, deps);
+      await reply(env, message.chatId,
+        "دادهٔ عمومی منتشر شد. Revision جدید: r" + revision,
+        deps);
+      return { status: "shared_widget_data_updated", widget_id: widgetId, revision };
+    } catch (error) {
+      await reply(env, message.chatId,
+        "ویرایش برای بازیابی در D1 نگه داشته شد، اما تأیید تلگرام کامل نشد. /sharedwidget retry " +
+        widgetId + " را اجرا کن. علت: " + String(error?.message || error).slice(0, 100),
+        deps);
+      return { status: "shared_widget_sync_pending", widget_id: widgetId };
+    }
+  }
+
+  if (action === "retry") {
+    if (!validId(rest)) {
+      await reply(env, message.chatId, "روش استفاده: /sharedwidget retry شناسه", deps);
+      return { status: "invalid_shared_widget_id" };
+    }
+    const row = await readNativeSharedWidget(env, rest);
+    if (!row || row.status !== "sync_pending" || !row.pending_public_data || !row.pending_revision) {
+      await reply(env, message.chatId, "برای این ویجت ویرایش معوقی وجود ندارد.", deps);
+      return { status: "shared_widget_no_pending_edit" };
+    }
+    if (row.lease_until > nowSeconds) {
+      await reply(env, message.chatId, "بازیابی دیگری در حال اجراست؛ بعداً دوباره بررسی کن.", deps);
+      return { status: "shared_widget_edit_busy" };
+    }
+    const leaseToken = crypto.randomUUID();
+    const claimed = await env.NATIVE_DB.prepare(
+      "UPDATE native_shared_widgets SET lease_token = ?, lease_until = ? " +
+      "WHERE widget_id = ? AND status = 'sync_pending' AND lease_until <= ? " +
+      "RETURNING widget_id",
+    ).bind(leaseToken, nowSeconds + 30, rest, nowSeconds).first();
+    if (!claimed) return { status: "shared_widget_edit_busy" };
+    try {
+      const revision = await deliverPendingNativeSharedWidget(env, rest, leaseToken, nowSeconds, deps);
+      await reply(env, message.chatId, "همگام‌سازی انجام شد. Revision: r" + revision, deps);
+      return { status: "shared_widget_recovered", revision };
+    } catch (error) {
+      await reply(env, message.chatId,
+        "همگام‌سازی هنوز کامل نشده است: " + String(error?.message || error).slice(0, 120),
+        deps);
+      return { status: "shared_widget_sync_pending" };
+    }
+  }
+
+  if (action === "archive" || action === "restore") {
+    if (!validId(rest)) {
+      await reply(env, message.chatId, "روش استفاده: /sharedwidget " + action + " شناسه", deps);
+      return { status: "invalid_shared_widget_id" };
+    }
+    const nextStatus = action === "archive" ? "archived" : "active";
+    const updated = await env.NATIVE_DB.prepare(
+      "UPDATE native_shared_widgets SET status = ?, updated_at = ? " +
+      "WHERE widget_id = ? AND status != 'sync_pending' RETURNING widget_id",
+    ).bind(nextStatus, nowSeconds, rest).first();
+    if (!updated) {
+      await reply(env, message.chatId, "ویجت پیدا نشد یا یک ویرایش در انتظار همگام‌سازی دارد.", deps);
+      return { status: "shared_widget_status_not_changed" };
+    }
     await reply(env, message.chatId,
-      "دادهٔ عمومی ویجت بروزرسانی شد. این محتوا برای تمام نسخه‌های اشتراکی قابل مشاهده است.",
+      action === "archive"
+        ? "ویجت آرشیو شد؛ ارسال‌های جدید از EL_AI متوقف می‌شود. نسخه‌های قبلی و خود شیء در تلگرام باقی می‌مانند."
+        : "ویجت دوباره برای ارسال از EL_AI فعال شد.",
       deps);
-    return { status: "shared_widget_data_updated", widget_id: match[1] };
+    return { status: "shared_widget_status_updated", widget_id: rest, status: nextStatus };
+  }
+
+  if (action === "delete") {
+    await reply(env, message.chatId,
+      "تلگرام برای Shared Widget متد حذف ارائه نمی‌کند. می‌توانی آن را با /sharedwidget archive شناسه از فهرست ارسال‌های EL_AI خارج کنی.",
+      deps);
+    return { status: "shared_widget_delete_unsupported" };
   }
 
   await reply(env, message.chatId, "فرمان نامعتبر است؛ /sharedwidget help را ببین.", deps);
   return { status: "invalid_shared_widget_action" };
 }
-
 
 function nativeMiniAppUrl(env) {
   const configured = typeof env.TELEGRAM_MINI_APP_URL === "string"
