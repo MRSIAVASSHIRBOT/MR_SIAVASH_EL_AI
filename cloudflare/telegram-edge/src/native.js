@@ -1706,7 +1706,7 @@ function normalizeNativeSharedWidgetContent(input, revision) {
   }
   const message = typeof parsed.message === "string" ? parsed.message : "";
   if (Array.from(message).length > 850 || new TextEncoder().encode(message).byteLength > 900 ||
-      /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(message)) {
+      /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(message)) {
     throw new Error("shared_widget_message_invalid");
   }
   const state = {
