@@ -7,7 +7,7 @@ const MAX_CONTEXT_MESSAGE_CHARS = 1600;
 const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
-import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
+import { buildDashboardWidgetHtml, buildSharedDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
 import { normalizeNativeRichMessage } from "./rich_message.js";
 const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getUniqueGift", "createForumTopic", "editForumTopic", "deleteForumTopic", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "sendSharedWidget", "editSharedWidgetData", "editMessageWidgetData", "editMessageReplyMarkup", "answerWidgetQuery", "answerGuestQuery", "answerCallbackQuery", "sendMessage", "sendPhoto", "sendVideo", "sendAnimation", "sendAudio", "sendDocument", "sendLivePhoto", "sendSticker", "sendLocation", "sendVenue", "sendContact", "sendVoice", "sendVideoNote", "sendRichMessage", "sendRichMessageDraft", "editMessageText", "editEphemeralMessageText", "editEphemeralMessageMedia", "editEphemeralMessageCaption", "editEphemeralMessageReplyMarkup", "deleteEphemeralMessage"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
@@ -626,31 +626,43 @@ export function authorizeNativeWidgetQuery(update) {
   const userId = value.from?.id;
   const chat = value.chat;
   const messageId = value.message_id;
+  const inlineMessageId = value.inline_message_id;
   const data = value.data;
+  const hasChatTarget = chat?.type === "private" &&
+    Number.isSafeInteger(chat.id) && chat.id === userId &&
+    Number.isSafeInteger(messageId) && messageId > 0;
+  const hasInlineTarget = typeof inlineMessageId === "string" &&
+    inlineMessageId.length > 0 && inlineMessageId.length <= 256 &&
+    !/[\\s\\u0000-\\u001f\\u007f]/.test(inlineMessageId) &&
+    typeof value.chat_instance === "string" && value.chat_instance.length > 0 &&
+    value.chat_instance.length <= 256 && !/[\\s\\u0000-\\u001f\\u007f]/.test(value.chat_instance) &&
+    ["sender", "private", "group", "supergroup", "channel"].includes(value.chat_type);
+  const optionalWidgetId = value.widget_id;
+  const validWidgetId = optionalWidgetId === undefined ||
+    (typeof optionalWidgetId === "string" && optionalWidgetId.length >= 1 &&
+      optionalWidgetId.length <= 256 && /^[A-Za-z0-9_-]+$/.test(optionalWidgetId));
+  const allowedAction = typeof data === "string" &&
+    (["profile", "stats", "tools", "privacy", "telegram", "help"].includes(data) ||
+      /^viewer:(like|bookmark|clear)$/.test(data));
   if (
-    typeof queryId !== "string" ||
-    queryId.length < 1 ||
-    queryId.length > 256 ||
-    /\s/.test(queryId) ||
-    !Number.isSafeInteger(userId) ||
-    userId <= 0 ||
-    chat?.type !== "private" ||
-    !Number.isSafeInteger(chat.id) ||
-    chat.id !== userId ||
-    !Number.isSafeInteger(messageId) ||
-    messageId <= 0 ||
-    typeof data !== "string" ||
-    new TextEncoder().encode(data).byteLength < 1 ||
+    typeof queryId !== "string" || queryId.length < 1 || queryId.length > 256 || /\\s/.test(queryId) ||
+    !Number.isSafeInteger(userId) || userId <= 0 ||
+    hasChatTarget === hasInlineTarget ||
+    !allowedAction ||
     new TextEncoder().encode(data).byteLength > 64 ||
-    !["profile", "stats", "tools", "privacy", "telegram", "help"].includes(data) ||
+    !validWidgetId ||
     value.from?.is_bot === true
   ) return null;
   return {
     queryId,
     userId,
-    chatId: chat.id,
-    messageId,
-    action: typeof data === "string" ? data : "",
+    chatId: hasChatTarget ? chat.id : null,
+    messageId: hasChatTarget ? messageId : null,
+    inlineMessageId: hasInlineTarget ? inlineMessageId : null,
+    chatInstance: typeof value.chat_instance === "string" ? value.chat_instance : null,
+    chatType: typeof value.chat_type === "string" ? value.chat_type : (chat?.type || null),
+    widgetId: typeof optionalWidgetId === "string" ? optionalWidgetId : null,
+    action: data,
     profile: {
       id: userId,
       firstName: safeTelegramLabel(value.from?.first_name, 64),
@@ -3134,6 +3146,8 @@ export async function checkNativeSchema(env) {
     "SELECT confirmation_id FROM native_topic_delete_confirmations LIMIT 1",
     "SELECT draft_id FROM native_generation_controls LIMIT 1",
     "SELECT update_id FROM native_bot_invite_audit LIMIT 1",
+    "SELECT widget_id, revision, pending_revision FROM native_shared_widgets LIMIT 1",
+    "SELECT target_key, viewer_scope, sync_status FROM native_widget_viewer_state LIMIT 1",
   ];
   try {
     for (const sql of probes) {
