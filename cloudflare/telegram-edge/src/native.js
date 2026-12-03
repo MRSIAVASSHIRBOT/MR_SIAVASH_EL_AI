@@ -1924,7 +1924,7 @@ async function handleNativeSharedWidgetCommand(env, message, deps = {}) {
   }
 
   if (action === "data") {
-    const match = rest.match(/^([A-Za-z0-9_-]{1,256})(?:\\s+([1-9]\\d{0,8}))?\\s*\\|\\s*([\\s\\S]*)$/);
+    const match = rest.match(/^([A-Za-z0-9_-]{1,256})(?:\s+([1-9]\d{0,8}))?\s*\|\s*([\s\S]*)$/);
     if (!match) {
       await reply(env, message.chatId,
         "روش استفاده: /sharedwidget data شناسه [Revision] | متن یا JSON عمومی",
