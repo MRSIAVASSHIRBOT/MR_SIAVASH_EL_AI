@@ -18,12 +18,12 @@ const BLOCK_TYPES = new Set([
   "animation", "audio", "document", "photo", "video", "voice_note", "thinking",
 ]);
 const MEDIA_BLOCK_FIELDS = {
-  animation: ["animation", "InputMediaAnimation"],
-  audio: ["audio", "InputMediaAudio"],
-  document: ["document", "InputMediaDocument"],
-  photo: ["photo", "InputMediaPhoto"],
-  video: ["video", "InputMediaVideo"],
-  voice_note: ["voice_note", "InputMediaVoiceNote"],
+  animation: ["animation", "animation"],
+  audio: ["audio", "audio"],
+  document: ["document", "document"],
+  photo: ["photo", "photo"],
+  video: ["video", "video"],
+  voice_note: ["voice_note", "voice_note"],
 };
 const MEDIA_ALLOWED_FIELDS = {
   animation: ["type", "media", "caption", "parse_mode", "caption_entities", "show_caption_above_media", "has_spoiler", "width", "height", "duration"],
