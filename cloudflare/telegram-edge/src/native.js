@@ -3606,12 +3606,12 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     const invited = authorizeNativeOwnerInviteAccess(update, env.ALLOWED_TELEGRAM_USER_ID);
     if (!invited) return { status: "owner_invite_event_rejected" };
     if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
-      return { status: "owner_invite_audit_unavailable" };
+      throw new Error("owner_invite_audit_storage_unavailable");
     }
     const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
     const createdAt = Math.floor(nowMs / 1000);
     if (!Number.isSafeInteger(createdAt) || createdAt <= 0) {
-      return { status: "owner_invite_audit_invalid_time" };
+      throw new Error("owner_invite_audit_invalid_time");
     }
     const inserted = await env.NATIVE_DB.prepare(
       "INSERT OR IGNORE INTO native_bot_invite_audit " +
