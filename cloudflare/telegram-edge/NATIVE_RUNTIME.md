@@ -16,6 +16,8 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 
 The Worker does not read or print secret values. Never place secrets in Wrangler vars or source files.
 
+The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) has the complete native schema through `0009_shared_widget_state.sql`. Its 13 application tables and 10 applied migration names are read back and verified in `d1_migrations`. This is a development database only; no production D1 migration was run.
+
 ## First supported slice
 
 - Private owner-only Telegram chat.
