@@ -1,6 +1,6 @@
 # Telegram Bot API and Mini Apps capability matrix — 2026-12-02
 
-**Review date:** 2026-12-02  
+**Review date:** 2026-12-03  
 **Repository:** `MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI`  
 **Baseline main:** `55bbb6e138538b9544a8010b81757178e5e790a4` (2026-12-01)  
 **Implementation branch:** `feat/telegram-rich-buttons-ephemeral-20261202`  
@@ -43,7 +43,7 @@ This document separates the public API surface from EL_AI implementation status.
 | `SharedWidgetQuery` | Partial / data-only | Validates the required 1–64-byte `data` field and answers simple data actions. `sign_data` and `sent_transaction` receive safe unsupported responses; no wallet signature or transaction is processed. |
 | `editMessageWidgetData` / `editSharedWidgetData` | Partial / helpers and owner command | `editNativeWidgetData` validates chat/message versus inline-message targets and bounds public/chat data. `/sharedwidget data` updates public data. A general versioned state and viewer-specific edit workflow is not present. |
 | Widget TON wallet card, signed data and transaction notifications | Not integrated | Read-only display of Telegram-provided fields may be evaluated separately. Wallet signing, transfer, or payment execution is outside this rollout. |
-| Ephemeral replies to callbacks from any supported chat | Partial / implemented for Rich navigation | The new branch sends Rich-navigation responses with `ephemeral_message_parameters.callback_query_id`. Media-specific ephemeral responses are not yet wired. |
+| Ephemeral replies to callbacks | Partial / private and inline navigation | The low-level send helper supports `callback_query_id` and omits `chat_id` for callback replies. The navigation handler deliberately accepts only the user’s own private bot message or a valid `inline_message_id`; group/channel navigation workflows are not implemented. Every callback is acknowledged with `answerCallbackQuery`. Media-specific ephemeral responses are not yet wired into navigation. |
 | Rich message quotes | Not integrated | Needs quote-preserving parse/render and reply-context tests. |
 | TON wallet card / NFT and transfer message fields | Not integrated | No wallet or asset transaction action is exposed. Displaying data requires source attribution and privacy handling. |
 | `getUniqueGift` | Implemented on branch | Owner-only `/giftinfo UNIQUE_GIFT_NAME` shows descriptive metadata only; no resale pricing, transfer, upgrade, delete or transaction action. |
@@ -75,7 +75,7 @@ This document separates the public API surface from EL_AI implementation status.
 | Paragraph, section heading, preformatted, footer, divider, math, anchor, list, quotation, pull-quotation, collage, slideshow, table, details, map, animation, audio, photo, video, voice-note and thinking blocks | Partial / not integrated | Each block needs safe typed builders, size limits, content escaping and golden rendering tests. |
 | Explicit rich-message media and voice-note input | Not integrated | Existing media path is separate from the Rich Message block renderer. |
 | Ephemeral replies to a specific receiver | Implemented foundation on branch; live delivery pending | `sendNativeEphemeralMedia` supports callback-query replies and receiver-targeted media, including photo, video, animation, audio, document, sticker, voice, video note, Live Photo, location, venue and contact. Actual Telegram test-bot delivery is not yet verified. |
-| Ephemeral message edits and deletion | Implemented helpers on branch; live acceptance pending | Text/Rich Message, media, caption, reply-markup editing and deletion use the official ephemeral target tuple (`chat_id`, `receiver_user_id`, `ephemeral_message_id`). Tests cover payload validation; real Telegram ephemeral message IDs and expiry still need test-bot verification. |
+| Ephemeral message edits and deletion | Implemented helpers on branch; live acceptance pending | Text/Rich Message, media, caption, reply-markup editing and deletion use the exact target tuple (`chat_id`, `receiver_user_id`, `ephemeral_message_id`). Telegram clients manage disappearance; events are not guaranteed for offline users and an ephemeral ID may be reused after deletion/expiry. EL_AI does not persist these IDs or invent a TTL. Tests cover payload validation; live client behaviour remains unverified. |
 | Community model and membership events | Not integrated | Community discovery, add/remove events and cross-chat data isolation remain pending. |
 | Subscription updates | Not integrated | Payment/subscription events must be treated as event notifications, not as permission to charge or renew anything. |
 
