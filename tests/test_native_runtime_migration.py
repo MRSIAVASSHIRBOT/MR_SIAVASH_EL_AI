@@ -37,6 +37,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_bot_invite_audit",
             "native_shared_widgets",
             "native_widget_viewer_state",
+            "native_processed_updates",
         }
 
         indexes = {
@@ -63,7 +64,32 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_bot_invite_audit_inviter_created",
             "idx_native_shared_widgets_status_updated",
             "idx_native_widget_viewer_state_scope_updated",
+            "idx_native_processed_updates_processed_at",
         }
+
+
+        update_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_processed_updates)")
+        }
+        assert update_columns == {"update_id", "state", "lease_until", "processed_at"}
+        database.execute(
+            "INSERT INTO native_processed_updates (update_id, state, lease_until, processed_at) "
+            "VALUES (?, 'processing', ?, NULL)",
+            (1, 115),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_processed_updates (update_id, state, lease_until, processed_at) "
+                "VALUES (?, 'unknown', ?, NULL)",
+                (2, 115),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_processed_updates (update_id, state, lease_until, processed_at) "
+                "VALUES (?, 'done', ?, ?)",
+                (1, 0, 120),
+            )
 
         database.execute(
             "INSERT INTO native_tasks "
