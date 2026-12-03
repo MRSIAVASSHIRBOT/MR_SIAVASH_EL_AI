@@ -147,7 +147,21 @@ npx wrangler d1 migrations list mr-siavash-el-ai-dev --local --config wrangler.n
 npx wrangler dev --config wrangler.native.dev.jsonc
 ```
 
-The development config must be copied and edited locally; never commit real account IDs, bot tokens or secrets. Use a separate test Telegram bot and D1 database for real Telegram acceptance.
+The development config must be copied and edited locally; never commit bot tokens or secrets. Use only the isolated `mr-siavash-el-ai-dev` database and a separate test Telegram bot for remote acceptance. The branch's migration `0010_native_update_deduplication.sql` has been applied to this development D1 with idempotent DDL through the Cloudflare D1 API and its table/index/readiness probes were read back. Its `d1_migrations` ledger entry is still pending Wrangler reconciliation; do not treat direct SQL execution as a Wrangler migration run.
+
+For a real remote development deployment, set the independent test-bot secrets through Wrangler's interactive secret prompts (never paste them into source or chat), then reconcile the migration ledger and deploy only the isolated config:
+
+```bash
+npx wrangler secret put TELEGRAM_BOT_TOKEN --config wrangler.native.dev.jsonc
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET --config wrangler.native.dev.jsonc
+npx wrangler secret put QUEUE_ENCRYPTION_KEY --config wrangler.native.dev.jsonc
+npx wrangler secret put WEBHOOK_SETUP_SECRET --config wrangler.native.dev.jsonc
+npx wrangler d1 migrations apply mr-siavash-el-ai-dev --remote --config wrangler.native.dev.jsonc
+npx wrangler d1 migrations list mr-siavash-el-ai-dev --remote --config wrangler.native.dev.jsonc
+npx wrangler deploy --config wrangler.native.dev.jsonc
+```
+
+Only after deployment should the isolated test bot webhook be registered and `/health` plus `/ready` checked. Do not use the production bot token, production Worker config, or production D1 database for this sequence.
 
 ### Required rollout order
 
