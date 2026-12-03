@@ -2559,6 +2559,23 @@ test("Widget background queries with no data are answered within the query lifec
   assert.ok(calls[0].params.data.length > 0);
 });
 
+test("SharedWidgetQuery rejects missing, empty, and oversized data fields", () => {
+  const base = {
+    id: "shared-query-validation",
+    widget_id: "widget-12345678",
+    from: { id: 987654321 },
+    type: { type: "data" },
+  };
+  for (const data of [undefined, "", "x".repeat(65)]) {
+    const query = { ...base };
+    if (data !== undefined) query.data = data;
+    assert.equal(authorizeNativeSharedWidgetQuery({ shared_widget_query: query }), null);
+  }
+  assert.equal(authorizeNativeSharedWidgetQuery({
+    shared_widget_query: { ...base, data: "valid-data" },
+  })?.action, "valid-data");
+});
+
 test("Shared Widget data, wallet-signature and transaction queries receive bounded stateless answers", async () => {
   const db = new MemoryD1();
   db.messages.push({
@@ -2568,9 +2585,9 @@ test("Shared Widget data, wallet-signature and transaction queries receive bound
   const calls = [];
   const updates = [
     {
-      id: "shared-empty-data",
+      id: "shared-data-query",
       type: { type: "data" },
-      data: "",
+      data: "public",
     },
     {
       id: "shared-sign-data",
@@ -2580,6 +2597,7 @@ test("Shared Widget data, wallet-signature and transaction queries receive bound
     {
       id: "shared-sent-transaction",
       type: { type: "sent_transaction" },
+      data: "transaction-event",
     },
   ];
   for (const [index, item] of updates.entries()) {
