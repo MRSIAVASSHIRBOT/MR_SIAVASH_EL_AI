@@ -623,11 +623,10 @@ export function authorizeNativeWidgetQuery(update) {
     chat.id !== userId ||
     !Number.isSafeInteger(messageId) ||
     messageId <= 0 ||
-    (data !== undefined && typeof data !== "string") ||
-    (typeof data === "string" && (
-      new TextEncoder().encode(data).byteLength > 64 ||
-      (data.length > 0 && !["profile", "stats", "tools", "privacy", "telegram", "help"].includes(data))
-    )) ||
+    typeof data !== "string" ||
+    new TextEncoder().encode(data).byteLength < 1 ||
+    new TextEncoder().encode(data).byteLength > 64 ||
+    !["profile", "stats", "tools", "privacy", "telegram", "help"].includes(data) ||
     value.from?.is_bot === true
   ) return null;
   return {
