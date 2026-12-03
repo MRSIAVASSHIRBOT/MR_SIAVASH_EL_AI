@@ -663,8 +663,9 @@ export function authorizeNativeSharedWidgetQuery(update) {
     !Number.isSafeInteger(userId) || userId <= 0 ||
     typeof widgetId !== "string" || widgetId.length < 1 || widgetId.length > 256 || /\s/.test(widgetId) ||
     typeof queryType !== "string" || queryType.length < 1 || queryType.length > 64 || /\s/.test(queryType) ||
-    (data !== undefined && typeof data !== "string") ||
-    (typeof data === "string" && new TextEncoder().encode(data).byteLength > 64) ||
+    typeof data !== "string" ||
+    new TextEncoder().encode(data).byteLength < 1 ||
+    new TextEncoder().encode(data).byteLength > 64 ||
     value.from?.is_bot === true
   ) return null;
   return {
