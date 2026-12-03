@@ -451,7 +451,11 @@ test("widget query authorization is limited to the invoking user's own private c
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: -1001, type: "supergroup" } } }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: 987654322, type: "private" } } }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "/clear" } }), null);
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "" } }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "x".repeat(65) } }), null);
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "é".repeat(33) } }), null);
+  const { data: _data, ...withoutData } = base;
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: withoutData }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, message_id: 0 } }), null);
 });
 
@@ -2546,9 +2550,10 @@ test("Widget background queries with no data are answered within the query lifec
       from: { id: 987654321, first_name: "Guest" },
       chat: { id: 987654321, type: "private" },
       message_id: 901,
+      data: "telegram",
     },
   };
-  assert.equal(authorizeNativeWidgetQuery(query)?.action, "");
+  assert.equal(authorizeNativeWidgetQuery(query)?.action, "telegram");
   const result = await handleNativeTelegramUpdate(environment(), query, {
     telegramMethod: async (_env, method, params) => { calls.push({ method, params }); return true; },
   });
