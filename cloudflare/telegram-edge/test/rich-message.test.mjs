@@ -25,11 +25,13 @@ test("supports nested rich blocks, media blocks and file-ID media references", (
       ] },
       { type: "audio", audio: { type: "audio", media: "telegram-audio-file-id", duration: 30 } },
       { type: "voice_note", voice_note: { type: "voice_note", media: "telegram-voice-file-id", duration: 5 } },
-      { type: "document", document: { type: "document", media: "telegram-document-file-id" } },
+      { type: "document", document: { type: "document", media: "telegram-document-file-id", disable_content_type_detection: true }, caption: { text: "سند" } },
     ],
   });
   assert.equal(result.blocks[0].blocks.length, 2);
   assert.equal(result.blocks[2].voice_note.type, "voice_note");
+  assert.equal(result.blocks[3].document.disable_content_type_detection, true);
+  assert.equal(result.blocks[3].caption.text, "سند");
 });
 
 test("supports HTML and Markdown media maps without direct upload or URL fetch", () => {
