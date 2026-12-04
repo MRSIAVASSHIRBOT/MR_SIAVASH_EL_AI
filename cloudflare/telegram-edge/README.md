@@ -122,6 +122,7 @@ The current branch adds:
 - `0008_bot_invite_audit.sql`: minimal, idempotent record of owner-invited private-chat access grants. Only numeric user/chat/inviter IDs, Telegram update ID and event time are stored; message content and profile names are excluded.
 - `0009_shared_widget_state.sql`: persists the versioned Shared Widget lifecycle and per-viewer data state.
 - `0010_native_update_deduplication.sql`: adds a native-only Telegram update lease/ledger so `/ready`, webhook deduplication and Cron do not require the legacy Bridge `DB` binding.
+- `0011_group_interaction_consent.sql`: adds group-scoped consent, HMAC pseudonyms and aggregate reply-edge counters; no raw user IDs, names, usernames, or message bodies are stored.
 
 ### Isolated local development
 
@@ -266,3 +267,12 @@ For a separate non-production environment:
 The test suite uses an in-memory D1 double and mocked Telegram API. It does not contact a production Worker, modify production D1, or prove delivery on a real Telegram account.
 
 **Production remains a separate release gate.** This branch does not run \`wrangler deploy\`, apply D1 migration 0003 to a live database, change Telegram webhook registration, or mutate Cloudflare secrets/bindings. A production rollout requires explicit approval for both the D1 migration and Worker deployment, followed by a real owner-account end-to-end acceptance test.
+
+
+## Consent-based group interaction analytics
+
+The optional `/intel` workflow is separate from the private assistant conversation. Group administrators must run `/intel enable`; each member must opt in with `/intel consent on`. A reply is counted only when both sides opted in. Opt-out deletes all edges touching that participant, and group disable deletes all group analytics data.
+
+Only 64-character, per-group HMAC pseudonyms, reply counters and timestamps are persisted. `/intel graph` requires at least five consenting members, is administrator-only, and displays only random per-report aliases. Messages and historical chats are never fetched or stored. Telegram's privacy mode is left unchanged, meaning observed interaction coverage can be incomplete.
+
+The feature is retained for 14 days (consent records for at most 30 days) and is covered by Worker tests plus SQLite migration constraint tests.
