@@ -3606,3 +3606,40 @@ test("disabling group analytics removes that group's settings, consents and edge
   assert.equal(db.edges.size, 0);
 });
 
+
+
+test("sticker command can look up public sticker set metadata by pack name", async () => {
+  const calls = [];
+  const richMessages = [];
+  const result = await handleNativeTelegramUpdate(environment(), update("/sticker TestPack_by_bot"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      assert.equal(method, "getStickerSet");
+      return {
+        title: "Test Sticker Pack",
+        stickers: [{ emoji: "✨", width: 512, height: 512, is_animated: true }],
+      };
+    },
+    sendRichMessage: async (_env, payload) => richMessages.push(payload),
+  });
+  assert.equal(result.status, "sticker_set_info_shown");
+  assert.equal(result.stickers, 1);
+  assert.deepEqual(calls, [{ method: "getStickerSet", params: { name: "TestPack_by_bot" } }]);
+  assert.match(richMessages[0].rich_message.html, /Test Sticker Pack/);
+  assert.match(richMessages[0].rich_message.html, /تعداد استیکرهای بسته: 1/);
+  assert.match(richMessages[0].rich_message.html, /TestPack_by_bot/);
+  assert.doesNotMatch(richMessages[0].rich_message.html, /creator|phone|user_id/i);
+});
+
+test("sticker set lookup validates the pack name before making a Telegram API call", async () => {
+  let apiCalls = 0;
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), update("/sticker https://t.me/addstickers/TestPack"), {
+    telegramMethod: async () => { apiCalls += 1; throw new Error("must not be called"); },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "invalid_sticker_set_name");
+  assert.equal(apiCalls, 0);
+  assert.match(sent[0], /نام بسته معتبر نیست/);
+});
+
