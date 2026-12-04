@@ -4193,14 +4193,21 @@ function authorizeNativeGroupMessage(update) {
 
 async function nativeGroupParticipantKey(env, chatId, userId) {
   const bytes = validateEncryptionKey(env.QUEUE_ENCRYPTION_KEY);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    bytes,
-    { name: "HMAC", hash: "SHA-256" },
+  const inputKey = await crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveKey"]);
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: encoder.encode("mr-siavash-el-ai:group-intel:v1"),
+      info: encoder.encode("participant-pseudonym-hmac:" + String(chatId)),
+    },
+    inputKey,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
     false,
     ["sign"],
   );
-  const input = new TextEncoder().encode("el-ai-group-interactions:v1:" + String(chatId) + ":" + String(userId));
+  const input = encoder.encode("participant-id:" + String(userId));
   const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, input));
   return Array.from(digest, value => value.toString(16).padStart(2, "0")).join("");
 }
