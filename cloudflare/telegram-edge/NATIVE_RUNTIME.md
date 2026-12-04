@@ -72,7 +72,7 @@ The Worker accepts only a narrow group update subset for this feature; ordinary 
 - A group administrator enables metrics with `/intel enable`. Both the requesting account and the bot must be administrators. `/intel disable` disables the feature and deletes that group's settings, consents and interaction edges.
 - Each participant separately opts in with `/intel consent on`. A reply is counted only if the sender and the replied-to participant both have active consent. `/intel consent off` removes the participant's consent and all associated edges. `/intel status` reports only the caller's own status.
 - The system stores only directed reply counters and timestamps. It does not store message text, names, usernames, phone numbers, or raw user IDs. Participant IDs are converted to per-group HMAC-SHA-256 pseudonyms using the existing secret key.
-- `/intel graph` is administrator-only, requires at least five consenting participants and returns per-report random node labels. No Telegram profile identifiers are displayed.
+- `/intel graph` is administrator-only, requires at least five consenting participants and sends a vector SVG graph with per-report random node labels. If document upload is unavailable, the Worker falls back to the same anonymized edge list as text. No Telegram profile identifiers are displayed.
 - The retention window is 14 days. The scheduled cleanup deletes older edges; consent records expire after 30 days.
 - No historical group messages are fetched. Telegram's own privacy mode and update-delivery rules remain unchanged, so the report describes only reply updates that Telegram actually delivers to the bot and may be incomplete.
 - This is not a user-search, phone-number lookup, username-history, or cross-group profiling feature.
