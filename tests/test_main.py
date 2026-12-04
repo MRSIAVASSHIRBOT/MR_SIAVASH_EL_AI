@@ -30,6 +30,7 @@ from el_ai.main import (
     _process_business_update,
     _send_response,
     _telegram_retry_delay,
+    _is_private_chat,
 )
 from el_ai.observability import RuntimeMetrics
 from el_ai.telegram.task_watch import TaskWatchStore
@@ -2665,3 +2666,12 @@ def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
     persisted = ReminderStore(reminder_path)
     assert persisted.list_for_user(123)[0].reminder_id == reminder.reminder_id
     assert persisted.list_for_user(123)[0].status == "sent"
+
+
+def test_local_agent_owner_commands_are_private_chat_only():
+    assert _is_private_chat({"id": 123, "type": "private"})
+    assert not _is_private_chat({"id": -123, "type": "group"})
+    assert not _is_private_chat({"id": -100123, "type": "supergroup"})
+    assert not _is_private_chat({"id": 123, "type": "channel"})
+    assert not _is_private_chat({"id": 123})
+    assert not _is_private_chat(None)
