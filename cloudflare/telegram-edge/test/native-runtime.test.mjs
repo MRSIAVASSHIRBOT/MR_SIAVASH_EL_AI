@@ -3528,6 +3528,8 @@ test("group interaction graph requires five consenting participants and uses per
       now: () => 1_800_000_002_000,
     });
   }
+  assert.equal(db.edges.size, 5, "each consented reply should produce one directed edge");
+  assert.equal([...db.edges.values()].filter(edge => edge.last_seen >= 1_800_000_003 - 14 * 86400).length, 5);
   const sent = [];
   const result = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel graph", OWNER_ID, null, 7500), {
     ...groupIntelAdminDeps,
