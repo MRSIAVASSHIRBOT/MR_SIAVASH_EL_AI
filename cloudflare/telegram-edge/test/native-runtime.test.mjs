@@ -3557,7 +3557,7 @@ test("group interaction graph requires five consenting participants and uses per
   const documents = [];
   const result = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel graph", OWNER_ID, null, 7500), {
     ...groupIntelAdminDeps,
-    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
     sendDocument: async (_env, chatId, svg, filename, caption, threadId) => {
       documents.push({ chatId, svg, filename, caption, threadId });
     },
@@ -3565,27 +3565,53 @@ test("group interaction graph requires five consenting participants and uses per
   });
   assert.equal(result.status, "group_intel_graph_shown");
   assert.equal(result.visual_delivered, true);
+  assert.equal(result.private_delivery, true);
   assert.equal(documents.length, 1);
-  assert.equal(documents[0].chatId, GROUP_INTEL_CHAT_ID);
+  assert.equal(documents[0].chatId, OWNER_ID);
+  assert.equal(documents[0].threadId, 0);
   assert.equal(documents[0].filename, "el-ai-group-interactions.svg");
   assert.match(documents[0].svg, /<svg/);
   assert.match(documents[0].svg, /گره 01/);
   assert.doesNotMatch(documents[0].svg, />(?:101|202|303|404|505)</);
-  assert.match(sent[0], /فایل SVG پیوست شد/);
-  assert.match(sent[0], /گره 01/);
-  assert.doesNotMatch(sent[0], /101|202|303|404|505|@/);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, GROUP_INTEL_CHAT_ID);
+  assert.match(sent[0].text, /گفت‌وگوی خصوصی/);
+  assert.doesNotMatch(sent[0].text, /گره 01|اعضای رضایت‌داده|یال‌های نمایش|ریپلای‌های ثبت‌شده|101|202|303|404|505|@/);
 
   const fallbackMessages = [];
   const fallback = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel graph", OWNER_ID, null, 7501), {
     ...groupIntelAdminDeps,
     sendDocument: async () => { throw new Error("document delivery unavailable"); },
-    sendMessage: async (_env, _chatId, text) => fallbackMessages.push(text),
+    sendMessage: async (_env, chatId, text) => fallbackMessages.push({ chatId, text }),
     now: () => 1_800_000_004_000,
   });
   assert.equal(fallback.status, "group_intel_graph_shown");
   assert.equal(fallback.visual_delivered, false);
-  assert.match(fallbackMessages[0], /نمای متنی/);
-  assert.match(fallbackMessages[0], /گره 01/);
+  assert.equal(fallback.private_delivery, true);
+  assert.equal(fallbackMessages.length, 2);
+  assert.equal(fallbackMessages[0].chatId, OWNER_ID);
+  assert.match(fallbackMessages[0].text, /نمای متنی/);
+  assert.match(fallbackMessages[0].text, /گره 01/);
+  assert.equal(fallbackMessages[1].chatId, GROUP_INTEL_CHAT_ID);
+  assert.match(fallbackMessages[1].text, /گفت‌وگوی خصوصی/);
+  assert.doesNotMatch(fallbackMessages[1].text, /گره 01|اعضای رضایت‌داده|یال‌های نمایش|ریپلای‌های ثبت‌شده|101|202|303|404|505|@/);
+
+  const failedPrivateMessages = [];
+  const privateUnavailable = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel graph", OWNER_ID, null, 7503), {
+    ...groupIntelAdminDeps,
+    sendDocument: async () => { throw new Error("private document delivery unavailable"); },
+    sendMessage: async (_env, chatId, text) => {
+      if (chatId === OWNER_ID) throw new Error("private chat not started");
+      failedPrivateMessages.push({ chatId, text });
+    },
+    now: () => 1_800_000_004_500,
+  });
+  assert.equal(privateUnavailable.status, "group_intel_private_delivery_required");
+  assert.equal(privateUnavailable.private_delivery, false);
+  assert.equal(failedPrivateMessages.length, 1);
+  assert.equal(failedPrivateMessages[0].chatId, GROUP_INTEL_CHAT_ID);
+  assert.match(failedPrivateMessages[0].text, /گفت‌وگوی خصوصی/);
+  assert.doesNotMatch(failedPrivateMessages[0].text, /گره 01|اعضای رضایت‌داده|یال‌های نمایش|ریپلای‌های ثبت‌شده|101|202|303|404|505|@/);
 
   let uploadUrl = "";
   let uploadInit = null;
@@ -3600,7 +3626,7 @@ test("group interaction graph requires five consenting participants and uses per
         uploadUrl = url;
         uploadInit = init;
         assert.ok(init.body instanceof FormData);
-        assert.equal(init.body.get("chat_id"), String(GROUP_INTEL_CHAT_ID));
+        assert.equal(init.body.get("chat_id"), String(OWNER_ID));
         assert.equal(init.body.get("message_thread_id"), null);
         assert.equal(init.body.get("document").name, "el-ai-group-interactions.svg");
         assert.equal(init.body.get("document").type, "image/svg+xml");
