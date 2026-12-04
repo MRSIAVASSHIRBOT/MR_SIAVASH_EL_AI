@@ -68,7 +68,7 @@ class ProductivityD1 {
         throw new Error("unexpected first query: " + sql);
       },
       async run() {
-        if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_public_conversation_messages") || sql.includes("DELETE FROM native_rate_limits") || sql.includes("DELETE FROM native_poll_deliveries") || sql.includes("DELETE FROM native_topic_delete_confirmations") || sql.includes("DELETE FROM native_generation_controls") || sql.includes("DELETE FROM native_processed_updates")) {
+        if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_public_conversation_messages") || sql.includes("DELETE FROM native_rate_limits") || sql.includes("DELETE FROM native_poll_deliveries") || sql.includes("DELETE FROM native_topic_delete_confirmations") || sql.includes("DELETE FROM native_generation_controls") || sql.includes("DELETE FROM native_processed_updates") || sql.includes("DELETE FROM native_group_intel_edges") || sql.includes("DELETE FROM native_group_intel_consents")) {
           return { meta: { changes: 0 } };
         }
         if (sql.includes("DELETE FROM native_tasks WHERE status = 'done'")) {
