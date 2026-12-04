@@ -70,7 +70,7 @@ A successful repository test or Worker readiness response alone is not end-to-en
 The Worker accepts only a narrow group update subset for this feature; ordinary group messages are not forwarded to the AI conversation or private archive.
 
 - A group administrator enables metrics with `/intel enable`. Both the requesting account and the bot must be administrators. `/intel disable` disables the feature and deletes that group's settings, consents and interaction edges.
-- Each participant separately opts in with `/intel consent on`. A reply is counted only if the sender and the replied-to participant both have active consent. `/intel consent off` removes the participant's consent and all associated edges. `/intel status` reports only the caller's own status.
+- Each participant separately opts in with `/intel consent on`. A text reply is counted only if the sender and the replied-to participant both have active consent; media payloads are ignored. `/intel consent off` removes the participant's consent and all associated edges. `/intel status` reports only the caller's own status.
 - The system stores only directed reply counters and timestamps. It does not store message text, names, usernames, phone numbers, or raw user IDs. Participant IDs are converted to per-group HMAC-SHA-256 pseudonyms using the existing secret key.
 - `/intel graph` is administrator-only, requires at least five consenting participants and sends a vector SVG graph with per-report random node labels. If document upload is unavailable, the Worker falls back to the same anonymized edge list as text. No Telegram profile identifiers are displayed.
 - The retention window is 14 days. The scheduled cleanup deletes older edges; consent records expire after 30 days.
