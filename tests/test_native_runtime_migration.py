@@ -38,6 +38,9 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_shared_widgets",
             "native_widget_viewer_state",
             "native_processed_updates",
+            "native_group_intel_settings",
+            "native_group_intel_consents",
+            "native_group_intel_edges",
         }
 
         indexes = {
@@ -65,6 +68,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_shared_widgets_status_updated",
             "idx_native_widget_viewer_state_scope_updated",
             "idx_native_processed_updates_processed_at",
+            "idx_native_group_intel_edges_recent",
         }
 
 
@@ -641,4 +645,89 @@ def test_shared_widget_state_is_versioned_bounded_and_viewer_isolated():
                 "(target_key, widget_id, viewer_scope, revision, chat_data, updated_at) "
                 "VALUES (?, ?, 'user:0', 1, '{}', 100)",
                 ("v1:" + "d" * 64, "widget-12345678"),
+            )
+
+
+
+def test_group_interaction_analytics_is_opt_in_pseudonymous_and_constrained():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        settings_columns = {
+            row[1] for row in database.execute("PRAGMA table_info(native_group_intel_settings)")
+        }
+        consent_columns = {
+            row[1] for row in database.execute("PRAGMA table_info(native_group_intel_consents)")
+        }
+        edge_columns = {
+            row[1] for row in database.execute("PRAGMA table_info(native_group_intel_edges)")
+        }
+        assert settings_columns == {"chat_id", "enabled", "retention_days", "enabled_at", "updated_at"}
+        assert consent_columns == {"chat_id", "participant_key", "consent", "updated_at"}
+        assert edge_columns == {"chat_id", "source_key", "target_key", "interaction_count", "first_seen", "last_seen"}
+        assert not {"username", "phone", "display_name", "message_text", "raw_user_id"} & (
+            settings_columns | consent_columns | edge_columns
+        )
+
+        chat_id = -1001234567890
+        source_key = "a" * 64
+        target_key = "b" * 64
+        database.execute(
+            "INSERT INTO native_group_intel_settings (chat_id, enabled, retention_days, enabled_at, updated_at) "
+            "VALUES (?, 1, 14, 100, 100)",
+            (chat_id,),
+        )
+        database.execute(
+            "INSERT INTO native_group_intel_consents (chat_id, participant_key, consent, updated_at) "
+            "VALUES (?, ?, 1, 100)",
+            (chat_id, source_key),
+        )
+        database.execute(
+            "INSERT INTO native_group_intel_consents (chat_id, participant_key, consent, updated_at) "
+            "VALUES (?, ?, 1, 100)",
+            (chat_id, target_key),
+        )
+        database.execute(
+            "INSERT INTO native_group_intel_edges "
+            "(chat_id, source_key, target_key, interaction_count, first_seen, last_seen) "
+            "VALUES (?, ?, ?, 2, 100, 110)",
+            (chat_id, source_key, target_key),
+        )
+        assert database.execute(
+            "SELECT interaction_count FROM native_group_intel_edges WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone() == (2,)
+
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_group_intel_settings (chat_id, enabled, retention_days, enabled_at, updated_at) "
+                "VALUES (?, 1, 31, 100, 100)",
+                (chat_id - 1,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_group_intel_consents (chat_id, participant_key, consent, updated_at) "
+                "VALUES (?, ?, 1, 100)",
+                (chat_id, "not-a-hmac"),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_group_intel_consents (chat_id, participant_key, consent, updated_at) "
+                "VALUES (?, ?, 2, 100)",
+                (chat_id, "c" * 64),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_group_intel_edges "
+                "(chat_id, source_key, target_key, interaction_count, first_seen, last_seen) "
+                "VALUES (?, ?, ?, 1, 100, 110)",
+                (chat_id, source_key, source_key),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_group_intel_edges "
+                "(chat_id, source_key, target_key, interaction_count, first_seen, last_seen) "
+                "VALUES (?, ?, ?, 0, 100, 110)",
+                (chat_id, source_key, target_key),
             )
