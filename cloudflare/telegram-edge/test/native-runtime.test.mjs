@@ -3425,13 +3425,13 @@ function groupIntelEnvironment(db = new GroupIntelD1()) {
   };
 }
 
-function groupIntelUpdate(text, userId, replyToUserId = null, updateId = 7001) {
+function groupIntelUpdate(text, userId, replyToUserId = null, updateId = 7001, chatId = GROUP_INTEL_CHAT_ID) {
   return {
     update_id: updateId,
     message: {
       text,
       from: { id: userId },
-      chat: { id: GROUP_INTEL_CHAT_ID, type: "supergroup" },
+      chat: { id: chatId, type: "supergroup" },
       ...(replyToUserId ? { reply_to_message: { from: { id: replyToUserId } } } : {}),
     },
   };
@@ -3479,6 +3479,29 @@ test("group intel consent stores a group-scoped HMAC pseudonym and opt-out delet
   assert.equal(optedOut.status, "group_intel_consent_disabled");
   assert.equal(db.consents.size, 0);
   assert.equal(db.edges.size, 0);
+});
+
+test("group intel pseudonyms are stable within a group but separated across groups", async () => {
+  const db = new GroupIntelD1();
+  const secondChatId = -1009876543210;
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  db.settings.set(secondChatId, { chat_id: secondChatId, enabled: 1, retention_days: 14 });
+  const env = groupIntelEnvironment(db);
+
+  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7600), {});
+  const firstKey = [...db.consents.values()].find(row => row.chat_id === GROUP_INTEL_CHAT_ID).participant_key;
+
+  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7601), {});
+  const repeatedKey = [...db.consents.values()].find(row => row.chat_id === GROUP_INTEL_CHAT_ID).participant_key;
+
+  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7602, secondChatId), {});
+  const secondGroupKey = [...db.consents.values()].find(row => row.chat_id === secondChatId).participant_key;
+
+  assert.match(firstKey, /^[a-f0-9]{64}$/);
+  assert.equal(repeatedKey, firstKey);
+  assert.notEqual(secondGroupKey, firstKey);
+  assert.equal(firstKey.includes("111"), false);
+  assert.equal(secondGroupKey.includes("111"), false);
 });
 
 test("group replies are counted only when both participants opted in and message text is discarded", async () => {
