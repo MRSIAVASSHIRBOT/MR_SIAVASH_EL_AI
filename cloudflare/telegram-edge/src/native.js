@@ -4198,6 +4198,90 @@ async function nativeGroupAdminAuthorization(env, message, deps) {
   return isTelegramChatAdministrator(botMember) && isTelegramChatAdministrator(requesterMember);
 }
 
+
+function buildNativeGroupInteractionSvg(labels, edges) {
+  const aliases = [...labels.values()];
+  const width = 1280;
+  const height = 900;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const radius = Math.min(width, height) * 0.36;
+  const positions = new Map();
+  aliases.forEach((alias, index) => {
+    const angle = -Math.PI / 2 + (Math.PI * 2 * index) / Math.max(1, aliases.length);
+    positions.set(alias, {
+      x: centerX + radius * Math.cos(angle),
+      y: centerY + radius * Math.sin(angle),
+    });
+  });
+  const pointFor = key => positions.get(labels.get(key));
+  const edgeMarkup = edges.map(edge => {
+    const from = pointFor(edge.source_key);
+    const to = pointFor(edge.target_key);
+    if (!from || !to) return "";
+    const middleX = (from.x + to.x) / 2;
+    const middleY = (from.y + to.y) / 2;
+    return [
+      '<path d="M ' + from.x.toFixed(1) + ' ' + from.y.toFixed(1) + ' L ' + to.x.toFixed(1) + ' ' + to.y.toFixed(1) + '" class="edge" marker-end="url(#arrow)"/>',
+      '<rect x="' + (middleX - 28).toFixed(1) + '" y="' + (middleY - 18).toFixed(1) + '" width="56" height="36" rx="12" class="count-bg"/>',
+      '<text x="' + middleX.toFixed(1) + '" y="' + (middleY + 7).toFixed(1) + '" class="count">' + Number(edge.interaction_count || 0) + '</text>',
+    ].join("");
+  }).join("");
+  const nodeMarkup = aliases.map(alias => {
+    const point = positions.get(alias);
+    return [
+      '<circle cx="' + point.x.toFixed(1) + '" cy="' + point.y.toFixed(1) + '" r="52" class="node"/>',
+      '<text x="' + point.x.toFixed(1) + '" y="' + (point.y + 7).toFixed(1) + '" class="label">' + alias + '</text>',
+    ].join("");
+  }).join("");
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '">',
+    '<title>گراف ناشناس تعاملات داوطلبانه</title>',
+    '<desc>فقط شمارنده ریپلای میان اعضای رضایت‌داده. بدون نام، شناسه یا متن پیام.</desc>',
+    '<defs>',
+    '<linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101827"/><stop offset="1" stop-color="#1b2b40"/></linearGradient>',
+    '<linearGradient id="nodeFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e7f0ff"/><stop offset="1" stop-color="#a8c9ec"/></linearGradient>',
+    '<marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M 0 0 L 12 6 L 0 12 z" fill="#8fb8df"/></marker>',
+    '<style>',
+    '.title{font:700 34px sans-serif;fill:#f4f7fb}.subtitle{font:400 18px sans-serif;fill:#b8c8da}.edge{stroke:#8fb8df;stroke-width:4;opacity:.85}.count-bg{fill:#101827;stroke:#8fb8df;stroke-width:2}.count{font:700 20px sans-serif;fill:#fff;text-anchor:middle}.node{fill:url(#nodeFill);stroke:#f4f7fb;stroke-width:4}.label{font:700 22px sans-serif;fill:#16263b;text-anchor:middle}.footer{font:400 16px sans-serif;fill:#b8c8da}',
+    '</style>',
+    '</defs>',
+    '<rect width="100%" height="100%" rx="34" fill="url(#background)"/>',
+    '<text x="64" y="76" class="title">گراف ناشناس تعاملات داوطلبانه</text>',
+    '<text x="64" y="112" class="subtitle">فقط پاسخ‌های ثبت‌شده پس از فعال‌سازی و رضایت دوطرفه</text>',
+    edgeMarkup,
+    nodeMarkup,
+    '<text x="64" y="850" class="footer">هر گره نام مستعار تصادفی همین گزارش است؛ هیچ شناسه یا متن پیامی نمایش داده نمی‌شود.</text>',
+    '</svg>',
+  ].join("");
+}
+
+async function sendNativeGroupInteractionGraph(env, message, svg, caption, deps) {
+  if (typeof deps?.sendDocument === "function") {
+    return deps.sendDocument(env, message.chatId, svg, "el-ai-group-interactions.svg", caption, message.threadId ?? 0);
+  }
+  if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) {
+    throw new Error("telegram_document_transport_not_configured");
+  }
+  const body = new FormData();
+  body.set("chat_id", String(message.chatId));
+  if (Number.isSafeInteger(message.threadId) && message.threadId > 0) {
+    body.set("message_thread_id", String(message.threadId));
+  }
+  body.set("caption", String(caption).slice(0, 900));
+  body.set("document", new Blob([svg], { type: "image/svg+xml" }), "el-ai-group-interactions.svg");
+  const response = await fetch(
+    "https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendDocument",
+    { method: "POST", body, signal: AbortSignal.timeout(8000), redirect: "manual" },
+  );
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("telegram_document_redirect_rejected");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.ok !== true) throw new Error("telegram_document_delivery_failed");
+  return data.result ?? true;
+}
+
 async function handleNativeGroupIntelCommand(env, message, deps = {}, nowSeconds = Math.floor(Date.now() / 1000)) {
   if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function" || !env.QUEUE_ENCRYPTION_KEY) {
     await reply(env, message.chatId, "تحلیل تعاملات گروهی تا زمان آماده‌شدن ذخیره‌سازی امن در دسترس نیست.", deps);
@@ -4337,8 +4421,19 @@ async function handleNativeGroupIntelCommand(env, message, deps = {}, nowSeconds
       labels.get(edge.source_key) + " → " + labels.get(edge.target_key) + " : " + String(edge.interaction_count)
     );
     const total = edges.reduce((sum, edge) => sum + Number(edge.interaction_count || 0), 0);
+    const caption = "گراف ناشناس تعاملات داوطلبانه | " + participants.length +
+      " گره، " + edges.length + " یال، " + total + " ریپلای؛ اعضای رضایت‌داده: " + count +
+      ". هیچ نام، شناسه یا متن پیامی در گزارش وجود ندارد.";
+    let visualDelivered = false;
+    try {
+      const svg = buildNativeGroupInteractionSvg(labels, edges);
+      await sendNativeGroupInteractionGraph(env, message, svg, caption, deps);
+      visualDelivered = true;
+    } catch {
+      visualDelivered = false;
+    }
     await reply(env, message.chatId, [
-      "📊 گراف ناشناس تعاملات داوطلبانه",
+      visualDelivered ? "📎 نمودار تصویری ناشناس به‌صورت فایل SVG پیوست شد." : "📊 گراف ناشناس تعاملات داوطلبانه (نمای متنی)",
       "اعضای رضایت‌داده گروه: " + count,
       "گره‌های دیده‌شده در یال‌ها: " + participants.length,
       "یال‌های نمایش‌داده‌شده: " + edges.length,
@@ -4348,7 +4443,7 @@ async function handleNativeGroupIntelCommand(env, message, deps = {}, nowSeconds
       "",
       "هر گره فقط در همین گزارش نام مستعار تصادفی دارد؛ شناسه، نام، نام کاربری و متن پیام نمایش یا ذخیره نشده است. داده‌ها حداکثر " + retentionDays + " روز نگهداری می‌شوند و گزارش فقط رویدادهایی را پوشش می‌دهد که تلگرام به ربات تحویل داده است.",
     ].join("\n"), deps);
-    return { status: "group_intel_graph_shown", participants: count, nodes: participants.length, edges: edges.length };
+    return { status: "group_intel_graph_shown", participants: count, nodes: participants.length, edges: edges.length, visual_delivered: visualDelivered };
   }
 
   await reply(env, message.chatId, "دستور نامعتبر است. /intel را برای راهنما بفرست.", deps);
