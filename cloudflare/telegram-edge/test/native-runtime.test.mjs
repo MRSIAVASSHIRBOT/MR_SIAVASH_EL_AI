@@ -1381,6 +1381,25 @@ test("username check resolves public groups/channels only, not person accounts o
   assert.match(sent[0], /تاریخچه نام‌های قبلی افراد/);
 });
 
+test("/ginfo is a documented alias for current public group/channel information", async () => {
+  const sent = [];
+  let lookupCount = 0;
+  const deps = {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    telegramMethod: async (_env, method, params) => {
+      assert.equal(method, "getChat");
+      assert.equal(params.chat_id, "@public_room");
+      lookupCount += 1;
+      return { id: -1001234567890, type: "supergroup", title: "Public Room", username: "public_room", description: "Public group description" };
+    },
+  };
+  const result = await handleNativeTelegramUpdate(environment(), update("/ginfo @public_room"), deps);
+  assert.equal(result.status, "public_chat_resolved");
+  assert.equal(lookupCount, 1);
+  assert.match(sent[0], /Public Room/);
+  assert.match(sent[0], /اطلاعات عمومی فعلی/);
+});
+
 test("group stats require both the bot and owner to be administrators and expose counts only", async () => {
   const sent = [];
   const calls = [];
