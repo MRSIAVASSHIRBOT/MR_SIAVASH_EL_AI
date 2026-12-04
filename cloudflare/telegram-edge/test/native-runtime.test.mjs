@@ -3531,13 +3531,24 @@ test("group interaction graph requires five consenting participants and uses per
   assert.equal(db.edges.size, 5, "each consented reply should produce one directed edge");
   assert.equal([...db.edges.values()].filter(edge => edge.last_seen >= 1_800_000_003 - 14 * 86400).length, 5);
   const sent = [];
+  const documents = [];
   const result = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel graph", OWNER_ID, null, 7500), {
     ...groupIntelAdminDeps,
     sendMessage: async (_env, _chatId, text) => sent.push(text),
+    sendDocument: async (_env, chatId, svg, filename, caption, threadId) => {
+      documents.push({ chatId, svg, filename, caption, threadId });
+    },
     now: () => 1_800_000_003_000,
   });
   assert.equal(result.status, "group_intel_graph_shown");
-  assert.match(sent[0], /گراف ناشناس/);
+  assert.equal(result.visual_delivered, true);
+  assert.equal(documents.length, 1);
+  assert.equal(documents[0].chatId, GROUP_INTEL_CHAT_ID);
+  assert.equal(documents[0].filename, "el-ai-group-interactions.svg");
+  assert.match(documents[0].svg, /<svg/);
+  assert.match(documents[0].svg, /گره 01/);
+  assert.doesNotMatch(documents[0].svg, /101|202|303|404|505|@/);
+  assert.match(sent[0], /فایل SVG پیوست شد/);
   assert.match(sent[0], /گره 01/);
   assert.doesNotMatch(sent[0], /101|202|303|404|505|@/);
 });
