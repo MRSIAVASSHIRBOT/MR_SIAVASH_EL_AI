@@ -4429,7 +4429,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
         return { status: "group_intel_record_failed" };
       }
     }
-    return { status: "group_message_ignored" };
+    return { status: "ignored" };
   }
 
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
