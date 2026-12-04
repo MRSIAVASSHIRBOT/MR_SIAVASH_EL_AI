@@ -3303,10 +3303,41 @@ async function handlePhoneSyntaxCheck(env, message, deps) {
 
 async function handleStickerInfo(env, message, deps) {
   const sticker = message.sticker;
-  if (!sticker) {
-    await reply(env, message.chatId, "برای دریافت مشخصات، یک استیکر را مستقیماً برای ربات بفرست.", deps);
+  const requestedSet = commandArgumentText(message.text).trim().split(/\s+/, 1)[0] || "";
+  if (!sticker && !requestedSet) {
+    await reply(env, message.chatId, "یک استیکر بفرست یا نام بسته را به‌شکل /sticker PackName وارد کن.", deps);
     return { status: "sticker_expected" };
   }
+
+  if (!sticker && requestedSet) {
+    if (!/^[A-Za-z0-9_]{5,64}$/.test(requestedSet)) {
+      await reply(env, message.chatId, "نام بسته معتبر نیست. فقط حروف انگلیسی، عدد و زیرخط مجاز است.", deps);
+      return { status: "invalid_sticker_set_name" };
+    }
+    try {
+      const result = await callTelegramLookupApi(env, "getStickerSet", { name: requestedSet }, deps);
+      const stickers = Array.isArray(result?.stickers) ? result.stickers : [];
+      const preview = stickers[0] || {};
+      const stickerSet = {
+        title: result?.title,
+        count: stickers.length,
+      };
+      const stickerPreview = {
+        setName: requestedSet,
+        emoji: preview.emoji,
+        width: preview.width,
+        height: preview.height,
+        isAnimated: preview.is_animated,
+        isVideo: preview.is_video,
+      };
+      await sendRichHtml(env, message.chatId, buildStickerRichHtml(stickerPreview, stickerSet), deps, RICH_REPORT_REPLY_MARKUP);
+      return { status: "sticker_set_info_shown", stickers: stickers.length, presentation: "rich_message" };
+    } catch {
+      await reply(env, message.chatId, "بسته استیکر پیدا نشد یا اطلاعات آن از طریق تلگرام در دسترس نیست.", deps);
+      return { status: "sticker_set_lookup_failed" };
+    }
+  }
+
   let stickerSet = null;
   if (sticker.setName) {
     try {
