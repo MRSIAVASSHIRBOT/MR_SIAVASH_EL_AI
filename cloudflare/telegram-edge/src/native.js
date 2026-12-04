@@ -13,7 +13,7 @@ const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "g
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
-    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/namechk" }],
+    [{ text: "/ginfo" }, { text: "/gpinfo" }, { text: "/namechk" }],
     [{ text: "/number" }, { text: "/sticker" }, { text: "/history" }],
     [{ text: "/menu" }, { text: "/help" }, { text: "/status" }],
   ],
@@ -4208,7 +4208,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/history") return handlePublicHistoryCommand(env, message, deps, nowMs);
   if (command === "/search") return handleArchiveSearch(env, message, deps);
   if (command === "/gpinfo") return handleGroupLookup(env, message, deps, true);
-  if (command === "/uchk" || command === "/namechk") return handleGroupLookup(env, message, deps, false);
+  if (command === "/ginfo" || command === "/uchk" || command === "/namechk") return handleGroupLookup(env, message, deps, false);
   if (command === "/number") return handlePhoneSyntaxCheck(env, message, deps);
   if (message.sticker) return handleStickerInfo(env, message, deps);
   if (command === "/sticker") return handleStickerInfo(env, message, deps);
