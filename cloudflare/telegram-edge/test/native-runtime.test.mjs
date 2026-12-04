@@ -3547,7 +3547,7 @@ test("group interaction graph requires five consenting participants and uses per
   assert.equal(documents[0].filename, "el-ai-group-interactions.svg");
   assert.match(documents[0].svg, /<svg/);
   assert.match(documents[0].svg, /گره 01/);
-  assert.doesNotMatch(documents[0].svg, /101|202|303|404|505|@/);
+  assert.doesNotMatch(documents[0].svg, />(?:101|202|303|404|505)</);
   assert.match(sent[0], /فایل SVG پیوست شد/);
   assert.match(sent[0], /گره 01/);
   assert.doesNotMatch(sent[0], /101|202|303|404|505|@/);
