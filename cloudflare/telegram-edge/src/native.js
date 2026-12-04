@@ -4738,7 +4738,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_processed_updates WHERE state = 'done' AND processed_at < ?").bind(nowSeconds - 7 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_topic_delete_confirmations WHERE expires_at <= ?").bind(nowSeconds).run(),
       db.prepare("DELETE FROM native_generation_controls WHERE expires_at <= ?").bind(nowSeconds).run(),
-      db.prepare("DELETE FROM native_group_intel_edges WHERE last_seen < (unixepoch() - COALESCE((SELECT retention_days FROM native_group_intel_settings s WHERE s.chat_id = native_group_intel_edges.chat_id), 14) * 86400)").run(),
+      db.prepare("DELETE FROM native_group_intel_edges WHERE last_seen < ?").bind(nowSeconds - 14 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_group_intel_consents WHERE updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
     ]);
   }
