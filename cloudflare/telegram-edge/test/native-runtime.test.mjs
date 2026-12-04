@@ -3368,7 +3368,7 @@ class GroupIntelD1 {
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("INSERT INTO native_group_intel_edges")) {
-          const [chatId, sourceKey, targetKey, _initialCount, firstSeen, lastSeen] = values;
+          const [chatId, sourceKey, targetKey, firstSeen, lastSeen] = values;
           const key = chatId + ":" + sourceKey + ":" + targetKey;
           const current = db.edges.get(key);
           db.edges.set(key, current
