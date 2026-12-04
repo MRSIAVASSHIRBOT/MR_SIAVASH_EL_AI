@@ -3563,6 +3563,35 @@ test("group interaction graph requires five consenting participants and uses per
   assert.equal(fallback.visual_delivered, false);
   assert.match(fallbackMessages[0], /نمای متنی/);
   assert.match(fallbackMessages[0], /گره 01/);
+
+  let uploadUrl = "";
+  let uploadInit = null;
+  let uploadedSvg = "";
+  const multipart = await handleNativeTelegramUpdate(
+    { ...env, TELEGRAM_BOT_TOKEN: "123456789:TEST_TOKEN" },
+    groupIntelUpdate("/intel graph", OWNER_ID, null, 7502),
+    {
+      ...groupIntelAdminDeps,
+      sendMessage: async () => {},
+      fetch: async (url, init) => {
+        uploadUrl = url;
+        uploadInit = init;
+        assert.ok(init.body instanceof FormData);
+        assert.equal(init.body.get("chat_id"), String(GROUP_INTEL_CHAT_ID));
+        assert.equal(init.body.get("message_thread_id"), null);
+        assert.equal(init.body.get("document").name, "el-ai-group-interactions.svg");
+        assert.equal(init.body.get("document").type, "image/svg+xml");
+        uploadedSvg = await init.body.get("document").text();
+        return { status: 200, ok: true, json: async () => ({ ok: true, result: { message_id: 999 } }) };
+      },
+      now: () => 1_800_000_005_000,
+    },
+  );
+  assert.equal(multipart.visual_delivered, true);
+  assert.match(uploadUrl, /api\.telegram\.org\/bot123456789:TEST_TOKEN\/sendDocument$/);
+  assert.equal(uploadInit.method, "POST");
+  assert.equal(uploadInit.redirect, "manual");
+  assert.match(uploadedSvg, /<svg/);
 });
 
 test("group graph is denied below the minimum consent cohort", async () => {
