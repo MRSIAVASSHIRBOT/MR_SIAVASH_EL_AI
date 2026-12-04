@@ -3551,6 +3551,18 @@ test("group interaction graph requires five consenting participants and uses per
   assert.match(sent[0], /فایل SVG پیوست شد/);
   assert.match(sent[0], /گره 01/);
   assert.doesNotMatch(sent[0], /101|202|303|404|505|@/);
+
+  const fallbackMessages = [];
+  const fallback = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel graph", OWNER_ID, null, 7501), {
+    ...groupIntelAdminDeps,
+    sendDocument: async () => { throw new Error("document delivery unavailable"); },
+    sendMessage: async (_env, _chatId, text) => fallbackMessages.push(text),
+    now: () => 1_800_000_004_000,
+  });
+  assert.equal(fallback.status, "group_intel_graph_shown");
+  assert.equal(fallback.visual_delivered, false);
+  assert.match(fallbackMessages[0], /نمای متنی/);
+  assert.match(fallbackMessages[0], /گره 01/);
 });
 
 test("group graph is denied below the minimum consent cohort", async () => {
