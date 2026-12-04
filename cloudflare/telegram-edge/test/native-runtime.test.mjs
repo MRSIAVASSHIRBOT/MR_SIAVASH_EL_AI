@@ -3307,3 +3307,274 @@ test("owner invite events fail closed when native storage is unavailable", async
     /owner_invite_audit_storage_unavailable/,
   );
 });
+
+
+const GROUP_INTEL_CHAT_ID = -1001234567890;
+const GROUP_INTEL_KEY = Buffer.alloc(32, 7).toString("base64url");
+
+class GroupIntelD1 {
+  constructor() {
+    this.settings = new Map();
+    this.consents = new Map();
+    this.edges = new Map();
+  }
+
+  prepare(sql) {
+    const db = this;
+    let values = [];
+    return {
+      bind(...args) { values = args; return this; },
+      async first() {
+        if (sql.startsWith("SELECT enabled, retention_days FROM native_group_intel_settings")) {
+          const row = db.settings.get(values[0]);
+          return row ? { ...row } : null;
+        }
+        if (sql.startsWith("SELECT consent FROM native_group_intel_consents")) {
+          const row = db.consents.get(values[0] + ":" + values[1]);
+          return row ? { consent: row.consent } : null;
+        }
+        if (sql.startsWith("SELECT COUNT(*) AS participant_count FROM native_group_intel_consents")) {
+          return { participant_count: [...db.consents.values()].filter(row => row.chat_id === values[0] && row.consent === 1).length };
+        }
+        throw new Error("unexpected GroupIntelD1 first query: " + sql);
+      },
+      async all() {
+        if (sql.startsWith("SELECT e.source_key, e.target_key, e.interaction_count FROM native_group_intel_edges")) {
+          const [chatId, cutoff] = values;
+          const hasConsent = key => db.consents.get(chatId + ":" + key)?.consent === 1;
+          return {
+            results: [...db.edges.values()]
+              .filter(edge => edge.chat_id === chatId && edge.last_seen >= cutoff &&
+                hasConsent(edge.source_key) && hasConsent(edge.target_key))
+              .sort((left, right) => right.interaction_count - left.interaction_count)
+              .slice(0, 20)
+              .map(edge => ({ ...edge })),
+          };
+        }
+        throw new Error("unexpected GroupIntelD1 all query: " + sql);
+      },
+      async run() {
+        if (sql.startsWith("INSERT INTO native_group_intel_settings")) {
+          const [chatId, enabledAt, updatedAt] = values;
+          db.settings.set(chatId, { chat_id: chatId, enabled: 1, retention_days: 14, enabled_at: enabledAt, updated_at: updatedAt });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO native_group_intel_consents")) {
+          const [chatId, participantKey, _consent, updatedAt] = values;
+          db.consents.set(chatId + ":" + participantKey, { chat_id: chatId, participant_key: participantKey, consent: 1, updated_at: updatedAt });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO native_group_intel_edges")) {
+          const [chatId, sourceKey, targetKey, _initialCount, firstSeen, lastSeen] = values;
+          const key = chatId + ":" + sourceKey + ":" + targetKey;
+          const current = db.edges.get(key);
+          db.edges.set(key, current
+            ? { ...current, interaction_count: current.interaction_count + 1, last_seen: lastSeen }
+            : { chat_id: chatId, source_key: sourceKey, target_key: targetKey, interaction_count: 1, first_seen: firstSeen, last_seen: lastSeen });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("DELETE FROM native_group_intel_settings")) {
+          db.settings.delete(values[0]);
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("DELETE FROM native_group_intel_edges WHERE chat_id = ? AND (source_key = ? OR target_key = ?)")) {
+          const [chatId, participantKey] = values;
+          let changes = 0;
+          for (const [key, edge] of db.edges) {
+            if (edge.chat_id === chatId && (edge.source_key === participantKey || edge.target_key === participantKey)) {
+              db.edges.delete(key);
+              changes += 1;
+            }
+          }
+          return { meta: { changes } };
+        }
+        if (sql.startsWith("DELETE FROM native_group_intel_edges WHERE chat_id = ?")) {
+          const [chatId] = values;
+          let changes = 0;
+          for (const [key, edge] of db.edges) {
+            if (edge.chat_id === chatId) { db.edges.delete(key); changes += 1; }
+          }
+          return { meta: { changes } };
+        }
+        if (sql.startsWith("DELETE FROM native_group_intel_consents WHERE chat_id = ? AND participant_key = ?")) {
+          db.consents.delete(values[0] + ":" + values[1]);
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("DELETE FROM native_group_intel_consents WHERE chat_id = ?")) {
+          const [chatId] = values;
+          let changes = 0;
+          for (const [key, consent] of db.consents) {
+            if (consent.chat_id === chatId) { db.consents.delete(key); changes += 1; }
+          }
+          return { meta: { changes } };
+        }
+        throw new Error("unexpected GroupIntelD1 run query: " + sql);
+      },
+    };
+  }
+}
+
+function groupIntelEnvironment(db = new GroupIntelD1()) {
+  return {
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    QUEUE_ENCRYPTION_KEY: GROUP_INTEL_KEY,
+    NATIVE_DB: db,
+  };
+}
+
+function groupIntelUpdate(text, userId, replyToUserId = null, updateId = 7001) {
+  return {
+    update_id: updateId,
+    message: {
+      text,
+      from: { id: userId },
+      chat: { id: GROUP_INTEL_CHAT_ID, type: "supergroup" },
+      ...(replyToUserId ? { reply_to_message: { from: { id: replyToUserId } } } : {}),
+    },
+  };
+}
+
+const groupIntelAdminDeps = {
+  telegramMethod: async (_env, method) => {
+    if (method === "getMe") return { id: 777 };
+    if (method === "getChatMember") return { status: "administrator" };
+    throw new Error("unexpected group admin method " + method);
+  },
+};
+
+test("group intel requires both the bot and requester to be administrators to enable", async () => {
+  const db = new GroupIntelD1();
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(groupIntelEnvironment(db), groupIntelUpdate("/intel enable", OWNER_ID), {
+    ...groupIntelAdminDeps,
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    now: () => 1_800_000_000_000,
+  });
+  assert.equal(result.status, "group_intel_enabled");
+  assert.equal(db.settings.get(GROUP_INTEL_CHAT_ID).retention_days, 14);
+  assert.match(sent[0], /رضایت جداگانه هر دو عضو/);
+});
+
+test("group intel consent stores a group-scoped HMAC pseudonym and opt-out deletes incident edges", async () => {
+  const db = new GroupIntelD1();
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  const env = groupIntelEnvironment(db);
+  const optedIn = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111), {
+    sendMessage: async () => {}, now: () => 1_800_000_000_000,
+  });
+  assert.equal(optedIn.status, "group_intel_consent_enabled");
+  const key = [...db.consents.values()][0].participant_key;
+  assert.match(key, /^[a-f0-9]{64}$/);
+  assert.equal(key.includes("111"), false);
+  db.edges.set("test-edge", {
+    chat_id: GROUP_INTEL_CHAT_ID, source_key: key, target_key: "b".repeat(64),
+    interaction_count: 2, first_seen: 1, last_seen: 1,
+  });
+  const optedOut = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent off", 111, null, 7002), {
+    sendMessage: async () => {}, now: () => 1_800_000_001_000,
+  });
+  assert.equal(optedOut.status, "group_intel_consent_disabled");
+  assert.equal(db.consents.size, 0);
+  assert.equal(db.edges.size, 0);
+});
+
+test("group replies are counted only when both participants opted in and message text is discarded", async () => {
+  const db = new GroupIntelD1();
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  const env = groupIntelEnvironment(db);
+  const userIds = [101, 202];
+  for (const [index, userId] of userIds.entries()) {
+    const consent = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", userId, null, 7100 + index), {
+      sendMessage: async () => {}, now: () => 1_800_000_000_000,
+    });
+    assert.equal(consent.status, "group_intel_consent_enabled");
+  }
+  const result = await handleNativeTelegramUpdate(env, groupIntelUpdate("این متن نباید ذخیره شود", userIds[0], userIds[1], 7200), {
+    now: () => 1_800_000_002_000,
+  });
+  assert.equal(result.status, "group_intel_interaction_recorded");
+  assert.equal(db.edges.size, 1);
+  const stored = JSON.stringify([...db.edges.values()][0]);
+  assert.equal(stored.includes("این متن نباید ذخیره شود"), false);
+  assert.equal(stored.includes(String(userIds[0])), false);
+  assert.equal(stored.includes(String(userIds[1])), false);
+});
+
+test("group intel ignores replies when either participant has not consented", async () => {
+  const db = new GroupIntelD1();
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  const env = groupIntelEnvironment(db);
+  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 101), { sendMessage: async () => {} });
+  const result = await handleNativeTelegramUpdate(env, groupIntelUpdate("not stored", 101, 202), {});
+  assert.equal(result.status, "group_intel_consent_missing");
+  assert.equal(db.edges.size, 0);
+});
+
+test("group interaction graph requires five consenting participants and uses per-report aliases", async () => {
+  const db = new GroupIntelD1();
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  const env = groupIntelEnvironment(db);
+  const users = [101, 202, 303, 404, 505];
+  for (const [index, userId] of users.entries()) {
+    await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", userId, null, 7300 + index), {
+      sendMessage: async () => {}, now: () => 1_800_000_000_000,
+    });
+  }
+  for (let index = 0; index < users.length; index++) {
+    await handleNativeTelegramUpdate(env, groupIntelUpdate("reply", users[index], users[(index + 1) % users.length], 7400 + index), {
+      now: () => 1_800_000_002_000,
+    });
+  }
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel graph", OWNER_ID, null, 7500), {
+    ...groupIntelAdminDeps,
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    now: () => 1_800_000_003_000,
+  });
+  assert.equal(result.status, "group_intel_graph_shown");
+  assert.match(sent[0], /گراف ناشناس/);
+  assert.match(sent[0], /گره 01/);
+  assert.doesNotMatch(sent[0], /101|202|303|404|505|@/);
+});
+
+test("group graph is denied below the minimum consent cohort", async () => {
+  const db = new GroupIntelD1();
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(groupIntelEnvironment(db), groupIntelUpdate("/intel graph", OWNER_ID), {
+    ...groupIntelAdminDeps,
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "group_intel_minimum_cohort");
+  assert.match(sent[0], /حداقل ۵ عضو/);
+});
+
+test("group analytics cannot be enabled by a non-admin", async () => {
+  const db = new GroupIntelD1();
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(groupIntelEnvironment(db), groupIntelUpdate("/intel enable", OWNER_ID), {
+    telegramMethod: async (_env, method) => method === "getMe" ? { id: 777 } : { status: "member" },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "group_intel_admin_required");
+  assert.equal(db.settings.size, 0);
+  assert.match(sent[0], /هم درخواست‌دهنده و هم ربات/);
+});
+
+test("disabling group analytics removes that group's settings, consents and edges", async () => {
+  const db = new GroupIntelD1();
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  db.consents.set(GROUP_INTEL_CHAT_ID + ":a", { chat_id: GROUP_INTEL_CHAT_ID, participant_key: "a", consent: 1 });
+  db.edges.set(GROUP_INTEL_CHAT_ID + ":a:b", {
+    chat_id: GROUP_INTEL_CHAT_ID, source_key: "a", target_key: "b", interaction_count: 1, first_seen: 1, last_seen: 1,
+  });
+  const result = await handleNativeTelegramUpdate(groupIntelEnvironment(db), groupIntelUpdate("/intel disable", OWNER_ID), {
+    ...groupIntelAdminDeps,
+    sendMessage: async () => {},
+  });
+  assert.equal(result.status, "group_intel_disabled");
+  assert.equal(db.settings.size, 0);
+  assert.equal(db.consents.size, 0);
+  assert.equal(db.edges.size, 0);
+});
+
