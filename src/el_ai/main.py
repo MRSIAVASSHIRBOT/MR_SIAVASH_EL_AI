@@ -101,6 +101,11 @@ OWNER_AGENT_COMMANDS = frozenset({
 })
 
 
+def _is_private_chat(chat: object) -> bool:
+    """Return whether a Telegram chat is a private one-to-one conversation."""
+    return isinstance(chat, dict) and chat.get("type") == "private"
+
+
 def _next_update_offset(offset: int | None, update_id: object) -> int | None:
     """Return the next Telegram offset after an update has been fully handled."""
     if isinstance(update_id, int) and not isinstance(update_id, bool):
@@ -2531,12 +2536,15 @@ async def run(settings: Settings) -> None:
                         if command_name == "/health":
                             response = _runtime_health_response(metrics)
                         elif command_name in OWNER_AGENT_COMMANDS:
-                            response = await handle_owner_local_agent_command(
-                                local_agent,
-                                normalized_text,
-                                owner_id=user_id,
-                                confirmations=local_agent_confirmations,
-                            )
+                            if not _is_private_chat(chat):
+                                response = "برای حفظ حریم خصوصی، دستورات کنترل عامل ویندوز فقط در گفت‌وگوی خصوصی با ربات در دسترس‌اند."
+                            else:
+                                response = await handle_owner_local_agent_command(
+                                    local_agent,
+                                    normalized_text,
+                                    owner_id=user_id,
+                                    confirmations=local_agent_confirmations,
+                                )
                         elif command_name in OWNER_HUB_COMMANDS:
                             command_response = await _owner_hub_command(
                                 text,
