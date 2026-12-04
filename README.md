@@ -91,6 +91,8 @@ Owner-only Telegram commands:
 - `/windelete RELATIVE_PATH` prepares a file deletion and also requires a one-time `/winconfirm CODE`.
 - `/winstop PID PROCESS_NAME` prepares a graceful stop request for Notepad, Calculator or Paint only; it requires a one-time `/winconfirm CODE`.
 
+All `/win*` commands are restricted to the owner's private one-to-one chat with the bot. Group, supergroup and channel chats are rejected before the local-agent handler runs, so workspace paths and one-time confirmation codes are not echoed into shared conversations.
+
 The integration is disabled by default and is rejected in Cloudflare bridge mode. The local API token is stored separately from Hub credentials. Confirmation codes are bound to the numeric owner ID, expire after 90 seconds, and are single-use; pending operations are held only in memory and disappear on restart. File access is confined to the dedicated workspace, rejects traversal and symlinks, and is limited to UTF-8 text files of at most 1 MB. Process termination verifies the PID/name pair and requests graceful termination only. There is no arbitrary PowerShell/Python payload execution, arbitrary process termination, force-kill fallback, remote input injection, clipboard collection, camera or microphone access, or non-loopback API listener.
 
 ## Configuration
