@@ -16,7 +16,7 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 
 The Worker does not read or print secret values. Never place secrets in Wrangler vars or source files.
 
-The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction) has the 0010 schema applied through the Cloudflare D1 API; the Wrangler migration ledger had not yet been reconciled at the last verified inspection. Migration `0011_group_interaction_consent.sql` is new in this branch and has not been applied to the remote development database. Apply migrations through 0011 with the isolated Wrangler config, inspect the ledger and verify `/ready` before any development deployment. This database is development-only; no production D1 migration was run.
+The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) now has the 0010 and 0011 schema applied through the Cloudflare D1 API. Read-only verification confirms the `native_processed_updates` columns/index, all three group analytics tables, and an empty analytics dataset. The `d1_migrations` ledger now contains 12 ordered entries through `0011_group_interaction_consent.sql`; the 0010 ledger entry was reconciled only after its existing table and index were verified. The Wrangler CLI `d1 migrations list` has not yet been independently run. This database is development-only; no production D1 migration was run.
 
 ## First supported slice
 
