@@ -4295,17 +4295,17 @@ function buildNativeGroupInteractionSvg(labels, edges) {
 }
 
 async function sendNativeGroupInteractionGraph(env, message, svg, caption, deps) {
+  if (!Number.isSafeInteger(message.userId) || message.userId <= 0) {
+    throw new Error("telegram_group_intel_private_recipient_invalid");
+  }
   if (typeof deps?.sendDocument === "function") {
-    return deps.sendDocument(env, message.chatId, svg, "el-ai-group-interactions.svg", caption, message.threadId ?? 0);
+    return deps.sendDocument(env, message.userId, svg, "el-ai-group-interactions.svg", caption, 0);
   }
   if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) {
     throw new Error("telegram_document_transport_not_configured");
   }
   const body = new FormData();
-  body.set("chat_id", String(message.chatId));
-  if (Number.isSafeInteger(message.threadId) && message.threadId > 0) {
-    body.set("message_thread_id", String(message.threadId));
-  }
+  body.set("chat_id", String(message.userId));
   body.set("caption", String(caption).slice(0, 900));
   body.set("document", new Blob([svg], { type: "image/svg+xml" }), "el-ai-group-interactions.svg");
   const requestFetch = typeof deps?.fetch === "function" ? deps.fetch : fetch;
@@ -4463,16 +4463,8 @@ async function handleNativeGroupIntelCommand(env, message, deps = {}, nowSeconds
     const caption = "گراف ناشناس تعاملات داوطلبانه | " + participants.length +
       " گره، " + edges.length + " یال، " + total + " ریپلای؛ اعضای رضایت‌داده: " + count +
       ". هیچ نام، شناسه یا متن پیامی در گزارش وجود ندارد.";
-    let visualDelivered = false;
-    try {
-      const svg = buildNativeGroupInteractionSvg(labels, edges);
-      await sendNativeGroupInteractionGraph(env, message, svg, caption, deps);
-      visualDelivered = true;
-    } catch {
-      visualDelivered = false;
-    }
-    await reply(env, message.chatId, [
-      visualDelivered ? "📎 نمودار تصویری ناشناس به‌صورت فایل SVG پیوست شد." : "📊 گراف ناشناس تعاملات داوطلبانه (نمای متنی)",
+    const privateReport = [
+      "📊 گراف ناشناس تعاملات داوطلبانه",
       "اعضای رضایت‌داده گروه: " + count,
       "گره‌های دیده‌شده در یال‌ها: " + participants.length,
       "یال‌های نمایش‌داده‌شده: " + edges.length,
@@ -4481,8 +4473,55 @@ async function handleNativeGroupIntelCommand(env, message, deps = {}, nowSeconds
       ...lines,
       "",
       "هر گره فقط در همین گزارش نام مستعار تصادفی دارد؛ شناسه، نام، نام کاربری و متن پیام نمایش یا ذخیره نشده است. داده‌ها حداکثر " + retentionDays + " روز نگهداری می‌شوند و گزارش فقط رویدادهایی را پوشش می‌دهد که تلگرام به ربات تحویل داده است.",
-    ].join("\n"), deps);
-    return { status: "group_intel_graph_shown", participants: count, nodes: participants.length, edges: edges.length, visual_delivered: visualDelivered };
+    ].join("\n");
+    const privateMessageDeps = {
+      ...deps,
+      messageThreadId: 0,
+      ephemeralMessageParameters: undefined,
+      ephemeralCallbackQueryId: undefined,
+    };
+    let visualDelivered = false;
+    let privateReportDelivered = false;
+    try {
+      const svg = buildNativeGroupInteractionSvg(labels, edges);
+      await sendNativeGroupInteractionGraph(env, message, svg, caption, deps);
+      visualDelivered = true;
+      privateReportDelivered = true;
+    } catch {
+      visualDelivered = false;
+      try {
+        await reply(env, message.userId, privateReport, privateMessageDeps);
+        privateReportDelivered = true;
+      } catch {
+        privateReportDelivered = false;
+      }
+    }
+
+    if (privateReportDelivered) {
+      await reply(env, message.chatId,
+        "گزارش در گفت‌وگوی خصوصی شما با ربات ارسال شد؛ برای حفظ حریم خصوصی، جزئیات گراف در گروه نمایش داده نمی‌شود.",
+        deps);
+      return {
+        status: "group_intel_graph_shown",
+        participants: count,
+        nodes: participants.length,
+        edges: edges.length,
+        visual_delivered: visualDelivered,
+        private_delivery: true,
+      };
+    }
+
+    await reply(env, message.chatId,
+      "ارسال خصوصی گزارش ممکن نشد. ابتدا گفت‌وگوی خصوصی با ربات را باز و /start را اجرا کن، سپس /intel graph را دوباره بفرست. هیچ جزئیات یا داده‌ای در گروه ارسال نشد.",
+      deps);
+    return {
+      status: "group_intel_private_delivery_required",
+      participants: count,
+      nodes: participants.length,
+      edges: edges.length,
+      visual_delivered: false,
+      private_delivery: false,
+    };
   }
 
   await reply(env, message.chatId, "دستور نامعتبر است. /intel را برای راهنما بفرست.", deps);
