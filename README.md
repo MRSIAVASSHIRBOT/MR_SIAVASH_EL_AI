@@ -79,13 +79,21 @@ Run both processes under the same signed-in Windows user account, preferably a s
 3. In the EL_AI `.env`, set `LOCAL_AGENT_CONTROL_ENABLED=true`. Keep `EL_AGENT_API_BASE_URL=http://127.0.0.1:8765`. Start `el-agent serve` and then start EL_AI with local polling.
 
 Owner-only Telegram commands:
-- `/winstatus` reports CPU, RAM, system-drive use, uptime, process count and the fixed capability profile.
-- `/winprocesses [LIMIT]` lists up to 15 processes by resident-memory use. It shows PID, display name and memory only, never command lines or executable paths.
+- `/winstatus` reports CPU, RAM, system-volume use, uptime, process count and the fixed capability profile.
+- `/winprocesses [LIMIT]` lists up to 50 processes by resident-memory use. It shows PID, display name and memory only, never command lines or executable paths.
 - `/wintasks [LIMIT]` lists bounded scheduled tasks.
 - `/winopen APP CONFIRM` launches only Notepad, Calculator, Explorer, the default browser, or the fixed ChatGPT shortcut.
 - `/wincancel TASK_ID CONFIRM` cancels a pending scheduled launch.
+- `/windiag [SCRIPT_ID]` lists or runs fixed read-only Python/PowerShell diagnostics. Supported IDs are `python.runtime`, `powershell.version` and `powershell.os_summary`; caller-supplied scripts and command arguments are not accepted.
+- `/winfiles [LIMIT]` lists entries in the dedicated Documents/MR_SIAVASH_EL_AGENT workspace.
+- `/winread RELATIVE_PATH` reads a UTF-8 text file from that workspace (up to 1 MB; Telegram displays at most 3,000 characters).
+- `/winwrite RELATIVE_PATH | CONTENT` prepares a file write; the owner must then send the one-time `/winconfirm CODE` within 90 seconds.
+- `/windelete RELATIVE_PATH` prepares a file deletion and also requires a one-time `/winconfirm CODE`.
+- `/winstop PID PROCESS_NAME` prepares a graceful stop request for Notepad, Calculator or Paint only; it requires a one-time `/winconfirm CODE`.
 
-The integration is disabled by default and is rejected in Cloudflare bridge mode. The local API token is stored separately from Hub credentials. Every state-changing Telegram command requires the literal `CONFIRM`. There is no arbitrary command execution, script execution, remote screenshot, webcam, microphone, unrestricted file access, keyboard or mouse control. `/winstatus` and `/winprocesses` expose only read-only aggregate telemetry and a bounded process summary. They cannot mutate or terminate processes.
+All `/win*` commands are restricted to the owner's private one-to-one chat with the bot. Group, supergroup and channel chats are rejected before the local-agent handler runs, so workspace paths and one-time confirmation codes are not echoed into shared conversations.
+
+The integration is disabled by default and is rejected in Cloudflare bridge mode. The local API token is stored separately from Hub credentials. Confirmation codes are bound to the numeric owner ID, expire after 90 seconds, and are single-use; pending operations are held only in memory and disappear on restart. File access is confined to the dedicated workspace, rejects traversal and symlinks, and is limited to UTF-8 text files of at most 1 MB. Process termination verifies the PID/name pair and requests graceful termination only. There is no arbitrary PowerShell/Python payload execution, arbitrary process termination, force-kill fallback, remote input injection, clipboard collection, camera or microphone access, or non-loopback API listener.
 
 ## Configuration
 

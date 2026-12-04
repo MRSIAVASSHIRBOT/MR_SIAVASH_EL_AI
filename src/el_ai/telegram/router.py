@@ -109,10 +109,18 @@ class MessageRouter:
                 "\n/health — وضعیت و آمار زنده ربات (فقط مالک)"
                 "\n/site QUERY — پرسش عمومی از دانش سایت"
                 "\n/winstatus — وضعیت اتصال عامل محلی ویندوز"
-                "\\n/winprocesses [LIMIT] — فهرست محدود فرایندهای ویندوز بر اساس مصرف حافظه"
+                "\n/winprocesses [LIMIT] — فهرست محدود فرایندهای ویندوز بر اساس مصرف حافظه"
                 "\n/wintasks [LIMIT] — فهرست وظایف زمان‌بندی‌شده ویندوز"
                 "\n/winopen APP CONFIRM — بازکردن برنامهٔ ازپیش‌مجاز"
                 "\n/wincancel TASK_ID CONFIRM — لغو وظیفهٔ در انتظار"
+                "\n/winfiles [LIMIT] — فهرست فضای کاری امن"
+                "\n/winread PATH — خواندن فایل متنی"
+                "\n/winwrite PATH | CONTENT — نوشتن فایل با تأیید دو مرحله‌ای"
+                "\n/windelete PATH — حذف فایل با تأیید دو مرحله‌ای"
+                "\n/winstop PID NAME — توقف برنامه مجاز با تأیید دو مرحله‌ای"
+                "\n/winconfirm CODE — تأیید نهایی عملیات"
+                "\n/windiag [SCRIPT_ID] — فهرست یا اجرای ابزار تشخیصی ثابت"
+
             )
             public_help = "\nارسال پرسش متنی — دریافت پاسخ از دانش عمومی سایت"
             return common + (owner_commands if owner else public_help)

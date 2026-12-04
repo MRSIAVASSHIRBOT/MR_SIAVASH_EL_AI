@@ -30,6 +30,7 @@ from el_ai.main import (
     _process_business_update,
     _send_response,
     _telegram_retry_delay,
+    _is_owner_private_chat,
 )
 from el_ai.observability import RuntimeMetrics
 from el_ai.telegram.task_watch import TaskWatchStore
@@ -598,7 +599,7 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
     owner_names = {item["command"] for item in api.calls[1][0]}
     assert public_names == {"start", "help", "draw", "poll", "quiz", "irnid"}
     assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
-    assert {"winstatus", "winprocesses", "wintasks", "winopen", "wincancel"} <= owner_names
+    assert {"winstatus", "winprocesses", "wintasks", "winopen", "wincancel", "winfiles", "winread", "winwrite", "windelete", "winstop", "winconfirm", "windiag"} <= owner_names
 
 
 def test_command_menu_registration_continues_after_one_owner_scope_failure():
@@ -2665,3 +2666,15 @@ def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
     persisted = ReminderStore(reminder_path)
     assert persisted.list_for_user(123)[0].reminder_id == reminder.reminder_id
     assert persisted.list_for_user(123)[0].status == "sent"
+
+
+def test_local_agent_owner_commands_are_bound_to_owners_private_chat():
+    assert _is_owner_private_chat({"id": 123, "type": "private"}, 123)
+    assert not _is_owner_private_chat({"id": 999, "type": "private"}, 123)
+    assert not _is_owner_private_chat({"id": -123, "type": "group"}, 123)
+    assert not _is_owner_private_chat({"id": -100123, "type": "supergroup"}, 123)
+    assert not _is_owner_private_chat({"id": 123, "type": "channel"}, 123)
+    assert not _is_owner_private_chat({"id": 123}, 123)
+    assert not _is_owner_private_chat(None, 123)
+    assert not _is_owner_private_chat({"id": 123, "type": "private"}, None)
+    assert not _is_owner_private_chat({"id": 123, "type": "private"}, True)

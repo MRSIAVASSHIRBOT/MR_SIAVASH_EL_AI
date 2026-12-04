@@ -24,6 +24,7 @@ from el_ai.integrations.identity import InstanceIdentityError, load_or_create_cl
 from el_ai.integrations.local_agent import (
     LocalAgentClient,
     LocalAgentError,
+    OwnerOperationConfirmations,
     delete_local_agent_token,
     handle_owner_local_agent_command,
     local_agent_token_is_configured,
@@ -96,7 +97,22 @@ BRIDGE_OWNER_COMMANDS = frozenset({
 
 OWNER_AGENT_COMMANDS = frozenset({
     "/winstatus", "/winprocesses", "/wintasks", "/winopen", "/wincancel",
+    "/winfiles", "/winread", "/winwrite", "/windelete", "/winstop", "/winconfirm", "/windiag",
 })
+
+
+def _is_owner_private_chat(chat: object, owner_id: object) -> bool:
+    """Accept only the owner's one-to-one Telegram chat, never another private chat."""
+    if (
+        isinstance(owner_id, bool)
+        or not isinstance(owner_id, int)
+        or owner_id <= 0
+        or not isinstance(chat, dict)
+        or chat.get("type") != "private"
+    ):
+        return False
+    chat_id = chat.get("id")
+    return isinstance(chat_id, int) and not isinstance(chat_id, bool) and chat_id == owner_id
 
 
 def _next_update_offset(offset: int | None, update_id: object) -> int | None:
@@ -2117,6 +2133,13 @@ OWNER_BOT_COMMANDS = (
     {"command": "wintasks", "description": "وظایف زمان‌بندی‌شده ویندوز"},
     {"command": "winopen", "description": "بازکردن برنامه مجاز با تأیید"},
     {"command": "wincancel", "description": "لغو وظیفه ویندوز با تأیید"},
+    {"command": "winfiles", "description": "فهرست فضای کاری امن ویندوز"},
+    {"command": "winread", "description": "خواندن فایل متنی از فضای کاری امن"},
+    {"command": "winwrite", "description": "نوشتن فایل با تأیید دو مرحله‌ای"},
+    {"command": "windelete", "description": "حذف فایل با تأیید دو مرحله‌ای"},
+    {"command": "winstop", "description": "توقف عادی برنامه مجاز با تأیید دو مرحله‌ای"},
+    {"command": "winconfirm", "description": "تأیید نهایی عملیات ویندوز"},
+    {"command": "windiag", "description": "اجرای ابزار تشخیصی ثابت Python یا PowerShell"},
     {"command": "health", "description": "سلامت و آمار ربات"},
     {"command": "site", "description": "پرسش از دانش سایت"},
 )
@@ -2371,6 +2394,7 @@ async def run(settings: Settings) -> None:
         if settings.local_agent_control_enabled
         else None
     )
+    local_agent_confirmations = OwnerOperationConfirmations()
     site = SiteGatewayClient(
         settings.site_public_api_base_url,
         settings.site_public_web_base_url,
@@ -2521,10 +2545,15 @@ async def run(settings: Settings) -> None:
                         if command_name == "/health":
                             response = _runtime_health_response(metrics)
                         elif command_name in OWNER_AGENT_COMMANDS:
-                            response = await handle_owner_local_agent_command(
-                                local_agent,
-                                normalized_text,
-                            )
+                            if not _is_owner_private_chat(chat, user_id):
+                                response = "برای حفظ حریم خصوصی، دستورات کنترل عامل ویندوز فقط در گفت‌وگوی خصوصی با ربات در دسترس‌اند."
+                            else:
+                                response = await handle_owner_local_agent_command(
+                                    local_agent,
+                                    normalized_text,
+                                    owner_id=user_id,
+                                    confirmations=local_agent_confirmations,
+                                )
                         elif command_name in OWNER_HUB_COMMANDS:
                             command_response = await _owner_hub_command(
                                 text,
