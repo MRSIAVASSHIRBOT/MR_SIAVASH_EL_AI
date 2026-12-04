@@ -4301,7 +4301,8 @@ async function sendNativeGroupInteractionGraph(env, message, svg, caption, deps)
   }
   body.set("caption", String(caption).slice(0, 900));
   body.set("document", new Blob([svg], { type: "image/svg+xml" }), "el-ai-group-interactions.svg");
-  const response = await fetch(
+  const requestFetch = typeof deps?.fetch === "function" ? deps.fetch : fetch;
+  const response = await requestFetch(
     "https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendDocument",
     { method: "POST", body, signal: AbortSignal.timeout(8000), redirect: "manual" },
   );
