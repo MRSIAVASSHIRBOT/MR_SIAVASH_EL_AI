@@ -41,7 +41,44 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_group_intel_settings",
             "native_group_intel_consents",
             "native_group_intel_edges",
+            "native_usage_daily_aggregates",
         }
+
+
+        usage_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_usage_daily_aggregates)")
+        }
+        assert usage_columns == {"day_utc", "category", "event_count", "updated_at"}
+        database.execute(
+            "INSERT INTO native_usage_daily_aggregates VALUES (?, ?, ?, ?)",
+            ("2026-12-05", "telegram", 1, 1_796_544_000),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_usage_daily_aggregates VALUES (?, ?, ?, ?)",
+                ("2026-12-05", "private_user_id", 1, 1_796_544_000),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_usage_daily_aggregates VALUES (?, ?, ?, ?)",
+                ("not-a-date!", "telegram", 1, 1_796_544_000),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_usage_daily_aggregates VALUES (?, ?, ?, ?)",
+                ("2026-12-06", "telegram", 1_000_001, 1_796_544_000),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_usage_daily_aggregates VALUES (?, ?, ?, ?)",
+                ("2026-12-06", "telegram", 1, 0),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_usage_daily_aggregates VALUES (?, ?, ?, ?)",
+                ("2026-12-05", "telegram", 2, 1_796_544_001),
+            )
 
         indexes = {
             row[0]

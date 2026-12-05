@@ -1225,6 +1225,7 @@ test("native runtime requires Workers AI and the existing encryption secret for 
         "SELECT chat_id, enabled, retention_days FROM native_group_intel_settings",
         "SELECT chat_id, participant_key, consent FROM native_group_intel_consents",
         "SELECT chat_id, source_key, target_key, interaction_count FROM native_group_intel_edges",
+        "SELECT day_utc, category, event_count, updated_at FROM native_usage_daily_aggregates",
       ];
       if (requiredPrefixes.some(prefix => sql.startsWith(prefix))) {
         return { all: async () => ({ results: [] }) };

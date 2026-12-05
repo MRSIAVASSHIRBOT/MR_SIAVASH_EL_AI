@@ -37,6 +37,8 @@ const MAX_AI_REQUESTS_PER_MINUTE = 8;
 const MAX_GLOBAL_AI_REQUESTS_PER_MINUTE = 60;
 const NATIVE_POLL_DELIVERY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const CONVERSATION_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+const NATIVE_USAGE_RETENTION_DAYS = 30;
+const NATIVE_USAGE_MAX_EVENTS_PER_DAY = 1_000_000;
 const OWNER_SCOPE = "owner";
 
 const SYSTEM_PROMPT = [
@@ -70,6 +72,101 @@ export function parseNativeCommand(text) {
   return { command: first.split("@", 1)[0].toLowerCase(), args: parts };
 }
 
+
+const NATIVE_USAGE_CATEGORIES = new Set(["conversation", "productivity", "media", "files", "games", "telegram", "agent", "other"]);
+const NATIVE_USAGE_COMMAND_CATEGORIES = new Map([
+  ["/analytics", "telegram"], ["/start", "telegram"], ["/help", "telegram"], ["/menu", "telegram"],
+  ["/status", "telegram"], ["/me", "telegram"], ["/user", "telegram"], ["/stats", "telegram"],
+  ["/history", "telegram"], ["/search", "telegram"], ["/ginfo", "telegram"], ["/gpinfo", "telegram"],
+  ["/number", "telegram"], ["/sticker", "telegram"], ["/poll", "telegram"], ["/quiz", "telegram"],
+  ["/pollmedia", "telegram"], ["/quizmedia", "telegram"], ["/giftinfo", "telegram"],
+  ["/botsettings", "telegram"], ["/botinvite", "telegram"], ["/inviteaudit", "telegram"],
+  ["/sharedwidget", "telegram"], ["/callbackmode", "telegram"], ["/topic", "telegram"],
+  ["/topics", "telegram"], ["/guest", "telegram"],
+  ["/task", "productivity"], ["/tasks", "productivity"], ["/done", "productivity"],
+  ["/memory", "productivity"], ["/memories", "productivity"], ["/forget", "productivity"],
+  ["/remind", "productivity"], ["/reminders", "productivity"], ["/cancelremind", "productivity"],
+  ["/clear", "productivity"], ["/app", "media"], ["/spatial", "media"], ["/draw", "media"],
+  ["/ocr", "files"], ["/qr", "files"], ["/pdfcompress", "files"], ["/zipinfo", "files"],
+  ["/wordle", "games"], ["/trivia", "games"], ["/agentplan", "agent"],
+  ["/taskplan", "agent"], ["/taskplanrun", "agent"],
+]);
+
+function nativeUsageCategory(text) {
+  const { command } = parseNativeCommand(text);
+  if (!command) return "conversation";
+  const category = NATIVE_USAGE_COMMAND_CATEGORIES.get(command) || "other";
+  return NATIVE_USAGE_CATEGORIES.has(category) ? category : "other";
+}
+
+function nativeUsageDateRange(nowMs) {
+  if (!Number.isSafeInteger(nowMs) || nowMs <= 0) throw new Error("usage_analytics_time_invalid");
+  const now = new Date(nowMs);
+  if (!Number.isFinite(now.getTime())) throw new Error("usage_analytics_time_invalid");
+  const toDay = now.toISOString().slice(0, 10);
+  const startMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) -
+    (NATIVE_USAGE_RETENTION_DAYS - 1) * 24 * 60 * 60 * 1000;
+  return { fromDay: new Date(startMs).toISOString().slice(0, 10), toDay };
+}
+
+async function recordNativeUsageEvent(env, message, nowMs) {
+  // Only the configured owner private chat is aggregated; public users and groups are excluded.
+  if (!message?.isOwner || !env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return false;
+  const { toDay } = nativeUsageDateRange(nowMs);
+  const category = nativeUsageCategory(message.text);
+  const updatedAt = Math.floor(nowMs / 1000);
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_usage_daily_aggregates (day_utc, category, event_count, updated_at) " +
+    "VALUES (?, ?, 1, ?) ON CONFLICT(day_utc, category) DO UPDATE SET " +
+    "event_count = MIN(event_count + 1, ?), updated_at = excluded.updated_at",
+  ).bind(toDay, category, updatedAt, NATIVE_USAGE_MAX_EVENTS_PER_DAY).run();
+  return true;
+}
+
+async function readNativeUsageSummary(env, nowMs) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") throw new Error("usage_analytics_database_missing");
+  const { fromDay, toDay } = nativeUsageDateRange(nowMs);
+  const byCategory = await env.NATIVE_DB.prepare(
+    "SELECT category, SUM(event_count) AS event_count FROM native_usage_daily_aggregates " +
+    "WHERE day_utc >= ? AND day_utc <= ? GROUP BY category ORDER BY category",
+  ).bind(fromDay, toDay).all();
+  const totals = await env.NATIVE_DB.prepare(
+    "SELECT COALESCE(SUM(event_count), 0) AS total_events, COUNT(DISTINCT day_utc) AS active_days " +
+    "FROM native_usage_daily_aggregates WHERE day_utc >= ? AND day_utc <= ?",
+  ).bind(fromDay, toDay).first();
+  const labels = {
+    conversation: "گفت‌وگو", productivity: "بهره‌وری", media: "رسانه", files: "فایل‌ها",
+    games: "بازی‌ها", telegram: "ابزارهای تلگرام", agent: "عامل هوشمند", other: "سایر",
+  };
+  const rows = Array.isArray(byCategory?.results) ? byCategory.results : [];
+  return {
+    fromDay, toDay,
+    totalEvents: Number.isSafeInteger(totals?.total_events) ? totals.total_events : 0,
+    activeDays: Number.isSafeInteger(totals?.active_days) ? totals.active_days : 0,
+    categoryLines: rows.filter(row => NATIVE_USAGE_CATEGORIES.has(row.category) && Number.isSafeInteger(row.event_count) && row.event_count >= 0)
+      .map(row => labels[row.category] + ": " + row.event_count.toLocaleString("en-US")),
+  };
+}
+
+async function handleNativeUsageAnalytics(env, message, deps, nowMs) {
+  try {
+    const summary = await readNativeUsageSummary(env, nowMs);
+    const lines = [
+      "📊 گزارش ۳۰ روز گذشته",
+      "بازه UTC: " + summary.fromDay + " تا " + summary.toDay,
+      "مجموع فعالیت‌ها: " + summary.totalEvents.toLocaleString("en-US"),
+      "روزهای فعال: " + summary.activeDays,
+      "", "تفکیک فعالیت‌ها:",
+      ...(summary.categoryLines.length ? summary.categoryLines : ["هنوز داده‌ای ثبت نشده است."]),
+      "", "این گزارش فقط آمار تجمیعی خصوصی مالک را نشان می‌دهد؛ شناسه، متن پیام و نام کاربری ذخیره نمی‌شود.",
+    ];
+    await reply(env, message.chatId, lines.join("\n"), deps);
+    return { status: "usage_analytics_shown", total_events: summary.totalEvents };
+  } catch {
+    await reply(env, message.chatId, "گزارش آمار فعلاً در دسترس نیست؛ مهاجرت پایگاه داده (Migration 0012) باید روی D1 همین محیط اعمال شود.", deps);
+    return { status: "usage_analytics_unavailable" };
+  }
+}
 
 function validateNativePollEntities(value, errorCode) {
   if (value === undefined) return undefined;
@@ -3603,6 +3700,7 @@ export async function checkNativeSchema(env) {
     "SELECT chat_id, enabled, retention_days FROM native_group_intel_settings LIMIT 1",
     "SELECT chat_id, participant_key, consent FROM native_group_intel_consents LIMIT 1",
     "SELECT chat_id, source_key, target_key, interaction_count FROM native_group_intel_edges LIMIT 1",
+    "SELECT day_utc, category, event_count, updated_at FROM native_usage_daily_aggregates LIMIT 1",
   ];
   try {
     for (const sql of probes) {
@@ -4612,6 +4710,13 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 
   const { command } = parseNativeCommand(message.text);
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+  if (message.isOwner) {
+    try {
+      await recordNativeUsageEvent(env, message, nowMs);
+    } catch {
+      // Aggregate telemetry must never block the primary message path.
+    }
+  }
   if (command === "/start") return sendDashboardWidget(env, message, deps);
   if (command === "/help") {
     const publicHelp = [
@@ -4633,7 +4738,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/botinvite — دریافت لینک رسمی دعوت حداکثر ۱۰ نفر\n/inviteaudit — گزارش دعوت‌های انجام‌شده با لینک مالک\n/sharedwidget create|send|data — مدیریت ویجت اشتراکی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/pollmedia JSON و /quizmedia JSON — نظرسنجی و آزمون چندرسانه‌ای";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/giftinfo UNIQUE_GIFT_NAME — اطلاعات عمومی یک هدیه یکتا\n/topic create|rename|link|delete — مدیریت Topic خصوصی\n/topics on|off|sidebar on|off|status — مدیریت Private Topics\n/botsettings — گزارش تنظیمات رسمی BotFullInfo\n/botinvite — دریافت لینک رسمی دعوت حداکثر ۱۰ نفر\n/inviteaudit — گزارش دعوت‌های انجام‌شده با لینک مالک\n/analytics — گزارش تجمیعی ۳۰ روزه استفادهٔ خصوصی مالک\n/sharedwidget create|send|data — مدیریت ویجت اشتراکی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/pollmedia JSON و /quizmedia JSON — نظرسنجی و آزمون چندرسانه‌ای";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -4676,6 +4781,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
+  if (command === "/analytics") return handleNativeUsageAnalytics(env, message, deps, nowMs);
   if (command === "/poll" || command === "/quiz" || command === "/pollmedia" || command === "/quizmedia") {
     return createNativePoll(env, message, deps, nowMs);
   }
@@ -4914,6 +5020,9 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_generation_controls WHERE expires_at <= ?").bind(nowSeconds).run(),
       db.prepare("DELETE FROM native_group_intel_edges WHERE last_seen < ?").bind(nowSeconds - 14 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_group_intel_consents WHERE updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
+      db.prepare("DELETE FROM native_usage_daily_aggregates WHERE day_utc < ?").bind(
+        new Date((nowSeconds - (NATIVE_USAGE_RETENTION_DAYS - 1) * 24 * 60 * 60) * 1000).toISOString().slice(0, 10),
+      ).run(),
     ]);
   }
   await db.prepare(
