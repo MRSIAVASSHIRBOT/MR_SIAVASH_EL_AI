@@ -75,7 +75,8 @@ class MemoryD1 {
           sql.startsWith("SELECT target_key, viewer_scope, sync_status FROM native_widget_viewer_state") ||
           sql.startsWith("SELECT chat_id, enabled, retention_days FROM native_group_intel_settings") ||
           sql.startsWith("SELECT chat_id, participant_key, consent FROM native_group_intel_consents") ||
-          sql.startsWith("SELECT chat_id, source_key, target_key, interaction_count FROM native_group_intel_edges")
+          sql.startsWith("SELECT chat_id, source_key, target_key, interaction_count FROM native_group_intel_edges") ||
+          sql.startsWith("SELECT day_utc, category, event_count, updated_at FROM native_usage_daily_aggregates")
         ) return { results: [] };
         if (sql.startsWith("SELECT widget_id, revision, status, cache_time, updated_at FROM native_shared_widgets")) {
           return { results: [...db.sharedWidgets.values()].map(row => ({
