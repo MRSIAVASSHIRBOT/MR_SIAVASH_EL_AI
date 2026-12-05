@@ -73,7 +73,7 @@ The official changelog currently lists Bot API 10.5 (2026-11-22) as the latest r
 | 48 | National ID validation | Iran services | Local checksum/format only; no identity lookup |
 | 49 | Vehicle plate inquiry | Iran services | Official authorized API only; no private owner lookup |
 | 50 | Digikala/Torob duplicate | Iran services | Alias to #14, one implementation |
-| 51 | Analytics dashboard | Data | Aggregate-only metrics; no message/secret leakage |
+| 51 | Analytics dashboard | Data | Partial: owner-only `/analytics` reports privacy-minimized daily category totals for 30 UTC days; authenticated web dashboard remains pending |
 | 52 | JSON export | Data | Owner authorization, schema version and redaction |
 | 53 | File import/restore | Data | Dry-run, validation, backup and explicit apply |
 | 54 | Encrypted notes | Data | Authenticated encryption, key lifecycle and recovery |
