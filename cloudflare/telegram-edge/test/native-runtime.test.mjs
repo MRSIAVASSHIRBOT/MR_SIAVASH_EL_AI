@@ -3721,3 +3721,182 @@ test("sticker set lookup validates the pack name before making a Telegram API ca
   assert.match(sent[0], /نام بسته معتبر نیست/);
 });
 
+
+
+class NativeUsageAnalyticsD1 extends MemoryD1 {
+  constructor() {
+    super();
+    this.usage = new Map();
+    this.usageWriteParams = [];
+    this.failUsageStorage = false;
+  }
+
+  prepare(sql) {
+    if (!sql.includes("native_usage_daily_aggregates")) return super.prepare(sql);
+    const db = this;
+    let values = [];
+    return {
+      bind(...args) { values = args; return this; },
+      async run() {
+        if (db.failUsageStorage) throw new Error("usage_schema_missing");
+        if (sql.startsWith("INSERT INTO native_usage_daily_aggregates")) {
+          const [dayUtc, category, updatedAt] = values;
+          db.usageWriteParams.push([...values]);
+          const key = dayUtc + ":" + category;
+          const previous = db.usage.get(key);
+          db.usage.set(key, {
+            day_utc: dayUtc,
+            category,
+            event_count: Math.min(1_000_000, (previous?.event_count || 0) + 1),
+            updated_at: updatedAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("DELETE FROM native_usage_daily_aggregates")) {
+          const [cutoff] = values;
+          let changes = 0;
+          for (const [key, row] of db.usage) {
+            if (row.day_utc < cutoff) {
+              db.usage.delete(key);
+              changes += 1;
+            }
+          }
+          return { meta: { changes } };
+        }
+        throw new Error("unexpected_usage_write");
+      },
+      async all() {
+        if (db.failUsageStorage) throw new Error("usage_schema_missing");
+        if (sql.includes("GROUP BY category")) {
+          const [fromDay, toDay] = values;
+          const totals = new Map();
+          for (const row of db.usage.values()) {
+            if (row.day_utc < fromDay || row.day_utc > toDay) continue;
+            totals.set(row.category, (totals.get(row.category) || 0) + row.event_count);
+          }
+          return { results: [...totals.entries()].map(([category, event_count]) => ({ category, event_count })) };
+        }
+        throw new Error("unexpected_usage_read");
+      },
+      async first() {
+        if (db.failUsageStorage) throw new Error("usage_schema_missing");
+        if (sql.includes("COUNT(DISTINCT day_utc)")) {
+          const [fromDay, toDay] = values;
+          const rows = [...db.usage.values()].filter(row => row.day_utc >= fromDay && row.day_utc <= toDay);
+          return {
+            total_events: rows.reduce((sum, row) => sum + row.event_count, 0),
+            active_days: new Set(rows.map(row => row.day_utc)).size,
+          };
+        }
+        throw new Error("unexpected_usage_first");
+      },
+    };
+  }
+}
+
+test("native owner usage analytics stores only UTC day, allowlisted category and aggregate count", async () => {
+  const db = new NativeUsageAnalyticsD1();
+  const sent = [];
+  const nowMs = Date.UTC(2026, 11, 5, 12, 0, 0);
+  const result = await handleNativeTelegramUpdate(environment(db), update("/help"), {
+    now: () => nowMs,
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
+  });
+
+  assert.equal(result.status, "replied");
+  assert.equal(db.usage.size, 1);
+  assert.deepEqual(db.usageWriteParams, [["2026-12-05", "telegram", Math.floor(nowMs / 1000)]]);
+  const stored = [...db.usage.values()][0];
+  assert.deepEqual(Object.keys(stored).sort(), ["category", "day_utc", "event_count", "updated_at"]);
+  assert.equal(stored.event_count, 1);
+  assert.doesNotMatch(JSON.stringify(stored), new RegExp(String(OWNER_ID)));
+  assert.equal(sent[0].chatId, CHAT_ID);
+});
+
+test("native usage analytics ignores public users and never stores their identifiers", async () => {
+  const db = new NativeUsageAnalyticsD1();
+  const sent = [];
+  const publicId = 99887766;
+  const result = await handleNativeTelegramUpdate(environment(db), update("/help", {
+    from: { id: publicId },
+    chat: { id: publicId, type: "private" },
+  }), {
+    now: () => Date.UTC(2026, 11, 5, 12, 0, 0),
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
+  });
+
+  assert.equal(result.status, "replied");
+  assert.equal(db.usage.size, 0);
+  assert.equal(db.usageWriteParams.length, 0);
+  assert.equal(sent[0].chatId, publicId);
+});
+
+test("native /analytics is owner-only and returns bounded aggregate totals", async () => {
+  const db = new NativeUsageAnalyticsD1();
+  db.usage.set("2026-12-04:productivity", {
+    day_utc: "2026-12-04", category: "productivity", event_count: 2, updated_at: 1_796_436_000,
+  });
+  db.usage.set("2026-12-05:telegram", {
+    day_utc: "2026-12-05", category: "telegram", event_count: 3, updated_at: 1_796_522_400,
+  });
+  const sent = [];
+  const nowMs = Date.UTC(2026, 11, 5, 12, 0, 0);
+  const result = await handleNativeTelegramUpdate(environment(db), update("/analytics"), {
+    now: () => nowMs,
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
+  });
+
+  assert.equal(result.status, "usage_analytics_shown");
+  assert.match(sent[0].text, /گزارش ۳۰ روز گذشته/);
+  assert.match(sent[0].text, /مجموع فعالیت‌ها: 6/);
+  assert.match(sent[0].text, /روزهای فعال: 2/);
+  assert.match(sent[0].text, /productivity|بهره‌وری/);
+  assert.match(sent[0].text, /telegram|تلگرام/);
+  assert.doesNotMatch(sent[0].text, new RegExp(String(OWNER_ID)));
+  assert.doesNotMatch(sent[0].text, /99887766|update_id|chat_id/i);
+});
+
+test("native /analytics rejects a non-owner without reading aggregate storage", async () => {
+  const db = new NativeUsageAnalyticsD1();
+  const sent = [];
+  const publicId = 99887766;
+  const result = await handleNativeTelegramUpdate(environment(db), update("/analytics", {
+    from: { id: publicId },
+    chat: { id: publicId, type: "private" },
+  }), {
+    now: () => Date.UTC(2026, 11, 5, 12, 0, 0),
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
+  });
+
+  assert.equal(result.status, "owner_only");
+  assert.equal(db.usage.size, 0);
+  assert.equal(db.usageWriteParams.length, 0);
+  assert.match(sent[0].text, /فقط برای مالک/);
+});
+
+test("native usage analytics storage failures do not block ordinary owner commands", async () => {
+  const db = new NativeUsageAnalyticsD1();
+  db.failUsageStorage = true;
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/help"), {
+    now: () => Date.UTC(2026, 11, 5, 12, 0, 0),
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
+  });
+
+  assert.equal(result.status, "replied");
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /دستورهای عمومی/);
+});
+
+test("native /analytics fails closed when migration 0012 is not present", async () => {
+  const db = new NativeUsageAnalyticsD1();
+  db.failUsageStorage = true;
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/analytics"), {
+    now: () => Date.UTC(2026, 11, 5, 12, 0, 0),
+    sendMessage: async (_env, chatId, text) => sent.push({ chatId, text }),
+  });
+
+  assert.equal(result.status, "usage_analytics_unavailable");
+  assert.match(sent[0].text, /مهاجرت پایگاه داده/);
+});
