@@ -1,6 +1,6 @@
 # Native Cloudflare runtime
 
-The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default remains the legacy bridge mode until the production release is explicitly approved and verified.
+The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The currently active EL_AI Cloudflare Worker is already running in native mode. New source and D1 schema changes still require their own development validation and production release gate; this branch does not change the active Worker.
 
 ## Required bindings
 
@@ -52,7 +52,7 @@ For remote development, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `QU
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002z_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, `0004_public_user_dashboard.sql`, `0005_private_topic_isolation.sql`, `0006_topic_delete_confirmation.sql`, `0007_generation_stop_controls.sql`, `0008_bot_invite_audit.sql`, `0009_shared_widget_state.sql`, `0010_native_update_deduplication.sql`, and `0011_group_interaction_consent.sql`, and `0012_native_usage_analytics.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
+The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002z_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, `0004_public_user_dashboard.sql`, `0005_private_topic_isolation.sql`, `0006_topic_delete_confirmation.sql`, `0007_generation_stop_controls.sql`, `0008_bot_invite_audit.sql`, `0009_shared_widget_state.sql`, `0010_native_update_deduplication.sql`, `0011_group_interaction_consent.sql`, and `0012_native_usage_analytics.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
 
 1. Verify the exact production Worker name and current deployment version.
 2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
