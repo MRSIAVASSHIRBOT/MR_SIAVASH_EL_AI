@@ -9,6 +9,7 @@ import {
   authorizeNativeSharedWidgetQuery,
   authorizeNativeOwnerInviteAccess,
   authorizeNativeMessage,
+  checkNativeSchema,
   buildAiMessages,
   decryptConversationPayload,
   encryptConversationPayload,
@@ -3899,4 +3900,43 @@ test("native /analytics fails closed when migration 0012 is not present", async 
 
   assert.equal(result.status, "usage_analytics_unavailable");
   assert.match(sent[0].text, /مهاجرت پایگاه داده/);
+});
+
+
+test("native usage analytics excludes group updates", async () => {
+  const db = new NativeUsageAnalyticsD1();
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 9901,
+    message: {
+      text: "پیام گروهی",
+      from: { id: OWNER_ID },
+      chat: { id: -1001234567890, type: "supergroup" },
+    },
+  }, {
+    now: () => Date.UTC(2026, 11, 5, 12, 0, 0),
+    sendMessage: async () => {},
+  });
+
+  assert.equal(result.status, "ignored");
+  assert.equal(db.usage.size, 0);
+  assert.equal(db.usageWriteParams.length, 0);
+});
+
+test("native readiness requires the daily usage aggregate schema", async () => {
+  const probes = [];
+  const env = {
+    NATIVE_DB: {
+      prepare(sql) {
+        return {
+          async all() {
+            probes.push(sql);
+            return { results: [] };
+          },
+        };
+      },
+    },
+  };
+
+  assert.equal(await checkNativeSchema(env), true);
+  assert.ok(probes.some(sql => sql.includes("FROM native_usage_daily_aggregates")));
 });
