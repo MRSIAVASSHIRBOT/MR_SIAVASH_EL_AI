@@ -4464,6 +4464,7 @@ async function handleNativeGroupIntelCommand(env, message, deps = {}, nowSeconds
       " گره، " + edges.length + " یال، " + total + " ریپلای؛ اعضای رضایت‌داده: " + count +
       ". هیچ نام، شناسه یا متن پیامی در گزارش وجود ندارد.";
     const privateReport = [
+      "📄 نمای متنی جایگزین گزارش",
       "📊 گراف ناشناس تعاملات داوطلبانه",
       "اعضای رضایت‌داده گروه: " + count,
       "گره‌های دیده‌شده در یال‌ها: " + participants.length,
