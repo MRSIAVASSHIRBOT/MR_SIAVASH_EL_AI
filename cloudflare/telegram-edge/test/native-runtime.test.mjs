@@ -3488,13 +3488,13 @@ test("group intel pseudonyms are stable within a group but separated across grou
   db.settings.set(secondChatId, { chat_id: secondChatId, enabled: 1, retention_days: 14 });
   const env = groupIntelEnvironment(db);
 
-  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7600), {});
+  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7600), { sendMessage: async () => {} });
   const firstKey = [...db.consents.values()].find(row => row.chat_id === GROUP_INTEL_CHAT_ID).participant_key;
 
-  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7601), {});
+  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7601), { sendMessage: async () => {} });
   const repeatedKey = [...db.consents.values()].find(row => row.chat_id === GROUP_INTEL_CHAT_ID).participant_key;
 
-  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7602, secondChatId), {});
+  await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", 111, null, 7602, secondChatId), { sendMessage: async () => {} });
   const secondGroupKey = [...db.consents.values()].find(row => row.chat_id === secondChatId).participant_key;
 
   assert.match(firstKey, /^[a-f0-9]{64}$/);
