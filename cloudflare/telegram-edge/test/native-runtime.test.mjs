@@ -3807,7 +3807,7 @@ test("native owner usage analytics stores only UTC day, allowlisted category and
 
   assert.equal(result.status, "replied");
   assert.equal(db.usage.size, 1);
-  assert.deepEqual(db.usageWriteParams, [["2026-12-05", "telegram", Math.floor(nowMs / 1000)]]);
+  assert.deepEqual(db.usageWriteParams, [["2026-12-05", "telegram", Math.floor(nowMs / 1000), 1_000_000]]);
   const stored = [...db.usage.values()][0];
   assert.deepEqual(Object.keys(stored).sort(), ["category", "day_utc", "event_count", "updated_at"]);
   assert.equal(stored.event_count, 1);
