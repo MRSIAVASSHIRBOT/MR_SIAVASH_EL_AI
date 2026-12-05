@@ -109,9 +109,10 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/me` and `/stats` are public commands but return only the invoking user's own Telegram fields and, when explicitly enabled, that user's own EL_AI conversation counts.
 - `/history on|off|clear`: public users can opt in to an AES-GCM encrypted per-user archive. It is off by default; `/history off` deletes that user's archive and preference. Public archives are retained for at most 30 days.
 - `/search QUERY`: available to every user, but searches only their own archive after they opt in with `/history on`; it never searches group history or another user's messages.
-- `/gpinfo @GROUP`: available to any private-chat user who is an administrator in the target chat, provided the bot is also an administrator. Only aggregate counts are returned.
+- `/ginfo @GROUP`: shows current public group/channel metadata; `/gpinfo @GROUP`: available to private-chat admins when the bot is also an administrator and returns aggregate counts only.
+- `/intel` (group only): optional text-reply interaction metrics, enabled by group admins and requiring separate consent from both participants. Stores per-group HMAC pseudonyms and counters only; no message text or raw IDs.
 - `/uchk` and `/namechk`: resolve current public group/channel details; personal-account reverse lookups and historical usernames are not queried.
-- `/number +E164` and `/sticker`: available to all users; phone validation is format-only, while sticker output contains bounded pack metadata.
+- `/number +E164` and `/sticker`: available to all users; phone validation is format-only, while `/sticker` accepts a sent sticker or `/sticker PACK_NAME` for current public pack metadata.
 - `/stats`: show counts and first/last timestamps for the same EL_AI archive.
 - `/search QUERY`: search up to 500 recent encrypted owner-private messages stored by this bot; this is not a search across Telegram groups or other users' histories.
 - `/gpinfo @GROUP`: read group/channel title, member count and administrator count only after both the bot and the owner are verified as administrators.

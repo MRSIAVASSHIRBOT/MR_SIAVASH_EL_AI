@@ -13,7 +13,7 @@ const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "g
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
-    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/namechk" }],
+    [{ text: "/ginfo" }, { text: "/gpinfo" }, { text: "/namechk" }],
     [{ text: "/number" }, { text: "/sticker" }, { text: "/history" }],
     [{ text: "/menu" }, { text: "/help" }, { text: "/status" }],
   ],
@@ -3303,10 +3303,41 @@ async function handlePhoneSyntaxCheck(env, message, deps) {
 
 async function handleStickerInfo(env, message, deps) {
   const sticker = message.sticker;
-  if (!sticker) {
-    await reply(env, message.chatId, "برای دریافت مشخصات، یک استیکر را مستقیماً برای ربات بفرست.", deps);
+  const requestedSet = commandArgumentText(message.text).trim().split(/\s+/, 1)[0] || "";
+  if (!sticker && !requestedSet) {
+    await reply(env, message.chatId, "یک استیکر بفرست یا نام بسته را به‌شکل /sticker PackName وارد کن.", deps);
     return { status: "sticker_expected" };
   }
+
+  if (!sticker && requestedSet) {
+    if (!/^[A-Za-z0-9_]{5,64}$/.test(requestedSet)) {
+      await reply(env, message.chatId, "نام بسته معتبر نیست. فقط حروف انگلیسی، عدد و زیرخط مجاز است.", deps);
+      return { status: "invalid_sticker_set_name" };
+    }
+    try {
+      const result = await callTelegramLookupApi(env, "getStickerSet", { name: requestedSet }, deps);
+      const stickers = Array.isArray(result?.stickers) ? result.stickers : [];
+      const preview = stickers[0] || {};
+      const stickerSet = {
+        title: result?.title,
+        count: stickers.length,
+      };
+      const stickerPreview = {
+        setName: requestedSet,
+        emoji: preview.emoji,
+        width: preview.width,
+        height: preview.height,
+        isAnimated: preview.is_animated,
+        isVideo: preview.is_video,
+      };
+      await sendRichHtml(env, message.chatId, buildStickerRichHtml(stickerPreview, stickerSet), deps, RICH_REPORT_REPLY_MARKUP);
+      return { status: "sticker_set_info_shown", stickers: stickers.length, presentation: "rich_message" };
+    } catch {
+      await reply(env, message.chatId, "بسته استیکر پیدا نشد یا اطلاعات آن از طریق تلگرام در دسترس نیست.", deps);
+      return { status: "sticker_set_lookup_failed" };
+    }
+  }
+
   let stickerSet = null;
   if (sticker.setName) {
     try {
@@ -3569,6 +3600,9 @@ export async function checkNativeSchema(env) {
     "SELECT update_id, state, lease_until, processed_at FROM native_processed_updates LIMIT 1",
     "SELECT widget_id, revision, pending_revision FROM native_shared_widgets LIMIT 1",
     "SELECT target_key, viewer_scope, sync_status FROM native_widget_viewer_state LIMIT 1",
+    "SELECT chat_id, enabled, retention_days FROM native_group_intel_settings LIMIT 1",
+    "SELECT chat_id, participant_key, consent FROM native_group_intel_consents LIMIT 1",
+    "SELECT chat_id, source_key, target_key, interaction_count FROM native_group_intel_edges LIMIT 1",
   ];
   try {
     for (const sql of probes) {
@@ -4114,6 +4148,408 @@ async function handleNativeGuestSettings(env, message, deps = {}) {
   return { status: "guest_setting_updated", enabled };
 }
 
+
+
+function nowForNativeGroupIntel(deps) {
+  return typeof deps?.now === "function" ? deps.now() : Date.now();
+}
+
+function authorizeNativeGroupMessage(update) {
+  const message = update?.message;
+  const chat = message?.chat;
+  const sender = message?.from;
+  if (
+    !message ||
+    !chat ||
+    !["group", "supergroup"].includes(chat.type) ||
+    !Number.isSafeInteger(chat.id) ||
+    chat.id >= 0 ||
+    !Number.isSafeInteger(sender?.id) ||
+    sender.id <= 0 ||
+    sender.is_bot === true ||
+    !Number.isSafeInteger(update?.update_id) ||
+    update.update_id < 0
+  ) return null;
+
+  const rawText = typeof message.text === "string" ? message.text : "";
+  if (rawText.length > MAX_MESSAGE_CHARS || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(rawText)) {
+    return null;
+  }
+  const replySender = message.reply_to_message?.from;
+  const replyToUserId = Number.isSafeInteger(replySender?.id) && replySender.id > 0 &&
+    replySender.is_bot !== true ? replySender.id : null;
+  const rawThreadId = message.message_thread_id ?? 0;
+  if (!Number.isSafeInteger(rawThreadId) || rawThreadId < 0) return null;
+  return {
+    chatId: chat.id,
+    chatType: chat.type,
+    userId: sender.id,
+    updateId: update.update_id,
+    text: rawText.trim(),
+    replyToUserId,
+    threadId: rawThreadId,
+  };
+}
+
+async function nativeGroupParticipantKey(env, chatId, userId) {
+  const bytes = validateEncryptionKey(env.QUEUE_ENCRYPTION_KEY);
+  const inputKey = await crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveKey"]);
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: encoder.encode("mr-siavash-el-ai:group-intel:v1"),
+      info: encoder.encode("participant-pseudonym-hmac:" + String(chatId)),
+    },
+    inputKey,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
+    false,
+    ["sign"],
+  );
+  const input = encoder.encode("participant-id:" + String(userId));
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, input));
+  return Array.from(digest, value => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function nativeGroupIntelEnabled(env, chatId) {
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT enabled, retention_days FROM native_group_intel_settings WHERE chat_id = ?",
+  ).bind(chatId).first();
+  return row?.enabled === 1 ? row : null;
+}
+
+async function nativeGroupIntelConsent(env, chatId, participantKey) {
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT consent FROM native_group_intel_consents WHERE chat_id = ? AND participant_key = ?",
+  ).bind(chatId, participantKey).first();
+  return row?.consent === 1;
+}
+
+async function nativeGroupAdminAuthorization(env, message, deps) {
+  const bot = await callTelegramLookupApi(env, "getMe", {}, deps);
+  if (!Number.isSafeInteger(bot?.id) || bot.id <= 0) return false;
+  const [botMember, requesterMember] = await Promise.all([
+    callTelegramLookupApi(env, "getChatMember", { chat_id: message.chatId, user_id: bot.id }, deps),
+    callTelegramLookupApi(env, "getChatMember", { chat_id: message.chatId, user_id: message.userId }, deps),
+  ]);
+  return isTelegramChatAdministrator(botMember) && isTelegramChatAdministrator(requesterMember);
+}
+
+
+function buildNativeGroupInteractionSvg(labels, edges) {
+  const aliases = [...labels.values()];
+  const width = 1280;
+  const height = 900;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const radius = Math.min(width, height) * 0.36;
+  const positions = new Map();
+  aliases.forEach((alias, index) => {
+    const angle = -Math.PI / 2 + (Math.PI * 2 * index) / Math.max(1, aliases.length);
+    positions.set(alias, {
+      x: centerX + radius * Math.cos(angle),
+      y: centerY + radius * Math.sin(angle),
+    });
+  });
+  const pointFor = key => positions.get(labels.get(key));
+  const edgeMarkup = edges.map(edge => {
+    const from = pointFor(edge.source_key);
+    const to = pointFor(edge.target_key);
+    if (!from || !to) return "";
+    const middleX = (from.x + to.x) / 2;
+    const middleY = (from.y + to.y) / 2;
+    return [
+      '<path d="M ' + from.x.toFixed(1) + ' ' + from.y.toFixed(1) + ' L ' + to.x.toFixed(1) + ' ' + to.y.toFixed(1) + '" class="edge" marker-end="url(#arrow)"/>',
+      '<rect x="' + (middleX - 28).toFixed(1) + '" y="' + (middleY - 18).toFixed(1) + '" width="56" height="36" rx="12" class="count-bg"/>',
+      '<text x="' + middleX.toFixed(1) + '" y="' + (middleY + 7).toFixed(1) + '" class="count">' + Number(edge.interaction_count || 0) + '</text>',
+    ].join("");
+  }).join("");
+  const nodeMarkup = aliases.map(alias => {
+    const point = positions.get(alias);
+    return [
+      '<circle cx="' + point.x.toFixed(1) + '" cy="' + point.y.toFixed(1) + '" r="52" class="node"/>',
+      '<text x="' + point.x.toFixed(1) + '" y="' + (point.y + 7).toFixed(1) + '" class="label">' + alias + '</text>',
+    ].join("");
+  }).join("");
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '">',
+    '<title>گراف ناشناس تعاملات داوطلبانه</title>',
+    '<desc>فقط شمارنده ریپلای میان اعضای رضایت‌داده. بدون نام، شناسه یا متن پیام.</desc>',
+    '<defs>',
+    '<linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101827"/><stop offset="1" stop-color="#1b2b40"/></linearGradient>',
+    '<linearGradient id="nodeFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e7f0ff"/><stop offset="1" stop-color="#a8c9ec"/></linearGradient>',
+    '<marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M 0 0 L 12 6 L 0 12 z" fill="#8fb8df"/></marker>',
+    '<style>',
+    '.title{font:700 34px sans-serif;fill:#f4f7fb}.subtitle{font:400 18px sans-serif;fill:#b8c8da}.edge{stroke:#8fb8df;stroke-width:4;opacity:.85}.count-bg{fill:#101827;stroke:#8fb8df;stroke-width:2}.count{font:700 20px sans-serif;fill:#fff;text-anchor:middle}.node{fill:url(#nodeFill);stroke:#f4f7fb;stroke-width:4}.label{font:700 22px sans-serif;fill:#16263b;text-anchor:middle}.footer{font:400 16px sans-serif;fill:#b8c8da}',
+    '</style>',
+    '</defs>',
+    '<rect width="100%" height="100%" rx="34" fill="url(#background)"/>',
+    '<text x="64" y="76" class="title">گراف ناشناس تعاملات داوطلبانه</text>',
+    '<text x="64" y="112" class="subtitle">فقط پاسخ‌های ثبت‌شده پس از فعال‌سازی و رضایت دوطرفه</text>',
+    edgeMarkup,
+    nodeMarkup,
+    '<text x="64" y="850" class="footer">هر گره نام مستعار تصادفی همین گزارش است؛ هیچ شناسه یا متن پیامی نمایش داده نمی‌شود.</text>',
+    '</svg>',
+  ].join("");
+}
+
+async function sendNativeGroupInteractionGraph(env, message, svg, caption, deps) {
+  if (!Number.isSafeInteger(message.userId) || message.userId <= 0) {
+    throw new Error("telegram_group_intel_private_recipient_invalid");
+  }
+  if (typeof deps?.sendDocument === "function") {
+    return deps.sendDocument(env, message.userId, svg, "el-ai-group-interactions.svg", caption, 0);
+  }
+  if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) {
+    throw new Error("telegram_document_transport_not_configured");
+  }
+  const body = new FormData();
+  body.set("chat_id", String(message.userId));
+  body.set("caption", String(caption).slice(0, 900));
+  body.set("document", new Blob([svg], { type: "image/svg+xml" }), "el-ai-group-interactions.svg");
+  const requestFetch = typeof deps?.fetch === "function" ? deps.fetch : fetch;
+  const response = await requestFetch(
+    "https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendDocument",
+    { method: "POST", body, signal: AbortSignal.timeout(8000), redirect: "manual" },
+  );
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("telegram_document_redirect_rejected");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.ok !== true) throw new Error("telegram_document_delivery_failed");
+  return data.result ?? true;
+}
+
+async function handleNativeGroupIntelCommand(env, message, deps = {}, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function" || !env.QUEUE_ENCRYPTION_KEY) {
+    await reply(env, message.chatId, "تحلیل تعاملات گروهی تا زمان آماده‌شدن ذخیره‌سازی امن در دسترس نیست.", deps);
+    return { status: "group_intel_unavailable" };
+  }
+
+  const argument = commandArgumentText(message.text);
+  const [actionRaw = "help", optionRaw = ""] = argument.split(/\s+/, 2);
+  const action = actionRaw.toLowerCase();
+  const option = optionRaw.toLowerCase();
+
+  if (action === "help" || action === "") {
+    await reply(env, message.chatId, [
+      "تحلیل تعاملات داوطلبانه گروه",
+      "/intel enable — فعال‌سازی توسط مدیران گروه",
+      "/intel disable — خاموش‌کردن و حذف داده‌های تحلیل این گروه",
+      "/intel consent on — رضایت برای ثبت تعاملات پاسخ‌محور",
+      "/intel consent off — لغو رضایت و حذف تعاملات مرتبط با حساب تو",
+      "/intel status — وضعیت رضایت خودت",
+      "/intel graph — گزارش ناشناس برای مدیران گروه",
+      "",
+      "هیچ پیام یا تاریخچه‌ای واکشی یا ذخیره نمی‌شود. فقط پاسخ‌هایی که تلگرام به ربات تحویل دهد و هر دو طرف رضایت داده باشند شمرده می‌شوند. شناسه‌ها با HMAC مخصوص همان گروه مستعارسازی می‌شوند.",
+    ].join("\n"), deps);
+    return { status: "group_intel_help" };
+  }
+
+  if (action === "enable" || action === "disable" || action === "graph") {
+    let isAdmin = false;
+    try {
+      isAdmin = await nativeGroupAdminAuthorization(env, message, deps);
+    } catch {
+      isAdmin = false;
+    }
+    if (!isAdmin) {
+      await reply(env, message.chatId, "این عملیات فقط زمانی مجاز است که هم درخواست‌دهنده و هم ربات در همان گروه مدیر باشند.", deps);
+      return { status: "group_intel_admin_required" };
+    }
+  }
+
+  if (action === "enable") {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_group_intel_settings (chat_id, enabled, retention_days, enabled_at, updated_at) VALUES (?, 1, 14, ?, ?) " +
+      "ON CONFLICT(chat_id) DO UPDATE SET enabled = 1, retention_days = 14, enabled_at = excluded.enabled_at, updated_at = excluded.updated_at",
+    ).bind(message.chatId, nowSeconds, nowSeconds).run();
+    await reply(env, message.chatId,
+      "تحلیل تعاملات فعال شد. ثبت فقط از این لحظه به بعد، پس از رضایت جداگانه هر دو عضو و برای حداکثر ۱۴ روز انجام می‌شود. هیچ متن پیام یا نامی ذخیره نمی‌شود.", deps);
+    return { status: "group_intel_enabled" };
+  }
+
+  if (action === "disable") {
+    await env.NATIVE_DB.prepare("DELETE FROM native_group_intel_settings WHERE chat_id = ?").bind(message.chatId).run();
+    await env.NATIVE_DB.prepare("DELETE FROM native_group_intel_edges WHERE chat_id = ?").bind(message.chatId).run();
+    await env.NATIVE_DB.prepare("DELETE FROM native_group_intel_consents WHERE chat_id = ?").bind(message.chatId).run();
+    await reply(env, message.chatId, "تحلیل تعاملات این گروه خاموش شد و داده‌های ذخیره‌شده آن حذف شدند.", deps);
+    return { status: "group_intel_disabled" };
+  }
+
+  if (action === "consent") {
+    if (!["on", "off", "status"].includes(option)) {
+      await reply(env, message.chatId, "روش استفاده: /intel consent on یا /intel consent off یا /intel status", deps);
+      return { status: "group_intel_invalid_consent_action" };
+    }
+    const setting = await nativeGroupIntelEnabled(env, message.chatId);
+    if (!setting) {
+      await reply(env, message.chatId, "تحلیل این گروه فعال نیست. ابتدا مدیران گروه باید /intel enable را اجرا کنند.", deps);
+      return { status: "group_intel_not_enabled" };
+    }
+    const participantKey = await nativeGroupParticipantKey(env, message.chatId, message.userId);
+    if (option === "status") {
+      const consent = await nativeGroupIntelConsent(env, message.chatId, participantKey);
+      await reply(env, message.chatId, consent
+        ? "رضایت تو برای شمارش تعاملات پاسخ‌محور این گروه فعال است. با /intel consent off آن را لغو کن."
+        : "رضایت تو فعال نیست؛ تعاملاتت در تحلیل گروه ثبت نمی‌شوند.", deps);
+      return { status: "group_intel_consent_status", consent };
+    }
+    if (option === "on") {
+      await env.NATIVE_DB.prepare(
+        "INSERT INTO native_group_intel_consents (chat_id, participant_key, consent, updated_at) VALUES (?, ?, 1, ?) " +
+        "ON CONFLICT(chat_id, participant_key) DO UPDATE SET consent = 1, updated_at = excluded.updated_at",
+      ).bind(message.chatId, participantKey, nowSeconds).run();
+      await reply(env, message.chatId, "رضایت ثبت شد. فقط شمارنده تعاملات ریپلای تو، آن هم با اعضای رضایت‌داده، ذخیره می‌شود. هر زمان با /intel consent off آن را حذف کن.", deps);
+      return { status: "group_intel_consent_enabled" };
+    }
+    await env.NATIVE_DB.prepare(
+      "DELETE FROM native_group_intel_edges WHERE chat_id = ? AND (source_key = ? OR target_key = ?)",
+    ).bind(message.chatId, participantKey, participantKey).run();
+    await env.NATIVE_DB.prepare(
+      "DELETE FROM native_group_intel_consents WHERE chat_id = ? AND participant_key = ?",
+    ).bind(message.chatId, participantKey).run();
+    await reply(env, message.chatId, "رضایت لغو شد و تمام یال‌های تعاملی مرتبط با تو از تحلیل این گروه حذف شدند.", deps);
+    return { status: "group_intel_consent_disabled" };
+  }
+
+  if (action === "status") {
+    const setting = await nativeGroupIntelEnabled(env, message.chatId);
+    const participantKey = await nativeGroupParticipantKey(env, message.chatId, message.userId);
+    const consent = setting ? await nativeGroupIntelConsent(env, message.chatId, participantKey) : false;
+    await reply(env, message.chatId, setting
+      ? (consent ? "تحلیل گروه فعال است و رضایت تو هم فعال است." : "تحلیل گروه فعال است؛ رضایت تو خاموش است.")
+      : "تحلیل تعاملات این گروه خاموش است.", deps);
+    return { status: "group_intel_status", enabled: Boolean(setting), consent };
+  }
+
+  if (action === "graph") {
+    const setting = await nativeGroupIntelEnabled(env, message.chatId);
+    if (!setting) {
+      await reply(env, message.chatId, "تحلیل تعاملات این گروه فعال نیست.", deps);
+      return { status: "group_intel_not_enabled" };
+    }
+    const participantCount = await env.NATIVE_DB.prepare(
+      "SELECT COUNT(*) AS participant_count FROM native_group_intel_consents WHERE chat_id = ? AND consent = 1",
+    ).bind(message.chatId).first();
+    const count = Number(participantCount?.participant_count || 0);
+    if (count < 5) {
+      await reply(env, message.chatId, "برای کاهش احتمال شناسایی افراد، گزارش گراف فقط با حداقل ۵ عضو رضایت‌داده ارائه می‌شود.", deps);
+      return { status: "group_intel_minimum_cohort", participants: count };
+    }
+    const retentionDays = Math.min(30, Math.max(1, Number(setting.retention_days) || 14));
+    const cutoff = nowSeconds - retentionDays * 86400;
+    const result = await env.NATIVE_DB.prepare(
+      "SELECT e.source_key, e.target_key, e.interaction_count FROM native_group_intel_edges e " +
+      "JOIN native_group_intel_consents s ON s.chat_id = e.chat_id AND s.participant_key = e.source_key AND s.consent = 1 " +
+      "JOIN native_group_intel_consents t ON t.chat_id = e.chat_id AND t.participant_key = e.target_key AND t.consent = 1 " +
+      "WHERE e.chat_id = ? AND e.last_seen >= ? ORDER BY e.interaction_count DESC LIMIT 20",
+    ).bind(message.chatId, cutoff).all();
+    const edges = Array.isArray(result?.results) ? result.results : [];
+    const participants = [...new Set(edges.flatMap(edge => [edge.source_key, edge.target_key]))];
+    if (participants.length < 5 || edges.length === 0) {
+      await reply(env, message.chatId, "هنوز تعامل داوطلبانه و کافی برای گزارش ناشناس وجود ندارد.", deps);
+      return { status: "group_intel_insufficient_edges", participants: participants.length, edges: edges.length };
+    }
+    const randomOrder = crypto.getRandomValues(new Uint32Array(participants.length));
+    const ordered = participants.map((key, index) => ({ key, random: randomOrder[index] }))
+      .sort((left, right) => left.random - right.random);
+    const labels = new Map(ordered.map((item, index) => [item.key, "گره " + String(index + 1).padStart(2, "0")]));
+    const lines = edges.map(edge =>
+      labels.get(edge.source_key) + " → " + labels.get(edge.target_key) + " : " + String(edge.interaction_count)
+    );
+    const total = edges.reduce((sum, edge) => sum + Number(edge.interaction_count || 0), 0);
+    const caption = "گراف ناشناس تعاملات داوطلبانه | " + participants.length +
+      " گره، " + edges.length + " یال، " + total + " ریپلای؛ اعضای رضایت‌داده: " + count +
+      ". هیچ نام، شناسه یا متن پیامی در گزارش وجود ندارد.";
+    const privateReport = [
+      "📄 نمای متنی جایگزین گزارش",
+      "📊 گراف ناشناس تعاملات داوطلبانه",
+      "اعضای رضایت‌داده گروه: " + count,
+      "گره‌های دیده‌شده در یال‌ها: " + participants.length,
+      "یال‌های نمایش‌داده‌شده: " + edges.length,
+      "تعداد ریپلای‌های ثبت‌شده: " + total,
+      "",
+      ...lines,
+      "",
+      "هر گره فقط در همین گزارش نام مستعار تصادفی دارد؛ شناسه، نام، نام کاربری و متن پیام نمایش یا ذخیره نشده است. داده‌ها حداکثر " + retentionDays + " روز نگهداری می‌شوند و گزارش فقط رویدادهایی را پوشش می‌دهد که تلگرام به ربات تحویل داده است.",
+    ].join("\n");
+    const privateMessageDeps = {
+      ...deps,
+      messageThreadId: 0,
+      ephemeralMessageParameters: undefined,
+      ephemeralCallbackQueryId: undefined,
+    };
+    let visualDelivered = false;
+    let privateReportDelivered = false;
+    try {
+      const svg = buildNativeGroupInteractionSvg(labels, edges);
+      await sendNativeGroupInteractionGraph(env, message, svg, caption, deps);
+      visualDelivered = true;
+      privateReportDelivered = true;
+    } catch {
+      visualDelivered = false;
+      try {
+        await reply(env, message.userId, privateReport, privateMessageDeps);
+        privateReportDelivered = true;
+      } catch {
+        privateReportDelivered = false;
+      }
+    }
+
+    if (privateReportDelivered) {
+      await reply(env, message.chatId,
+        "گزارش در گفت‌وگوی خصوصی شما با ربات ارسال شد؛ برای حفظ حریم خصوصی، جزئیات گراف در گروه نمایش داده نمی‌شود.",
+        deps);
+      return {
+        status: "group_intel_graph_shown",
+        participants: count,
+        nodes: participants.length,
+        edges: edges.length,
+        visual_delivered: visualDelivered,
+        private_delivery: true,
+      };
+    }
+
+    await reply(env, message.chatId,
+      "ارسال خصوصی گزارش ممکن نشد. ابتدا گفت‌وگوی خصوصی با ربات را باز و /start را اجرا کن، سپس /intel graph را دوباره بفرست. هیچ جزئیات یا داده‌ای در گروه ارسال نشد.",
+      deps);
+    return {
+      status: "group_intel_private_delivery_required",
+      participants: count,
+      nodes: participants.length,
+      edges: edges.length,
+      visual_delivered: false,
+      private_delivery: false,
+    };
+  }
+
+  await reply(env, message.chatId, "دستور نامعتبر است. /intel را برای راهنما بفرست.", deps);
+  return { status: "group_intel_unknown_action" };
+}
+
+async function recordNativeGroupReply(env, message, nowSeconds) {
+  if (!message.replyToUserId || message.replyToUserId === message.userId) {
+    return { status: "group_intel_ignored_non_reply" };
+  }
+  const setting = await nativeGroupIntelEnabled(env, message.chatId);
+  if (!setting) return { status: "group_intel_disabled" };
+
+  const sourceKey = await nativeGroupParticipantKey(env, message.chatId, message.userId);
+  const targetKey = await nativeGroupParticipantKey(env, message.chatId, message.replyToUserId);
+  if (!(await nativeGroupIntelConsent(env, message.chatId, sourceKey)) ||
+      !(await nativeGroupIntelConsent(env, message.chatId, targetKey))) {
+    return { status: "group_intel_consent_missing" };
+  }
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_group_intel_edges (chat_id, source_key, target_key, interaction_count, first_seen, last_seen) " +
+    "VALUES (?, ?, ?, 1, ?, ?) " +
+    "ON CONFLICT(chat_id, source_key, target_key) DO UPDATE SET interaction_count = interaction_count + 1, last_seen = excluded.last_seen",
+  ).bind(message.chatId, sourceKey, targetKey, nowSeconds, nowSeconds).run();
+  return { status: "group_intel_interaction_recorded" };
+}
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.message?.write_access_allowed?.inviter) {
     const invited = authorizeNativeOwnerInviteAccess(update, env.ALLOWED_TELEGRAM_USER_ID);
@@ -4151,6 +4587,25 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "inline_answered", result_count: results.length };
   }
 
+  const groupMessage = authorizeNativeGroupMessage(update);
+  if (groupMessage) {
+    const { command: groupCommand } = parseNativeCommand(groupMessage.text);
+    const groupDeps = groupMessage.threadId > 0
+      ? { ...deps, messageThreadId: groupMessage.threadId }
+      : deps;
+    if (groupCommand === "/intel") {
+      return handleNativeGroupIntelCommand(env, groupMessage, groupDeps, Math.floor(nowForNativeGroupIntel(deps) / 1000));
+    }
+    if (groupMessage.replyToUserId) {
+      try {
+        return await recordNativeGroupReply(env, groupMessage, Math.floor(nowForNativeGroupIntel(deps) / 1000));
+      } catch {
+        return { status: "group_intel_record_failed" };
+      }
+    }
+    return { status: "ignored" };
+  }
+
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message) return { status: "ignored" };
   if (message.threadId > 0) deps = { ...deps, messageThreadId: message.threadId };
@@ -4167,7 +4622,9 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "/stats — آمار گفت‌وگوی ذخیره‌شده خودت",
       "/history on|off|clear — کنترل آرشیو رمزگذاری‌شده خودت",
       "/search QUERY — جست‌وجو در آرشیو شخصی خودت",
+      "/ginfo @GROUP — اطلاعات عمومی گروه یا کانال",
       "/gpinfo @GROUP — آمار گروه با مدیر بودن ربات و درخواست‌دهنده",
+      "/intel — تحلیل ناشناس تعاملات فقط با فعال‌سازی مدیر و رضایت هر دو عضو",
       "/uchk و /namechk @GROUP — بررسی اطلاعات عمومی گروه/کانال",
       "/number +E164 — اعتبارسنجی قالب شماره",
       "/sticker — ارسال استیکر برای دیدن مشخصات آن",
@@ -4208,7 +4665,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/history") return handlePublicHistoryCommand(env, message, deps, nowMs);
   if (command === "/search") return handleArchiveSearch(env, message, deps);
   if (command === "/gpinfo") return handleGroupLookup(env, message, deps, true);
-  if (command === "/uchk" || command === "/namechk") return handleGroupLookup(env, message, deps, false);
+  if (command === "/ginfo" || command === "/uchk" || command === "/namechk") return handleGroupLookup(env, message, deps, false);
   if (command === "/number") return handlePhoneSyntaxCheck(env, message, deps);
   if (message.sticker) return handleStickerInfo(env, message, deps);
   if (command === "/sticker") return handleStickerInfo(env, message, deps);
@@ -4455,6 +4912,8 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_processed_updates WHERE state = 'done' AND processed_at < ?").bind(nowSeconds - 7 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_topic_delete_confirmations WHERE expires_at <= ?").bind(nowSeconds).run(),
       db.prepare("DELETE FROM native_generation_controls WHERE expires_at <= ?").bind(nowSeconds).run(),
+      db.prepare("DELETE FROM native_group_intel_edges WHERE last_seen < ?").bind(nowSeconds - 14 * 24 * 60 * 60).run(),
+      db.prepare("DELETE FROM native_group_intel_consents WHERE updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
     ]);
   }
   await db.prepare(
