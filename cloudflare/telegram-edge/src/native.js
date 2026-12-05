@@ -163,7 +163,7 @@ async function handleNativeUsageAnalytics(env, message, deps, nowMs) {
     await reply(env, message.chatId, lines.join("\n"), deps);
     return { status: "usage_analytics_shown", total_events: summary.totalEvents };
   } catch {
-    await reply(env, message.chatId, "گزارش آمار فعلاً در دسترس نیست؛ ابتدا Migration 0012 باید روی D1 همین محیط اعمال شود.", deps);
+    await reply(env, message.chatId, "گزارش آمار فعلاً در دسترس نیست؛ مهاجرت پایگاه داده (Migration 0012) باید روی D1 همین محیط اعمال شود.", deps);
     return { status: "usage_analytics_unavailable" };
   }
 }
