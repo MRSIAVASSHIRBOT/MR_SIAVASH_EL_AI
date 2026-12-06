@@ -80,6 +80,7 @@ def test_personal_export_is_versioned_and_json_parseable(tmp_path: Path):
     payload = json.loads(encoded)
     assert payload["schema"] == "mr-siavash-el-ai.personal-export.v1"
     assert "Hub private memory" in payload["scope"]["excluded"]
+    assert "local preferences and consent profile" in payload["scope"]["excluded"]
     assert set(payload["data"]) == {
         "bookmarks", "habits", "reminders", "pomodoro", "gamification", "wordle"
     }
