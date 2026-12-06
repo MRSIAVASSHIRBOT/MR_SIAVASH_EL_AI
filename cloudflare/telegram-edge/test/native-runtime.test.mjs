@@ -3526,6 +3526,43 @@ test("group replies are counted only when both participants opted in and message
   assert.equal(stored.includes(String(userIds[1])), false);
 });
 
+test("group intel ignores media-only and caption-only replies", async () => {
+  const db = new GroupIntelD1();
+  db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
+  const env = groupIntelEnvironment(db);
+  for (const userId of [101, 202]) {
+    await handleNativeTelegramUpdate(env, groupIntelUpdate("/intel consent on", userId), {
+      sendMessage: async () => {},
+    });
+  }
+
+  const mediaOnly = {
+    update_id: 7250,
+    message: {
+      from: { id: 101 },
+      chat: { id: GROUP_INTEL_CHAT_ID, type: "supergroup" },
+      photo: [{ file_id: "media-file-id", file_unique_id: "media-unique-id" }],
+      reply_to_message: { from: { id: 202 } },
+    },
+  };
+  const captionOnly = {
+    update_id: 7251,
+    message: {
+      from: { id: 101 },
+      chat: { id: GROUP_INTEL_CHAT_ID, type: "supergroup" },
+      caption: "caption must not be interpreted as a text message",
+      photo: [{ file_id: "caption-file-id", file_unique_id: "caption-unique-id" }],
+      reply_to_message: { from: { id: 202 } },
+    },
+  };
+
+  const mediaResult = await handleNativeTelegramUpdate(env, mediaOnly, {});
+  const captionResult = await handleNativeTelegramUpdate(env, captionOnly, {});
+  assert.equal(mediaResult.status, "ignored");
+  assert.equal(captionResult.status, "ignored");
+  assert.equal(db.edges.size, 0);
+});
+
 test("group intel ignores replies when either participant has not consented", async () => {
   const db = new GroupIntelD1();
   db.settings.set(GROUP_INTEL_CHAT_ID, { chat_id: GROUP_INTEL_CHAT_ID, enabled: 1, retention_days: 14 });
