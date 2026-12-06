@@ -2721,8 +2721,8 @@ def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
 def test_game_commands_are_registered_in_public_and_owner_menus():
     public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
     owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
-    assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= public_names
-    assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= owner_names
+    assert {"wordle", "trivia", "profile", "achievements", "leaderboard", "export"} <= public_names
+    assert {"wordle", "trivia", "profile", "achievements", "leaderboard", "export", "analytics"} <= owner_names
 
 
 def test_bridge_audio_and_voice_default_to_spatial_without_overriding_explicit_options():
