@@ -1,13 +1,13 @@
 # Native Cloudflare runtime
 
-The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default remains the legacy bridge mode until the production release is explicitly approved and verified.
+The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The currently active EL_AI Cloudflare Worker is already running in native mode. New source and D1 schema changes still require their own development validation and production release gate; this branch does not change the active Worker.
 
 ## Required bindings
 
 - `TELEGRAM_BOT_TOKEN`: existing secret binding.
 - `TELEGRAM_WEBHOOK_SECRET`: existing secret binding.
 - `QUEUE_ENCRYPTION_KEY`: existing 32-byte base64url secret; reused to encrypt conversation turns.
-- `NATIVE_DB`: dedicated D1 binding for native conversations, tasks, notes, reminders, Shared Widgets, native webhook update idempotency, and consent-gated group interaction counters. Native-only readiness, webhook handling and Cron use this binding; the legacy `DB` binding is optional and reserved for Bridge/file-processing commands.
+- `NATIVE_DB`: dedicated D1 binding for native conversations, tasks, notes, reminders, Shared Widgets, native webhook update idempotency, consent-gated group interaction counters, and privacy-minimized daily owner usage aggregates. Native-only readiness, webhook handling and Cron use this binding; the legacy `DB` binding is optional and reserved for Bridge/file-processing commands.
 - `AI`: Workers AI binding.
 - `ALLOWED_TELEGRAM_USER_ID`: numeric owner ID.
 - `TELEGRAM_WEBHOOK_URL`: HTTPS URL ending in `/telegram/webhook`.
@@ -16,7 +16,7 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 
 The Worker does not read or print secret values. Never place secrets in Wrangler vars or source files.
 
-The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) now has the 0010 and 0011 schema applied through the Cloudflare D1 API. Read-only verification confirms the `native_processed_updates` columns/index, all three group analytics tables, and an empty analytics dataset. The `d1_migrations` ledger now contains 12 ordered entries through `0011_group_interaction_consent.sql`; the 0010 ledger entry was reconciled only after its existing table and index were verified. The Wrangler CLI `d1 migrations list` has not yet been independently run. This database is development-only; no production D1 migration was run.
+The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdiction, ID `a2da93ba-7237-410b-9fd3-f31f72e7c205`) now has the 0010 and 0011 schema applied through the Cloudflare D1 API. Read-only verification confirms the `native_processed_updates` columns/index, all three group analytics tables, and an empty analytics dataset. The `d1_migrations` ledger now contains 12 ordered entries through `0011_group_interaction_consent.sql`; the 0010 ledger entry was reconciled only after its existing table and index were verified. Migration `0012_native_usage_analytics.sql` is present in source but has not been applied to this development database. The Wrangler CLI `d1 migrations list` has not yet been independently run. This database is development-only; no production D1 migration was run.
 
 ## First supported slice
 
@@ -26,6 +26,7 @@ The isolated remote development D1 database `mr-siavash-el-ai-dev` (EU jurisdict
 - `/task`, `/tasks`, and `/done` for owner tasks.
 - `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes.
 - `/remind`, `/reminders`, and `/cancelremind` for scheduled reminders. Reminder times must be ISO-8601 with an explicit timezone.
+- Owner-only `/analytics` reports privacy-minimized daily usage totals and fixed categories over the last 30 UTC days.
 - `/poll پرسش | گزینه ۱ ; گزینه ۲` and `/quiz پرسش | پاسخ درست ; گزینه دیگر` for owner-only private native Telegram polls and quizzes. Questions are limited to 300 UTF-16 code units; each of 2–12 options is limited to 100.
 - Poll delivery uses a digest-only D1 outbox keyed by Telegram update ID. Question text and options are not stored in the outbox; an ambiguous Bot API result is quarantined and never automatically replayed.
 - AES-GCM encrypted conversation, task, note, and reminder content in the dedicated D1 database.
@@ -51,7 +52,7 @@ For remote development, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `QU
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002z_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, `0004_public_user_dashboard.sql`, `0005_private_topic_isolation.sql`, `0006_topic_delete_confirmation.sql`, `0007_generation_stop_controls.sql`, `0008_bot_invite_audit.sql`, `0009_shared_widget_state.sql`, `0010_native_update_deduplication.sql`, and `0011_group_interaction_consent.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
+The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_productivity.sql`, `0002z_public_user_rate_limits.sql`, `0003_native_poll_deliveries.sql`, `0004_public_user_dashboard.sql`, `0005_private_topic_isolation.sql`, `0006_topic_delete_confirmation.sql`, `0007_generation_stop_controls.sql`, `0008_bot_invite_audit.sql`, `0009_shared_widget_state.sql`, `0010_native_update_deduplication.sql`, `0011_group_interaction_consent.sql`, and `0012_native_usage_analytics.sql` must be applied in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
 
 1. Verify the exact production Worker name and current deployment version.
 2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
@@ -78,3 +79,12 @@ The Worker accepts only a narrow group update subset for this feature; ordinary 
 - This is not a user-search, phone-number lookup, username-history, or cross-group profiling feature.
 
 Migration: `0011_group_interaction_consent.sql`.
+
+## Owner usage analytics
+
+- `/analytics` is available only in the configured owner's private chat.
+- Only the owner's private updates contribute to the aggregate. Public users and group messages are excluded.
+- Each stored row contains a UTC day, one fixed category, an aggregate count and an update timestamp. No user/chat ID, Telegram update ID, command string, message text, username or media metadata is stored.
+- The webhook's existing `native_processed_updates` claim prevents a duplicate Telegram update from reaching the analytics increment twice.
+- Counters saturate at 1,000,000 per category/day. Scheduled cleanup retains the last 30 UTC days.
+- Migration: `0012_native_usage_analytics.sql`. It must be applied to the isolated development D1 database before this command becomes available in that environment; it has not been applied to production.
