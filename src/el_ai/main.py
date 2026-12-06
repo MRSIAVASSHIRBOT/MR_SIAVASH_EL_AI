@@ -46,7 +46,12 @@ from el_ai.telegram.gamification import GamificationError, GamificationStore, ha
 from el_ai.telegram.bridge import BridgeJob, TelegramBridgeClient, TelegramBridgeError
 from el_ai.telegram.bridge_worker import TelegramBridgeWorker
 from el_ai.telegram.cursor import UpdateCursor, UpdateCursorError
-from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.delivery import (
+    DeliveryStore,
+    DeliveryStoreError,
+    send_update_document,
+    send_update_response,
+)
 from el_ai.telegram.file_processing import process_attachment_bytes, process_telegram_attachment
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
@@ -2906,12 +2911,27 @@ async def run(settings: Settings) -> None:
                                     gamification=gamification_store,
                                     wordle=wordle_store,
                                 )
-                                response = (
-                                    "خروجی JSON نسخهٔ ۱؛ فقط داده‌های محلی این حساب را شامل می‌شود. "
-                                    "حافظه و وظایف Hub و تاریخچهٔ مکالمات در این خروجی نیستند. "
-                                    "برای بازسازی فایل، پیام‌های زیر را به ترتیب به هم متصل کن.\n"
-                                    + exported
+                                export_delivery = await send_update_document(
+                                    api,
+                                    delivery_store,
+                                    update_id=update_id,
+                                    chat_id=chat_id,
+                                    document=exported.encode("utf-8"),
+                                    filename="mr-siavash-personal-export.json",
+                                    caption=(
+                                        "خروجی JSON نسخهٔ ۱؛ فقط داده‌های محلی این حساب. "
+                                        "حافظه و وظایف Hub، تاریخچهٔ مکالمات و حساب‌های خارجی در آن نیستند."
+                                    ),
                                 )
+                                if export_delivery == "quarantined":
+                                    LOGGER.warning(
+                                        "Personal JSON export delivery was quarantined; no automatic resend; update=%s",
+                                        update_id,
+                                    )
+                                else:
+                                    metrics.record_reply()
+                                offset = _advance_update_cursor(cursor, offset, update_id)
+                                continue
                             except (PersonalExportError, OSError, ValueError):
                                 response = "ساخت خروجی شخصی کامل نشد؛ داده‌ای ارسال نشد."
                     elif command_name == "/irnid":
