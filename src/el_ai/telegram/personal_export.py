@@ -52,7 +52,7 @@ def build_personal_export(
         "schema": "mr-siavash-el-ai.personal-export.v1",
         "scope": {
             "included": ["bookmarks", "habits", "reminders", "pomodoro", "gamification", "wordle"],
-            "excluded": ["Hub private memory", "Hub tasks", "conversation history", "external accounts"],
+            "excluded": ["Hub private memory", "Hub tasks", "conversation history", "local preferences and consent profile", "external accounts"],
         },
         "exported_at": datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat(),
         "data": {
