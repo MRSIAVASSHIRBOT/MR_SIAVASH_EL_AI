@@ -63,7 +63,8 @@ class MessageRouter:
                 "\n/habit timezone IANA — تنظیم منطقهٔ زمانی"
                 "\n/remind WHEN | MESSAGE — ساخت یادآور"
                 "\n/reminders — فهرست یادآورهای فعال"
-                "\n/memory QUERY — جست‌وجوی حافظه"\n/analytics — گزارش تجمیعی استفاده
+                "\n/memory QUERY — جست‌وجوی حافظه"
+                "\n/analytics — گزارش تجمیعی استفاده"
                 "\n/memoryentry MEMORY_ID — مشاهده یک یادداشت پیش از تأیید"
                 "\n/memoryapprove MEMORY_ID — تأیید صریح همان یادداشت با مجوز جداگانه"
                 "\n/memorydream — بازبینی تکراری‌های حافظه بدون تغییر خودکار"
