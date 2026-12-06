@@ -250,6 +250,14 @@ class WordleStore:
         self._games = games
         return tuple(games)
 
+    def list_for_user(self, telegram_user_id: int) -> tuple[WordleGame, ...]:
+        """Return only the requesting user's retained daily game state."""
+        self._validate_user_id(telegram_user_id)
+        return tuple(
+            game for game in self._ensure_loaded()
+            if game.telegram_user_id == telegram_user_id
+        )
+
     def get_or_start(
         self,
         telegram_user_id: int,
