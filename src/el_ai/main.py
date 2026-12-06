@@ -30,6 +30,7 @@ from el_ai.integrations.local_agent import (
 from el_ai.integrations.site_gateway import SiteGatewayClient, SiteGatewayError
 from el_ai.observability import RuntimeMetrics
 from el_ai.telegram.access import AccessController
+from el_ai.telegram.analytics import AnalyticsError, AnalyticsStore, category_for_command
 from el_ai.telegram.business_connections import (
     BusinessConnectionError,
     BusinessConnectionStore,
@@ -50,6 +51,7 @@ from el_ai.telegram.file_processing import process_attachment_bytes, process_tel
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfileStore, handle_preferences_command
+from el_ai.telegram.personal_export import PersonalExportError, build_personal_export
 from el_ai.telegram.conversations import ConversationError, ConversationStore, handle_session_command
 from el_ai.telegram.intent import IntentPreviewError, render_intent_preview
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
@@ -2183,6 +2185,7 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "profile", "description": "پروفایل و سطح کاربری"},
     {"command": "achievements", "description": "دستاوردهای بازشده"},
     {"command": "leaderboard", "description": "جدول رتبه‌بندی ناشناس"},
+    {"command": "export", "description": "خروجی JSON داده‌های محلی حساب شما"},
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
@@ -2248,6 +2251,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "videoscenehistory", "description": "تاریخچه تحلیل صحنه"},
     {"command": "videosceneexport", "description": "خروجی CSV زمان‌های صحنه"},
     {"command": "health", "description": "سلامت و آمار ربات"},
+    {"command": "analytics", "description": "گزارش تجمیعی استفاده، فقط مالک"},
     {"command": "site", "description": "پرسش از دانش سایت"},
 )
 
@@ -2607,6 +2611,12 @@ async def run(settings: Settings) -> None:
     except GamificationError as exc:
         raise SystemExit("Stored gamification state is invalid or inaccessible") from exc
 
+    analytics_store = AnalyticsStore(settings.state_dir / "analytics.json")
+    try:
+        analytics_store.load()
+    except AnalyticsError as exc:
+        raise SystemExit("Stored aggregate analytics state is invalid or inaccessible") from exc
+
     business_connections = BusinessConnectionStore(
         settings.state_dir / "business-connections.json"
     )
@@ -2818,6 +2828,11 @@ async def run(settings: Settings) -> None:
                         normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
                         if normalized_text else ""
                     )
+                    try:
+                        analytics_store.record_event(category_for_command(command_name))
+                    except (AnalyticsError, ValueError):
+                        LOGGER.warning("Aggregate analytics could not be recorded")
+
                     if command_name in {"/profile", "/achievements", "/leaderboard"}:
                         if user_id is None:
                             response = "شناسه کاربر معتبر نیست."
@@ -2877,6 +2892,28 @@ async def run(settings: Settings) -> None:
                                 )
                                 offset = _advance_update_cursor(cursor, offset, update_id)
                                 continue
+                    elif command_name == "/export":
+                        if user_id is None or chat_id != user_id:
+                            response = "برای حفظ حریم خصوصی، خروجی شخصی فقط در گفتگوی خصوصی خودت ارسال می‌شود."
+                        else:
+                            try:
+                                exported = build_personal_export(
+                                    user_id,
+                                    bookmarks=bookmark_store,
+                                    habits=habit_store,
+                                    reminders=reminder_store,
+                                    pomodoro=pomodoro_store,
+                                    gamification=gamification_store,
+                                    wordle=wordle_store,
+                                )
+                                response = (
+                                    "خروجی JSON نسخهٔ ۱؛ فقط داده‌های محلی این حساب را شامل می‌شود. "
+                                    "حافظه و وظایف Hub و تاریخچهٔ مکالمات در این خروجی نیستند. "
+                                    "برای بازسازی فایل، پیام‌های زیر را به ترتیب به هم متصل کن.\n"
+                                    + exported
+                                )
+                            except (PersonalExportError, OSError, ValueError):
+                                response = "ساخت خروجی شخصی کامل نشد؛ داده‌ای ارسال نشد."
                     elif command_name == "/irnid":
                         national_id = normalized_text.partition(" ")[2].strip()
                         if not national_id:
@@ -2888,6 +2925,8 @@ async def run(settings: Settings) -> None:
                     elif user_id is not None and access.is_owner(user_id):
                         if command_name == "/health":
                             response = _runtime_health_response(metrics)
+                        elif command_name == "/analytics":
+                            response = analytics_store.format_summary(days=30)
                         elif command_name in OWNER_HUB_COMMANDS:
                             command_response = await _owner_hub_command(
                                 text,
