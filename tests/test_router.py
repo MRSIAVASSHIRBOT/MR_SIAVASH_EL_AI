@@ -127,7 +127,7 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert len({item.id for item in CATALOGUE}) == 58
     assert len(list_capabilities(include_aliases=False)) == 56
     assert {item.id: item.alias_of for item in CATALOGUE if item.alias_of} == {46: 13, 50: 14}
-    assert sum(item.status == "implemented" for item in CATALOGUE) == 12
+    assert sum(item.status == "implemented" for item in CATALOGUE) == 11
     assert next(item for item in CATALOGUE if item.id == 2).status == "configured"
     assert next(item for item in CATALOGUE if item.id == 7).status == "implemented"
     assert next(item for item in CATALOGUE if item.id == 48).status == "implemented"
@@ -166,7 +166,7 @@ def test_capability_catalogue_is_owner_aware_and_truthful():
     assert "34. زنجیره فعالیت روزانه — فعال" in owner_view
     assert "35. جدول رتبه‌بندی — فعال" in owner_view
     assert "51. داشبورد تحلیل استفاده — نسخهٔ اولیه" in owner_view
-    assert "52. خروجی JSON — فعال" in owner_view
+    assert "52. خروجی JSON — نسخهٔ اولیه" in owner_view
     assert "23. فهرست کارها و یادآورها — نسخهٔ اولیه" in owner_view
     assert "2. تولید تصویر با هوش مصنوعی — نیازمند پیکربندی" in owner_view
     assert "جایگزین #13" in owner_view
