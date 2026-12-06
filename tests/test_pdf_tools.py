@@ -2,6 +2,7 @@ from io import BytesIO
 
 import pytest
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DictionaryObject, NameObject
 
 from el_ai.telegram.pdf_tools import (
     PdfLimits,
@@ -58,7 +59,7 @@ def test_encrypted_pdf_is_rejected():
 def test_pdf_active_action_and_embedded_file_names_are_rejected():
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
-    writer._root_object.update({"/OpenAction": writer._add_object({"/S": "/JavaScript"})})
+    writer._root_object.update({NameObject("/OpenAction"): writer._add_object(DictionaryObject({NameObject("/S"): NameObject("/JavaScript")}))})
     output = BytesIO()
     writer.write(output)
     with pytest.raises(PdfToolError, match="automatic actions"):
@@ -73,7 +74,7 @@ def test_invalid_pdf_signature_and_truncated_data_are_rejected():
 
 
 def test_pdf_input_and_page_limits_are_enforced():
-    tiny_limits = PdfLimits(max_input_bytes=100, max_output_bytes=1_000_000, max_pages=2)
+    tiny_limits = PdfLimits(max_input_bytes=1_000_000, max_output_bytes=1_000_000, max_pages=2)
     with pytest.raises(PdfToolError, match="input size"):
         compress_pdf(_make_pdf(), limits=PdfLimits(max_input_bytes=7))
     with pytest.raises(PdfToolError, match="page limit"):
