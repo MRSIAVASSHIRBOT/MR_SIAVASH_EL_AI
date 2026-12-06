@@ -76,11 +76,12 @@ def test_achievements_unlock_at_xp_and_streak_milestones(tmp_path: Path):
     base = date(2026, 1, 1)
     result = None
     for offset in range(30):
-        result = store.record_activity(
-            123,
-            offset + 1,
-            now=_timestamp(base + timedelta(days=offset)),
-        )
+        for daily_event in range(5):
+            result = store.record_activity(
+                123,
+                offset * 5 + daily_event + 1,
+                now=_timestamp(base + timedelta(days=offset)),
+            )
     assert result is not None
     assert result.progress.current_streak == 30
     assert result.progress.longest_streak == 30
@@ -109,8 +110,8 @@ def test_read_only_commands_are_scoped_to_calling_user(tmp_path: Path):
     store.record_activity(123, 1, now=now)
     own = handle_gamification_command(store, 123, "/profile")
     other = handle_gamification_command(store, 456, "/profile")
-    assert "10 XP" in own
-    assert "0 XP" in other
+    assert "XP: 10" in own
+    assert "XP: 0" in other
     assert handle_gamification_command(store, 123, "/achievements") is not None
     assert handle_gamification_command(store, 123, "/leaderboard") is not None
 
