@@ -605,9 +605,9 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
         "start", "help", "draw", "poll", "quiz", "irnid",
         "zipinfo", "pdfcompress", "ocr", "qr", "gray", "blur",
         "sharpen", "rotate", "webp", "wordle", "trivia",
-        "profile", "achievements", "leaderboard",
+        "profile", "achievements", "leaderboard", "export",
     }
-    assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
+    assert {"analytics", "export", "videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
 
 
 def test_command_menu_registration_continues_after_one_owner_scope_failure():
