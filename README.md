@@ -121,6 +121,8 @@ When the PC is offline, local Hub execution and inference are unavailable. The e
 - `/menu`: show the owner's persistent command keyboard. Group chats remain outside the native runtime; group statistics require explicit Telegram admin access.
 - `/start` and `/menu`: open the native Telegram Widget dashboard in production private chats; Rich-message fallback and inline callback navigation remain available on unsupported clients.
 - `/telegram`: see current Bot API presentation features and feature availability. The Worker enables inline queries but does not silently change privacy or group settings.
+- `/export`: download a versioned JSON file containing only the invoking user's local bookmarks, habits, reminders, Pomodoro sessions, gamification and Wordle data. It is private-chat only and deliberately excludes Hub memory/tasks, chat history and external accounts.
+- `/analytics`: owner-only 30-day usage summary based on daily UTC/category counters; the aggregate store contains no Telegram IDs, update IDs or message text.
 - `/hub`: check the paired Hub connection.
 - `/tasks [STATUS] [CURSOR]`: list this paired bot's tasks with bounded cursor-based pagination.
 - `/task TYPE | DESCRIPTION`: submit a task through Hub policy and idempotency controls.
