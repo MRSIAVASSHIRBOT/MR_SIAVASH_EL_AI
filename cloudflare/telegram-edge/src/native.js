@@ -4596,7 +4596,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     if (groupCommand === "/intel") {
       return handleNativeGroupIntelCommand(env, groupMessage, groupDeps, Math.floor(nowForNativeGroupIntel(deps) / 1000));
     }
-    if (groupMessage.replyToUserId) {
+    if (groupMessage.replyToUserId && groupMessage.text.length > 0) {
       try {
         return await recordNativeGroupReply(env, groupMessage, Math.floor(nowForNativeGroupIntel(deps) / 1000));
       } catch {
