@@ -157,9 +157,23 @@ Send these commands in the private chat with the configured owner account:
 
 The local consumer should record a successful pull/completion in its aggregate worker metrics. Do not treat an acknowledgement that a job entered the queue as proof that Windows completed it.
 
-## Optional HUB activation
+## Optional HUB activation and pairing
 
-HUB remains independent and opt-in. First ensure the owner-controlled HUB service is reachable at its approved local address. Then change only the local EL_AI .env values:
+HUB remains independent and opt-in. Its absence must not stop the Cloudflare bot or the EL_AGENT-only consumer.
+
+### 1. Start HUB locally
+
+In the HUB repository, open PowerShell and run:
+
+~~~powershell
+.\\scripts\\start-local.ps1
+~~~
+
+Wait for its local readiness check to pass, then open the owner UI at http://127.0.0.1:8000/ui/ on the same PC. Initialize the owner account once if this is a fresh setup, then sign in. Keep HUB bound to 127.0.0.1. Do not expose port 8000, create a tunnel, or enable remote hosting.
+
+### 2. Enable the optional Hub adapter in EL_AI
+
+In the EL_AI local .env file set:
 
 ~~~dotenv
 HUB_API_BASE_URL=http://127.0.0.1:8000
@@ -167,9 +181,38 @@ HUB_INTEGRATION_ENABLED=true
 HUB_ALLOW_REMOTE=false
 ~~~
 
-Restart the EL_AI bridge consumer. Run .venv\\Scripts\\el-ai.exe client-id locally to display the stable EL_AI client identity. In the local HUB owner control plane, create a fresh, owner-authorized, single-use, short-lived pairing challenge for that client identity and only the scopes required by the owner. Then send /pair CODE in the private Telegram chat. The code is single-use; do not send an owner password or long-lived token. The EL_AI client stores the resulting scoped credentials in Windows Credential Manager. If HUB is unavailable, the local Agent bridge consumer continues without HUB.
+Restart the EL_AI bridge consumer. HUB remains a separate optional adapter; if it is unavailable, read-only local Agent commands continue to work and Telegram still runs on Cloudflare.
 
-Do not turn on remote HUB URLs, Render private networking, or broad scopes as part of this initial pairing.
+### 3. Create an owner-approved pairing challenge
+
+In the EL_AI repository root, run:
+
+~~~powershell
+.\\.venv\\Scripts\\el-ai.exe client-id
+~~~
+
+This prints the stable EL_AI installation UUID. It is an identifier, not a credential. Obtain the numeric Telegram owner ID from the local TELEGRAM_OWNER_IDS setting; use the same ID already configured in Cloudflare ALLOWED_TELEGRAM_USER_ID. Never send either value to ChatGPT or a public issue.
+
+In the authenticated HUB UI, open the **اتصال امن ربات تلگرام** panel. Enter the numeric Telegram owner ID, the EL_AI client UUID, and a recognizable connection label. Start with only the capabilities actually needed:
+
+- status:read for Hub status.
+- tools:read only when the bot should inspect the non-secret tools catalogue.
+- tasks:read, tasks:result, and tasks:create for reading task state/results and submitting bounded tasks through the Hub Policy Engine.
+- memory:search only when private Hub memory search is required.
+
+Grant additional permissions separately only when a corresponding workflow is intentionally enabled. In particular, tasks:cancel and tasks:manage allow additional mutations; memory:write only approves a specifically selected active memory entry and does not permit arbitrary edits/deletion; video:read, video:analyze, video:render, and video:cancel should remain disabled until video workflows are separately reviewed. High-risk Hub tasks still require the Hub's own approval process.
+
+Create the one-time pairing code in that panel. It is bound to the exact Telegram numeric ID and EL_AI client UUID, expires after five minutes, and can be used once. Transfer it only to the owner's private Telegram conversation with the bot and send:
+
+~~~text
+/pair CODE
+~~~
+
+The local EL_AI consumer exchanges the code with HUB and stores the short-lived access credential and refresh credential in the Windows Credential Manager. Do not paste the pairing code, access token, refresh token, or Hub owner password into ChatGPT, a public channel, or GitHub.
+
+Confirm the new client appears in the HUB UI's paired-client list with only the selected scopes. The owner can change scopes or revoke that client there. If a device is lost or replaced, revoke it before pairing a replacement.
+
+Do not turn on remote HUB URLs, Render private networking, or broad scopes as part of the initial pairing.
 
 ## Recovery and disconnect
 

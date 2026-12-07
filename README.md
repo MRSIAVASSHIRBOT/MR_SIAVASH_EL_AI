@@ -23,7 +23,7 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 
 ## Current deployment topology (2026-11-30)
 
-The Cloudflare Worker mr-siavash-el-ir-bot is currently deployed in native webhook mode with 100% of traffic assigned to its active version (version 37 at the time of inspection). The local Python consumer and Windows Agent integration described in [the resilient bridge runbook](docs/operations/cloudflare-local-agent-bridge-runbook.md) are an additive path; they are not required for the native Cloudflare assistant to start or answer its existing commands. This repository branch adds the consumer-side adapter and owner-scoped queue commands. A live Windows pull/complete round-trip is not claimed until the local setup and Telegram acceptance steps in the runbook have been completed.
+The Cloudflare Worker mr-siavash-el-ir-bot is deployed in native webhook mode with 100% of traffic on Worker version 39. The local Python consumer and Windows Agent integration are additive paths; neither is required for the native Cloudflare assistant to start or answer its existing commands. EL_AI main includes the owner-scoped encrypted queue adapter and read-only local Agent commands. The last post-deploy check recorded successful Telegram webhook POSTs (HTTP 200, outcome ok) with no error-level events. A live Windows pull/complete round-trip and live HUB pairing are still pending the owner’s local setup and acceptance steps in [the resilient bridge runbook](docs/operations/cloudflare-local-agent-bridge-runbook.md).
 
 ## Current implementation status
 
