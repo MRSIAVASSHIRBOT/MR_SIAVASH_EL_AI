@@ -207,6 +207,58 @@ def test_pair_command_uses_real_line_breaks():
     ]
 
 
+def test_explicit_hub_aliases_use_the_existing_scoped_hub_handlers():
+    from el_ai.main import OWNER_HUB_COMMANDS
+
+    calls = []
+
+    class FakeHub:
+        async def create_task(self, telegram_user_id, task_type, description, *, idempotency_key):
+            calls.append(("create_task", telegram_user_id, task_type, description, idempotency_key))
+            return {"task_id": "hub-task-1", "status": "queued"}
+
+        async def list_tasks(self, telegram_user_id, *, cursor=None, limit=20, status=None):
+            calls.append(("list_tasks", telegram_user_id, cursor, limit, status))
+            return {"tasks": [], "has_more": False}
+
+        async def search_memory(self, telegram_user_id, query):
+            calls.append(("search_memory", telegram_user_id, query))
+            return {"items": [{"title": "Hub note"}]}
+
+    hub = FakeHub()
+    task = asyncio.run(_owner_hub_command(
+        "/hubtask note.create | Create a private note",
+        telegram_user_id=123,
+        update_id=501,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    tasks = asyncio.run(_owner_hub_command(
+        "/hubtasks",
+        telegram_user_id=123,
+        update_id=502,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+    memory = asyncio.run(_owner_hub_command(
+        "/hubmemory AI learning",
+        telegram_user_id=123,
+        update_id=503,
+        hub=hub,
+        settings=_settings(enabled=True),
+    ))
+
+    assert "hub-task-1" in task
+    assert '"tasks": []' in tasks
+    assert "Hub note" in memory
+    assert calls == [
+        ("create_task", 123, "note.create", "Create a private note", "telegram-update-501"),
+        ("list_tasks", 123, None, 20, None),
+        ("search_memory", 123, "AI learning"),
+    ]
+    assert {"/hubtask", "/hubtasks", "/hubmemory"} <= OWNER_HUB_COMMANDS
+
+
 def test_task_status_command_fetches_only_a_valid_task_identifier():
     task_id = "12345678-1234-4234-8234-123456789abc"
 
