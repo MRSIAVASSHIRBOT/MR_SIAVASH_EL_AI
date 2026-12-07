@@ -1131,6 +1131,9 @@ test("owner and public users both receive the persistent dashboard keyboard", as
   assert.equal(ownerCommands.includes("/me"), true);
   assert.equal(ownerCommands.includes("/task"), true);
   assert.equal(ownerCommands.includes("/memory"), true);
+  assert.equal(ownerCommands.includes("/reminders"), true);
+  assert.equal(ownerCommands.includes("/cancelremind"), true);
+  assert.equal(ownerCommands.includes("/tools-local"), true);
   assert.equal(ownerCommands.includes("/poll"), true);
   assert.equal(ownerCommands.includes("/intent"), true);
   assert.equal(ownerSent[0].parseMode, undefined);
