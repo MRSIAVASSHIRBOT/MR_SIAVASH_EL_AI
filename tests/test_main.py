@@ -3237,7 +3237,7 @@ def test_owner_criterion_review_commands_are_local_owner_only_and_not_bridge_com
 def test_taskplanaccept_requires_criterion_execution_evidence_and_keeps_goal_unevaluated(tmp_path):
     store = TaskPlanStore(tmp_path / "owner-criterion-review.json")
     plan = store.create_from_contract(
-        123, "demo.build", _agent_plan_contract_v1(), now=100
+        123, "demo.build", _agent_plan_contract_v1(), now=int(time.time())
     )
     store.mark_submitted(plan.plan_id, 123, 0, "12345678-1234-4234-8234-123456789abc")
     store.mark_submitted(plan.plan_id, 123, 1, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
@@ -3300,7 +3300,7 @@ def test_taskplanaccept_requires_criterion_execution_evidence_and_keeps_goal_une
 def test_taskplanaccept_does_not_record_acceptance_without_terminal_evidence(tmp_path):
     store = TaskPlanStore(tmp_path / "owner-criterion-no-evidence.json")
     plan = store.create_from_contract(
-        123, "demo.build", _agent_plan_contract_v1(), now=100
+        123, "demo.build", _agent_plan_contract_v1(), now=int(time.time())
     )
 
     class FakeHub:
