@@ -2065,3 +2065,145 @@ async def test_analyze_goal_rejects_invalid_input_before_network():
         await client.close()
 
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_agent_catalog_and_run_use_independent_scoped_hub_routes():
+    store = MemoryStore()
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(200, json={
+                "access_token": "agent-access",
+                "refresh_token": "agent-refresh",
+                "client_id": "client-agent",
+                "expires_in": 900,
+                "refresh_expires_in": 86400,
+                "scopes": ["agents:read", "agents:run", "context:assemble"],
+            })
+        if request.method == "GET" and request.url.path.endswith("/agents"):
+            return httpx.Response(200, json={
+                "contract_version": "telegram_agent_registry.v1",
+                "agents": [{
+                    "name": "aria_architect",
+                    "version": 1,
+                    "description": "Review supplied architecture evidence.",
+                    "allowed_tools": [],
+                    "max_turns": 3,
+                    "profile_digest": "a" * 64,
+                }],
+                "count": 1,
+                "instructions_exposed": False,
+                "execution_authorized": False,
+            })
+        return httpx.Response(200, json={
+            "contract_version": "telegram_agent_run.v1",
+            "run_id": "12345678-1234-4234-8234-123456789abc",
+            "status": "completed",
+            "answer": "Bounded local answer",
+            "error_code": None,
+            "provider": "ollama",
+            "model": "local-model",
+            "turns": 2,
+            "tool_calls": 1,
+            "delegations": 1,
+            "context_passage_count": 1,
+            "context_sources": [{
+                "reference": "memory://entry/1",
+                "source_ref": "memory://entry/1",
+                "trust_classification": "untrusted_evidence",
+                "freshness_status": "unknown",
+            }],
+            "permitted_tools": ["text.echo"],
+            "external_side_effects_performed": False,
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-agent",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.pair("one-time-pairing-code", 123456)
+    catalog = await client.list_agents(123456)
+    result = await client.run_agent(
+        123456,
+        "Review the supplied architecture",
+        context_query="My private project",
+        include_memory=True,
+        include_knowledge=True,
+        knowledge_freshness_policy="owner_reviewed_current_only",
+        max_turns=2,
+        max_output_tokens=256,
+        max_runtime_seconds=12,
+        max_total_output_tokens=768,
+    )
+
+    assert catalog["contract_version"] == "telegram_agent_registry.v1"
+    assert catalog["agents"][0]["name"] == "aria_architect"
+    assert result["contract_version"] == "telegram_agent_run.v1"
+    assert result["permitted_tools"] == ["text.echo"]
+    assert result["external_side_effects_performed"] is False
+
+    catalog_request, run_request = requests[1], requests[2]
+    assert catalog_request.method == "GET"
+    assert catalog_request.url.path == "/integrations/telegram/agents"
+    assert catalog_request.headers["Authorization"] == "Bearer agent-access"
+    assert catalog_request.headers["X-Telegram-User-Id"] == "123456"
+    assert run_request.method == "POST"
+    assert run_request.url.path == "/integrations/telegram/agents/run"
+    assert run_request.headers["Authorization"] == "Bearer agent-access"
+    assert json.loads(run_request.content) == {
+        "goal": "Review the supplied architecture",
+        "context_query": "My private project",
+        "include_memory": True,
+        "include_knowledge": True,
+        "knowledge_freshness_policy": "owner_reviewed_current_only",
+        "max_turns": 2,
+        "max_output_tokens": 256,
+        "max_runtime_seconds": 12,
+        "max_total_output_tokens": 768,
+    }
+    assert HubClient._route_template(str(catalog_request.url)) == "/integrations/telegram/agents"
+    assert HubClient._route_template(str(run_request.url)) == "/integrations/telegram/agents/run"
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_agent_run_rejects_unbounded_or_ambiguous_context_before_network():
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-agent-invalid",
+        MemoryStore(),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+    )
+    calls = []
+
+    async def fake_authorized(*_args, **_kwargs):
+        calls.append(True)
+        return {}
+
+    client._authorized = fake_authorized
+    try:
+        invalid_calls = (
+            ((" ",), {}),
+            (("x" * 1_001,), {}),
+            (("valid",), {"include_memory": 1}),
+            (("valid",), {"include_knowledge": "true"}),
+            (("valid",), {"knowledge_freshness_policy": []}),
+            (("valid",), {"max_turns": True}),
+            (("valid",), {"max_output_tokens": 513}),
+            (("valid",), {"max_runtime_seconds": 0}),
+            (("valid",), {"max_output_tokens": 384, "max_total_output_tokens": 200}),
+            (("valid",), {"context_query": "private topic"}),
+            (("valid",), {"context_query": " " * 201, "include_memory": True}),
+        )
+        for args, kwargs in invalid_calls:
+            with pytest.raises(ValueError):
+                await client.run_agent(123456, *args, **kwargs)
+    finally:
+        await client.close()
+
+    assert calls == []
