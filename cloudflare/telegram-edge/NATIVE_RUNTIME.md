@@ -22,7 +22,8 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 - Private owner-only Telegram chat.
 - `/start`, `/help`, `/status`, `/clear`, and owner-only `/model` for listing and selecting an environment-allowlisted Workers AI model.
 - Owner-only named conversation sessions: `/session`, `/session new NAME`, `/session use ID`, `/session rename ID NAME`, and `/session delete ID`. Each session has isolated encrypted context; new sessions switch active context immediately; deleting the active session returns to the protected default session. The default session cannot be renamed or deleted.
-- Natural-language conversation through Workers AI.
+- Natural-language conversation through Workers AI with bounded incremental rich-message drafts.
+- `/stop` cancels the active generation for the requesting private Telegram account. Cancellation state is persisted in D1 without storing prompts or generated text; partial output is not saved as conversation history.
 - `/task`, `/tasks`, and `/done` for owner tasks.
 - `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes. The six most recent owner notes are decrypted only for the owner request and added to model context with a strict size cap; notes are treated as untrusted reference data, not instructions. Public-user requests never read owner memories.
 - `/remind`, `/reminders`, and `/cancelremind` for scheduled reminders. Reminder times must be ISO-8601 with an explicit timezone.
