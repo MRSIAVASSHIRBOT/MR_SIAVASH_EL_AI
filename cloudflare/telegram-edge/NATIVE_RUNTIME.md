@@ -104,3 +104,8 @@ A successful repository test or Worker readiness response alone is not end-to-en
 ## Owner-only Bot API settings report
 
 The `/botsettings` command calls only Telegram `getMe` and renders a bounded, sanitized BotFullInfo readout for the configured owner in a private chat. It does not call `setMySettings`, change group/privacy permissions, alter webhook subscriptions, or modify Callback Query Mode. Unknown fields are shown as unavailable rather than guessed. The command appears in the owner-only Bot command menu.
+
+
+## Owner-only private bot invite link
+
+The `/botinvite` command reads the bot's official username through Telegram `getMe` and displays the documented `https://t.me/botinvite/<username>` link. The command does not invite or message anyone by itself; the owner must open the link and choose recipients in Telegram. Telegram documents a maximum of 10 invitees per action. The command is private to the configured owner.

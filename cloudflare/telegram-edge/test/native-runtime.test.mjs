@@ -2041,3 +2041,56 @@ test("non-owner cannot read BotFullInfo settings report", async () => {
   assert.equal(result.status, "owner_only");
   assert.equal(sent.length, 1);
 });
+
+
+test("owner /botinvite returns Telegram's official ten-person invite link without inviting anyone", async () => {
+  const calls = [];
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), update("/botinvite"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      assert.equal(method, "getMe");
+      assert.deepEqual(params, {});
+      return { id: OWNER_ID, username: "MR_SIAVASH_EL_AI" };
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+
+  assert.equal(result.status, "bot_invite_link_shown");
+  assert.equal(result.url, "https://t.me/botinvite/MR_SIAVASH_EL_AI");
+  assert.deepEqual(calls.map(call => call.method), ["getMe"]);
+  assert.match(sent[0], /حداکثر ۱۰ نفر/);
+  assert.match(sent[0], /کسی را خودکار اضافه نمی‌کند/);
+});
+
+test("non-owner cannot retrieve the owner bot invite link", async () => {
+  const calls = [];
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 9401,
+    message: {
+      text: "/botinvite",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    telegramMethod: async (_env, method) => { calls.push(method); return { username: "MR_SIAVASH_EL_AI" }; },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+
+  assert.equal(result.status, "owner_only");
+  assert.deepEqual(calls, []);
+  assert.equal(sent.length, 1);
+});
+
+test("bot invite link rejects an absent or malformed Bot API username", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), update("/botinvite"), {
+    telegramMethod: async () => ({ id: OWNER_ID, username: "invalid username" }),
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+
+  assert.equal(result.status, "bot_username_unavailable");
+  assert.match(sent[0], /نام کاربری اصلی ربات/);
+  assert.doesNotMatch(sent[0], /https:\/\/t\.me\/botinvite/);
+});
