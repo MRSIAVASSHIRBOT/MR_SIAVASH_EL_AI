@@ -5,40 +5,85 @@ const MAX_CONTEXT_MESSAGE_CHARS = 1600;
 const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
-import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
+import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft"]);
-const PUBLIC_MENU_REPLY_MARKUP = {
-  keyboard: [
-    [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
-    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/namechk" }],
-    [{ text: "/number" }, { text: "/sticker" }, { text: "/history" }],
-    [{ text: "/start" }, { text: "/menu" }, { text: "/help" }],
-    [{ text: "/stop" }, { text: "/status" }],
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft"]);
+const PUBLIC_BOT_COMMANDS = [
+  { command: "start", description: "✨ شروع و نمایش داشبورد هوشمند" },
+  { command: "menu", description: "🏠 بازکردن مرکز ابزارها" },
+  { command: "guide", description: "🧭 راهنمای شروع سریع و فرمان‌ها" },
+  { command: "help", description: "📚 فهرست فرمان‌های عمومی" },
+  { command: "me", description: "👤 نمایش پروفایل حساب فعلی" },
+  { command: "user", description: "👤 نمایش نمایه حساب" },
+  { command: "stats", description: "📊 گزارش فعالیت گفت‌وگو با ربات" },
+  { command: "history", description: "🔐 وضعیت یا تنظیم آرشیو شخصی" },
+  { command: "search", description: "🔎 جست‌وجو در آرشیو خودت" },
+  { command: "gpinfo", description: "👥 آمار گروه با مجوز مدیریتی" },
+  { command: "uchk", description: "🔍 اطلاعات عمومی گروه یا کانال" },
+  { command: "namechk", description: "🔎 بررسی نام عمومی گروه یا کانال" },
+  { command: "number", description: "☎️ اعتبارسنجی قالب شماره E.164" },
+  { command: "sticker", description: "🎨 بررسی مشخصات استیکر" },
+  { command: "stop", description: "⏹️ توقف پاسخ در حال تولید" },
+  { command: "status", description: "🟢 بررسی آماده‌بودن سرویس" },
+  { command: "clear", description: "🧹 پاک‌سازی آرشیو شخصی" },
+];
+const OWNER_ONLY_BOT_COMMANDS = [
+  { command: "model", description: "🧠 دیدن یا انتخاب مدل مجاز هوش مصنوعی" },
+  { command: "session", description: "🗂️ مدیریت نشست‌های گفت‌وگو" },
+  { command: "intent", description: "🧭 تحلیل هدف و پیش‌نمایش، بدون اجرا" },
+  { command: "translate", description: "🌐 ترجمه: زبان | متن" },
+  { command: "summarize", description: "📝 خلاصه‌سازی متن" },
+  { command: "tools_local", description: "🧰 فهرست ابزارهای محلی مجاز" },
+  { command: "research", description: "📖 پژوهش در موضوع‌های آموزشی منتخب" },
+  { command: "calc", description: "🧮 محاسبه قطعی یک عبارت" },
+  { command: "textstats", description: "🔤 شمارش و تحلیل ساختاری متن" },
+  { command: "jsoncheck", description: "🧾 اعتبارسنجی ساختار JSON" },
+  { command: "poll", description: "📊 ساخت نظرسنجی خصوصی" },
+  { command: "quiz", description: "❓ ساخت آزمون خصوصی" },
+  { command: "task", description: "📌 ثبت وظیفه شخصی" },
+  { command: "tasks", description: "📋 فهرست وظایف باز" },
+  { command: "done", description: "✅ تکمیل وظیفه با شناسه" },
+  { command: "memory", description: "🧠 ذخیره یادداشت رمزگذاری‌شده" },
+  { command: "memories", description: "🗃️ فهرست یادداشت‌های شخصی" },
+  { command: "forget", description: "🧹 حذف یک یادداشت با شناسه" },
+  { command: "remind", description: "⏰ ساخت یادآوری زمان‌دار" },
+  { command: "reminders", description: "🕒 فهرست یادآوری‌های فعال" },
+  { command: "cancelremind", description: "🚫 لغو یادآوری با شناسه" },
+];
+const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
+const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
+  inline_keyboard: [
+    [
+      { text: "👤 پروفایل من", callback_data: "elai:profile" },
+      { text: "📊 گزارش فعالیت", callback_data: "elai:stats" },
+    ],
+    [
+      { text: "🧰 مرکز ابزارها", callback_data: "elai:tools" },
+      { text: "🔐 حریم خصوصی", callback_data: "elai:privacy" },
+    ],
+    [
+      { text: "📚 راهنمای کامل", callback_data: "elai:guide:start" },
+      ...(isOwner ? [{ text: "⚙️ فضای مالک", callback_data: "elai:guide:ai" }] : []),
+    ],
+    [{ text: "⌨️ فهرست فرمان‌های تلگرام", callback_data: "elai:help" }],
   ],
-  resize_keyboard: true,
-  is_persistent: true,
-  input_field_placeholder: "یک ابزار عمومی انتخاب کن",
-};
-const OWNER_MENU_REPLY_MARKUP = {
-  keyboard: [
-    [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
-    [{ text: "/task" }, { text: "/tasks" }, { text: "/done" }],
-    [{ text: "/memory" }, { text: "/memories" }, { text: "/forget" }],
-    [{ text: "/remind" }, { text: "/reminders" }, { text: "/cancelremind" }],
-    [{ text: "/model" }, { text: "/session" }, { text: "/intent" }],
-    [{ text: "/translate" }, { text: "/summarize" }, { text: "/research" }],
-    [{ text: "/tools-local" }, { text: "/calc" }, { text: "/textstats" }],
-    [{ text: "/jsoncheck" }, { text: "/poll" }, { text: "/quiz" }],
-    [{ text: "/clear" }, { text: "/stop" }, { text: "/status" }],
-    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/namechk" }],
-    [{ text: "/number" }, { text: "/sticker" }, { text: "/history" }],
-    [{ text: "/start" }, { text: "/menu" }, { text: "/help" }],
+});
+const GUIDE_INLINE_MARKUP = (isOwner) => ({
+  inline_keyboard: [
+    [
+      { text: "🌐 فرمان‌های عمومی", callback_data: "elai:guide:public" },
+      { text: "🔐 حریم خصوصی", callback_data: "elai:guide:privacy" },
+    ],
+    ...(isOwner ? [
+      [
+        { text: "🧠 دستیار و AI", callback_data: "elai:guide:ai" },
+        { text: "📋 وظایف و حافظه", callback_data: "elai:guide:work" },
+      ],
+      [{ text: "🧮 ابزارها و آزمون", callback_data: "elai:guide:tools" }],
+    ] : []),
+    [{ text: "🏠 بازگشت به داشبورد", callback_data: "elai:menu" }],
   ],
-  resize_keyboard: true,
-  is_persistent: true,
-  input_field_placeholder: "فرمان یا پیام خصوصی خود را وارد کن",
-};
+});
 const RICH_REPORT_REPLY_MARKUP = {
   inline_keyboard: [
     [
@@ -262,7 +307,7 @@ export function authorizeNativeWidgetQuery(update) {
     typeof data !== "string" ||
     new TextEncoder().encode(data).byteLength < 1 ||
     new TextEncoder().encode(data).byteLength > 64 ||
-    !["profile", "stats", "tools", "privacy", "telegram", "help"].includes(data)
+    !["profile", "stats", "tools", "privacy", "telegram", "help", "owner"].includes(data)
   ) return null;
   return {
     queryId,
@@ -539,10 +584,40 @@ async function ensureWidgetWebhookUpdates(env, deps) {
   return true;
 }
 
+function validateTelegramCommandCatalogue(commands) {
+  return Array.isArray(commands) && commands.length <= 100 && commands.every((item) =>
+    item && typeof item.command === "string" && /^[a-z0-9_]{1,32}$/.test(item.command) &&
+    typeof item.description === "string" && item.description.length >= 1 && item.description.length <= 256
+  );
+}
+
+async function registerTelegramCommandMenus(env, message, deps) {
+  if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) return false;
+  if (!validateTelegramCommandCatalogue(PUBLIC_BOT_COMMANDS) ||
+      !validateTelegramCommandCatalogue(OWNER_BOT_COMMANDS)) return false;
+  try {
+    await callTelegramLookupApi(env, "setMyCommands", {
+      scope: { type: "all_private_chats" },
+      commands: PUBLIC_BOT_COMMANDS,
+    }, deps);
+    if (message.isOwner) {
+      await callTelegramLookupApi(env, "setMyCommands", {
+        scope: { type: "chat", chat_id: message.chatId },
+        commands: OWNER_BOT_COMMANDS,
+      }, deps);
+    }
+    return true;
+  } catch {
+    // The rich dashboard remains available if command-menu synchronization is temporarily unavailable.
+    return false;
+  }
+}
+
 async function sendDashboardWidget(env, message, deps) {
-  const html = buildDashboardWidgetHtml();
+  await registerTelegramCommandMenus(env, message, deps);
+  const html = buildDashboardWidgetHtml(message.isOwner);
   if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) {
-    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(message.isOwner), deps, message.isOwner ? OWNER_MENU_REPLY_MARKUP : PUBLIC_MENU_REPLY_MARKUP);
+    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(message.isOwner), deps, DASHBOARD_INLINE_MARKUP(message.isOwner));
     return { status: "menu_shown", presentation: "rich_message_fallback" };
   }
   try {
@@ -560,7 +635,7 @@ async function sendDashboardWidget(env, message, deps) {
     }, deps);
     return { status: "menu_shown", presentation: "widget" };
   } catch {
-    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(message.isOwner), deps, message.isOwner ? OWNER_MENU_REPLY_MARKUP : PUBLIC_MENU_REPLY_MARKUP);
+    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(message.isOwner), deps, DASHBOARD_INLINE_MARKUP(message.isOwner));
     return { status: "menu_shown", presentation: "rich_message_fallback" };
   }
 }
@@ -1729,16 +1804,33 @@ async function handleNativeWidgetQuery(env, update, deps = {}) {
         };
     } else if (query.action === "tools") {
       response = {
-        title: "✦ مرکز ابزارها",
+        title: "🧰 مرکز ابزارها",
         lines: [
           "/search متن — جست‌وجوی آرشیو شخصی",
-          "/gpinfo @group — گزارش گروه با دسترسی مدیر",
-          "/uchk @group — اطلاعات عمومی گروه",
-          "/number +E164 — بررسی قالب شماره",
-          "/sticker — اطلاعات بسته استیکر",
-          "/poll و /quiz — نظرسنجی و آزمون",
+          "/gpinfo @group — آمار گروه با دسترسی مدیریتی",
+          "/uchk و /namechk @group — اطلاعات عمومی گروه/کانال",
+          "/number +E164 — بررسی قالب شماره، نه شناسایی فرد",
+          "/sticker — مشخصات استیکر و بسته",
+          ...(message.isOwner ? ["/calc عبارت — محاسبه", "/textstats متن — تحلیل متن", "/jsoncheck JSON — بررسی JSON", "/research fa | python — پژوهش منتخب", "/poll و /quiz — نظرسنجی و آزمون خصوصی"] : []),
         ],
       };
+    } else if (query.action === "owner") {
+      response = message.isOwner
+        ? {
+          title: "⚙️ فضای اختصاصی مالک",
+          lines: [
+            "/task عنوان — ثبت وظیفه",
+            "/tasks و /done ID — مدیریت وظایف",
+            "/memory متن، /memories، /forget ID — یادداشت‌ها",
+            "/remind زمان | متن، /reminders، /cancelremind ID — یادآوری",
+            "/model و /session — مدل و نشست",
+            "/intent هدف — تحلیل و پیش‌نمایش بدون اجرا",
+            "/translate، /summarize، /research — ابزارهای متنی",
+            "/tools_local، /calc، /textstats، /jsoncheck — ابزارهای مجاز",
+            "/poll و /quiz — نظرسنجی خصوصی",
+          ],
+        }
+        : { title: "🔒 دسترسی محدود", lines: ["این بخش فقط برای مالک ربات فعال است."] };
     } else if (query.action === "privacy") {
       const enabled = message.isOwner || await isPublicHistoryEnabled(env, publicUserScope(message));
       response = {
@@ -1757,8 +1849,9 @@ async function handleNativeWidgetQuery(env, update, deps = {}) {
           "داشبورد Widget تعاملی داخل پیام",
           "Rich Messages با جدول و جزئیات بازشونده",
           "پیش‌نمایش زنده پاسخ هوش مصنوعی",
-          "Inline Mode",
-          "گروه‌ها و موضوعات خصوصی فقط پس از تکمیل جداسازی داده‌ها و مجوزها فعال می‌شوند.",
+          "Inline Mode و فهرست فرمان‌های اختصاصی هر سطح دسترسی",
+          "Bot API 10.5: تنظیمات inline با حفظ privacy mode و مجوز گروه",
+          "Topic Sidebar و Callbackهای inline_message_id هنوز فعال نشده‌اند؛ ابتدا باید جداسازی داده‌ها و مسیر Callback پیاده‌سازی شود.",
         ],
       };
     } else {
@@ -1768,8 +1861,10 @@ async function handleNativeWidgetQuery(env, update, deps = {}) {
           "/start — داشبورد تعاملی",
           "/me — کارت پروفایل",
           "/stats — گزارش فعالیت",
-          "/history on|off|clear — مدیریت آرشیو شخصی",
-          "/help — فهرست فرمان‌ها",
+          "/history on|off|clear — کنترل آرشیو شخصی",
+          "/guide — راهنمای شروع سریع",
+          "/help public — فهرست فرمان‌های عمومی",
+          "/help privacy — راهنمای حریم خصوصی",
         ],
       };
     }
@@ -2428,6 +2523,16 @@ async function runModelWithStreaming(env, model, input, onPartial, isCancelled, 
   return extractAiText(stream).slice(0, MAX_REPLY_CHARS);
 }
 
+function normalizeGuidePage(value, isOwner) {
+  const page = typeof value === "string" ? value.trim().toLowerCase() : "start";
+  const aliases = { general: "public", account: "public", security: "privacy", owner: "ai", tasks: "work", productivity: "work" };
+  const normalized = aliases[page] || page;
+  const allowed = new Set(["start", "public", "privacy", "ai", "work", "tools"]);
+  if (!allowed.has(normalized)) return "start";
+  if (!isOwner && ["ai", "work", "tools"].includes(normalized)) return "public";
+  return normalized;
+}
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
@@ -2440,30 +2545,20 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message) return { status: "ignored" };
 
-  const { command } = parseNativeCommand(message.text);
+  const { command, args: commandArgs } = parseNativeCommand(message.text);
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   if (command === "/start") return sendDashboardWidget(env, message, deps);
-  if (command === "/help") {
-    const publicHelp = [
-      "دستورهای عمومی:",
-      "/start و /menu — داشبورد ابزارها",
-      "/me و /user — کارت پروفایل خودت",
-      "/stats — آمار گفت‌وگوی ذخیره‌شده خودت",
-      "/history on|off|clear — کنترل آرشیو رمزگذاری‌شده خودت",
-      "/stop — توقف تولید پاسخ فعال",
-      "/search QUERY — جست‌وجو در آرشیو شخصی خودت",
-      "/gpinfo @GROUP — آمار گروه با مدیر بودن ربات و درخواست‌دهنده",
-      "/uchk و /namechk @GROUP — بررسی اطلاعات عمومی گروه/کانال",
-      "/number +E164 — اعتبارسنجی قالب شماره",
-      "/sticker — ارسال استیکر برای دیدن مشخصات آن",
-      "/status — وضعیت سرویس",
-      "",
-      "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
-      "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
-    ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک (فقط در گفت‌وگوی خصوصی):\n/task متن — ثبت وظیفه\n/tasks — فهرست وظایف\n/done ID — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget — حذف یادداشت‌ها\n/remind زمان ISO-8601 | متن — ساخت یادآوری\n/reminders — فهرست یادآوری‌ها\n/cancelremind ID — لغو یادآوری\n/model — انتخاب مدل مجاز\n/session — مدیریت نشست‌های گفت‌وگو\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/research fa | python — پژوهش مقدماتی از موضوع‌های منتخب\n/tools-local — فهرست ابزارهای مجاز\n/calc 12 * (3 + 4) — محاسبهٔ قطعی\n/textstats متن — تحلیل ساختاری متن\n/jsoncheck JSON — اعتبارسنجی JSON\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/clear — پاک‌کردن تاریخچه نشست فعال\n/stop — توقف تولید پاسخ فعال";
-    await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
-    return { status: "replied" };
+  if (command === "/help" || command === "/guide") {
+    const requestedPage = commandArgs[0] || "start";
+    const guidePage = normalizeGuidePage(requestedPage, message.isOwner);
+    await sendRichHtml(
+      env,
+      message.chatId,
+      buildGuideRichHtml(guidePage, message.isOwner),
+      deps,
+      GUIDE_INLINE_MARKUP(message.isOwner),
+    );
+    return { status: "guide_shown", page: guidePage };
   }
 
   if (command === "/model") return handleModelCommand(env, message, deps, Math.floor(nowMs / 1000));
@@ -2495,7 +2590,9 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/session") return handleSessionCommand(env, message, deps, Math.floor(nowMs / 1000));
   if (command === "/translate") return handleTranslateCommand(env, message, deps, nowMs);
   if (command === "/summarize") return handleSummarizeCommand(env, message, deps, nowMs);
-  if (["/tools-local", "/research", "/calc", "/textstats", "/jsoncheck"].includes(command)) return handleRegisteredToolCommand(env, message, deps, nowMs, command);
+  if (["/tools-local", "/tools_local", "/research", "/calc", "/textstats", "/jsoncheck"].includes(command)) {
+    return handleRegisteredToolCommand(env, message, deps, nowMs, command === "/tools_local" ? "/tools-local" : command);
+  }
   if (command === "/poll" || command === "/quiz") {
     return createNativePoll(env, message, deps, nowMs);
   }
@@ -2640,9 +2737,15 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
     ["elai:menu", "/menu"],
     ["elai:profile", "/me"],
     ["elai:stats", "/stats"],
-    ["elai:tools", "/help"],
-    ["elai:privacy", "/history"],
-    ["elai:help", "/help"],
+    ["elai:tools", "/help tools"],
+    ["elai:privacy", "/help privacy"],
+    ["elai:help", "/help start"],
+    ["elai:guide:start", "/help start"],
+    ["elai:guide:public", "/help public"],
+    ["elai:guide:privacy", "/help privacy"],
+    ["elai:guide:ai", "/help ai"],
+    ["elai:guide:work", "/help work"],
+    ["elai:guide:tools", "/help tools"],
   ]);
   const command = routes.get(callback.data);
   const userId = Number(callback.from?.id);
