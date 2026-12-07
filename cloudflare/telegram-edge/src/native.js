@@ -1019,6 +1019,10 @@ const INTENT_SYSTEM_PROMPT = [
 ].join(" ");
 
 async function handleIntentCommand(env, message, deps, nowMs) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "این فرمان فقط برای مالک ربات فعال است.", deps);
+    return { status: "owner_only" };
+  }
   const goal = commandArgumentText(message.text);
   if (!goal || goal.length > MAX_INTENT_GOAL_CHARS || /[\u0000-\u001f\u007f]/.test(goal)) {
     await reply(env, message.chatId, "روش استفاده: /intent هدف موردنظر (حداکثر ۱۰۰۰ نویسه)", deps);
