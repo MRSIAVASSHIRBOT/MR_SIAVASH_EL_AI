@@ -10,10 +10,23 @@ from el_ai.telegram.conversations import (
     MAX_CONTEXT_MESSAGES,
     MAX_SESSIONS_PER_USER,
     ConversationError,
-    ConversationStore,
+    ConversationStore as BaseConversationStore,
     handle_session_command,
 )
 
+class _StaticConversationKeyProvider:
+    def __init__(self, key=b"conversation-test-key-32-bytes!!"):
+        self.key = key
+
+    def get_or_create_key(self):
+        return self.key
+
+
+def _conversation_store(path, *, key=b"conversation-test-key-32-bytes!!", provider=None):
+    return Base_conversation_store(
+        path,
+        key_provider=provider or _StaticConversationKeyProvider(key),
+    )
 
 def test_conversations_are_not_persisted_before_explicit_consent(tmp_path):
     store = ConversationStore(tmp_path / "sessions.json")
@@ -212,10 +225,105 @@ def test_malformed_nested_role_value_fails_closed(tmp_path):
     store = ConversationStore(path)
     store.enable(123)
     store.append_exchange(123, 1, "پرسش", "پاسخ")
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = store._payload()
     payload["users"][0]["sessions"][0]["turns"][0]["role"] = []
     path.write_text(json.dumps(payload), encoding="utf-8")
     if os.name == "posix":
         path.chmod(0o600)
     with pytest.raises(ConversationError, match="user state"):
         ConversationStore(path).load()
+
+def test_new_session_state_is_encrypted_at_rest_and_roundtrips(tmp_path):
+    path = tmp_path / "sessions.json"
+    store = _conversation_store(path)
+    store.enable(123)
+    store.append_exchange(123, 7, "متن کاملاً خصوصی", "پاسخ خصوصی")
+
+    raw = path.read_text(encoding="utf-8")
+    assert "متن کاملاً خصوصی" not in raw
+    assert "پاسخ خصوصی" not in raw
+    envelope = json.loads(raw)
+    assert envelope["format"] == "el-ai-conversation-store"
+    assert envelope["version"] == 2
+    assert envelope["algorithm"] == "AES-256-GCM"
+
+    reopened = _conversation_store(path)
+    assert reopened.get(123).sessions[0].turns[0].content == "متن کاملاً خصوصی"
+
+
+def test_legacy_plaintext_is_read_only_until_explicit_encryption_migration(tmp_path):
+    path = tmp_path / "sessions.json"
+    original = _conversation_store(path)
+    original.enable(123)
+    original.append_exchange(123, 8, "تاریخچهٔ قدیمی", "پاسخ قدیمی")
+    legacy = json.dumps(original._payload(), ensure_ascii=False)
+    path.write_text(legacy, encoding="utf-8")
+    if os.name == "posix":
+        path.chmod(0o600)
+
+    reopened = _conversation_store(path)
+    reopened.load()
+    assert reopened.legacy_plaintext_pending is True
+    assert reopened.recent_context(123)[0]["content"] == "تاریخچهٔ قدیمی"
+    assert path.read_text(encoding="utf-8") == legacy
+    with pytest.raises(ConversationError, match="encrypt-migrate"):
+        reopened.append_exchange(123, 9, "تغییر جدید", "نباید ذخیره شود")
+
+    result = handle_session_command(reopened, 123, "/session encrypt-migrate CONFIRM")
+    assert "با AES-256-GCM رمزگذاری شد" in result
+    assert reopened.legacy_plaintext_pending is False
+    encrypted = path.read_text(encoding="utf-8")
+    assert "تاریخچهٔ قدیمی" not in encrypted
+    assert "پاسخ قدیمی" not in encrypted
+
+    roundtrip = _conversation_store(path)
+    assert roundtrip.get(123).sessions[0].turns[0].content == "تاریخچهٔ قدیمی"
+
+
+def test_legacy_mutations_are_blocked_until_migration(tmp_path):
+    path = tmp_path / "sessions.json"
+    source = _conversation_store(path)
+    source.enable(123)
+    path.write_text(json.dumps(source._payload()), encoding="utf-8")
+    if os.name == "posix":
+        path.chmod(0o600)
+
+    reopened = _conversation_store(path)
+    reopened.load()
+    response = handle_session_command(reopened, 123, "/session pause")
+    assert "encrypt-migrate CONFIRM" in response
+    assert reopened.get(123).capture_enabled is True
+
+
+def test_encrypted_state_rejects_ciphertext_tampering(tmp_path):
+    path = tmp_path / "sessions.json"
+    _conversation_store(path).enable(123)
+    envelope = json.loads(path.read_text(encoding="utf-8"))
+    ciphertext = envelope["ciphertext"]
+    envelope["ciphertext"] = ("A" if ciphertext[0] != "A" else "B") + ciphertext[1:]
+    path.write_text(json.dumps(envelope), encoding="utf-8")
+    if os.name == "posix":
+        path.chmod(0o600)
+
+    with pytest.raises(ConversationError, match="authentication"):
+        _conversation_store(path).load()
+
+
+def test_encrypted_state_rejects_wrong_installation_key(tmp_path):
+    path = tmp_path / "sessions.json"
+    _conversation_store(path).enable(123)
+
+    with pytest.raises(ConversationError, match="authentication"):
+        _conversation_store(path, key=b"wrong-conversation-key-32-bytes!!").load()
+
+
+def test_keyring_failure_never_falls_back_to_plaintext(tmp_path):
+    class MissingKeyProvider:
+        def get_or_create_key(self):
+            raise RuntimeError("keyring unavailable")
+
+    path = tmp_path / "sessions.json"
+    store = _conversation_store(path, provider=MissingKeyProvider())
+    with pytest.raises(ConversationError, match="Protected conversation-key storage"):
+        store.enable(123)
+    assert not path.exists()
