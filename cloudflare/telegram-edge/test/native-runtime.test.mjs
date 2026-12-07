@@ -586,7 +586,7 @@ test("translation and summarization reject malformed or oversized input before A
     sendMessage: async () => {},
   };
   const badTranslation = await handleNativeTelegramUpdate(environment(db), update("/translate English سلام"), deps);
-  const badSummary = await handleNativeTelegramUpdate(environment(db), update("/summarize " + "x".repeat(2_001)), deps);
+  const badSummary = await handleNativeTelegramUpdate(environment(db), update("/summarize " + "x".repeat(1_801)), deps);
   assert.equal(badTranslation.status, "invalid_translation_request");
   assert.equal(badSummary.status, "invalid_summary_request");
   assert.equal(modelCalls, 0);
