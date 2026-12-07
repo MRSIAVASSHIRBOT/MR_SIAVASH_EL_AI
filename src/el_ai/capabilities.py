@@ -133,7 +133,7 @@ def format_capability_catalogue(
     lines = [
         "فهرست قابلیت‌های درخواستی MR_SIAVASH_EL_AI",
         domain_label,
-        f"تعداد موارد نمایشی: {len(items)}",
+        f"تعداد موارد: {len(items)}",
         "این رجیستری وضعیت پیاده‌سازی را نشان می‌دهد؛ مجوز ابزار یا امکان اجرای عملیات نیست.",
         "",
     ]
