@@ -12,7 +12,8 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 - `ALLOWED_TELEGRAM_USER_ID`: numeric owner ID.
 - `TELEGRAM_WEBHOOK_URL`: HTTPS URL ending in `/telegram/webhook`.
 - `TELEGRAM_RUNTIME_MODE=native`.
-- `AI_MODEL`: default Workers AI model ID.\n- `AI_ALLOWED_MODELS`: optional comma-separated allowlist (maximum eight model IDs); `/model MODEL_ID` can select only from this list, and the owner selection is stored in the dedicated native D1 table.
+- `AI_MODEL`: default Workers AI model ID.
+- `AI_ALLOWED_MODELS`: optional comma-separated allowlist (maximum eight model IDs); `/model MODEL_ID` can select only from this list, and the owner selection is stored in the dedicated native D1 table.
 
 The Worker does not read or print secret values. Never place secrets in Wrangler vars or source files.
 
