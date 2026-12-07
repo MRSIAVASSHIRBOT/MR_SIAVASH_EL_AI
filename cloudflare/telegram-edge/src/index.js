@@ -674,7 +674,7 @@ async function registerWebhook(env) {
   const registered = await telegramCall(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: env.TELEGRAM_RUNTIME_MODE === "native"
+    allowed_updates: env.TELEGRAM_RUNTIME_MODE === "native" && env.TELEGRAM_BUSINESS_UPDATES_ENABLED === "true"
       ? ["message", "inline_query", "callback_query", "widget_query", "business_connection", "business_message", "edited_business_message", "deleted_business_messages"]
       : ["message", "inline_query", "callback_query", "widget_query"],
     drop_pending_updates: false,
@@ -1969,7 +1969,7 @@ export default {
       const info = await telegramCall(env, "getWebhookInfo", {});
       const registeredUpdates = new Set(Array.isArray(info?.allowed_updates) ? info.allowed_updates : []);
       const requiredUpdates = ["callback_query"];
-      if (env.TELEGRAM_RUNTIME_MODE === "native") {
+      if (env.TELEGRAM_RUNTIME_MODE === "native" && env.TELEGRAM_BUSINESS_UPDATES_ENABLED === "true") {
         requiredUpdates.push("business_connection", "business_message", "edited_business_message", "deleted_business_messages");
       }
       const requiredUpdatesEnabled = requiredUpdates.every((item) => registeredUpdates.has(item));
