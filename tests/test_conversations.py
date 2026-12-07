@@ -18,6 +18,9 @@ class _StaticConversationKeyProvider:
     def __init__(self, key=b"conversation-test-key-32-bytes!!"):
         self.key = key
 
+    def get_existing_key(self):
+        return self.key
+
     def get_or_create_key(self):
         return self.key
 
@@ -321,6 +324,9 @@ def test_encrypted_state_rejects_wrong_installation_key(tmp_path):
 
 def test_keyring_failure_never_falls_back_to_plaintext(tmp_path):
     class MissingKeyProvider:
+        def get_existing_key(self):
+            return None
+
         def get_or_create_key(self):
             raise RuntimeError("keyring unavailable")
 
@@ -329,3 +335,19 @@ def test_keyring_failure_never_falls_back_to_plaintext(tmp_path):
     with pytest.raises(ConversationError, match="Protected conversation-key storage"):
         store.enable(123)
     assert not path.exists()
+
+
+
+def test_missing_existing_key_does_not_create_a_replacement_key(tmp_path):
+    path = tmp_path / "sessions.json"
+    _conversation_store(path).enable(123)
+
+    class MissingStoredKey:
+        def get_existing_key(self):
+            return None
+
+        def get_or_create_key(self):
+            raise AssertionError("Decrypting an existing file must not create a key")
+
+    with pytest.raises(ConversationError, match="existing key is missing"):
+        BaseConversationStore(path, key_provider=MissingStoredKey()).load()
