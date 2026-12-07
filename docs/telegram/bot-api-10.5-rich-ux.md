@@ -13,6 +13,16 @@ This release upgrades the existing Telegram native Worker presentation layer; it
 - Private archive: history remains opt-in for public users; per-user encrypted scopes are never merged. Owner Hub/EL_AGENT functions remain owner-only.
 - Group reporting: aggregate member/admin counts are only returned after Telegram confirms both the bot and the requesting user are administrators.
 
+## Role-aware command menu and guided dashboard
+
+- On `/start` and `/menu`, the Worker refreshes the Telegram command menu using `setMyCommands`.
+- `BotCommandScopeAllPrivateChats` exposes the public command catalogue to private-chat users.
+- A narrower `BotCommandScopeChat` for the configured owner replaces that list in the owner's private chat with the combined public and owner-only catalogue.
+- Command-menu names are API-safe (lowercase ASCII letters, digits and underscores). The Worker keeps `/tools-local` as a text alias and exposes `/tools_local` in the native command menu.
+- The in-message Widget uses role-aware cards, a private owner panel, and short allowlisted `TelegramWidget.request()` actions. The non-Widget fallback uses Rich Message inline navigation.
+- `/guide` and `/help` display the Persian usage guide, including a public guide and owner-only pages for AI, tasks/memory/reminders and tools.
+
+The command menu is presentation, not authorization. The Worker repeats all owner/private-chat checks before dispatching each owner command. A public user can request an owner guide page but receives only the public guide.
 ## Telegram version support and release constraints
 
 The current official Bot API changelog lists 10.5 (22 November 2026). This release uses the 10.1, 10.2, 10.3, 10.4 and limited 10.5 settings capabilities. Rich HTML uses supported tags for headings, paragraphs, tables, details, footer and blockquote.
@@ -21,9 +31,9 @@ Telegram Widgets are currently available in production only in private chats wit
 
 ## 10.5 settings and private topics
 
-Bot API 10.5 adds setMySettings for bot settings such as inline mode, privacy mode, joining groups, private-chat topic mode and callback-query mode. This release enables only inline queries and a Persian placeholder. It does not silently disable privacy mode or change group membership settings.
+Bot API 10.5 adds setMySettings for bot settings such as inline mode, privacy mode, joining groups, private-chat topic mode and callback-query mode. This release enables only inline queries and a Persian placeholder. It does not silently disable privacy mode, change group membership settings, enable the private-topic sidebar or alter callback-query mode.
 
-Private-chat topics require a separate data model keyed by both Telegram user ID and message_thread_id. The current archive is per user, so enabling topics before that migration would mix unrelated conversations. A future topics release must create thread-scoped conversation, history, task and memory scopes before enabling the feature.
+Private-chat topics require a separate data model keyed by both Telegram user ID and message_thread_id. The current archive is per user, so enabling topics before that migration would mix unrelated conversations. A future topics release must create thread-scoped conversation, history, tasks, memories, reminders, generation controls and deletion-confirmation scopes before enabling the feature.
 
 Guest mode and group privacy-mode changes are opt-in configuration changes; they are not automatically enabled. This avoids silently broadening what messages the bot can receive.
 
