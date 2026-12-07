@@ -1057,7 +1057,11 @@ export async function handleAudioTranscriptionCallback(env, update, deps = {}) {
     return true;
   }
 
-  await answerCallback("در حال تبدیل گفتار به متن…");
+  try {
+    await answerCallback("در حال تبدیل گفتار به متن…");
+  } catch {
+    // Telegram callback acknowledgement must not strand an already-claimed request.
+  }
   try {
     const download = typeof deps.downloadTelegramFile === "function"
       ? deps.downloadTelegramFile
@@ -1934,6 +1938,7 @@ export default {
         env.DB.prepare("DELETE FROM telegram_jobs WHERE state='done' AND updated_at < unixepoch()-604800").run(),
         env.DB.prepare("DELETE FROM bridge_nonces WHERE expires_at < unixepoch()").run(),
         env.DB.prepare("DELETE FROM telegram_audio_choices WHERE expires_at < unixepoch()-604800").run(),
+        env.DB.prepare("DELETE FROM telegram_audio_transcriptions WHERE expires_at < unixepoch()").run(),
       ]);
     }
     if (env.TELEGRAM_RUNTIME_MODE === "native") {
