@@ -1,4 +1,4 @@
-import { authorizeNativeMessage, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
+import { authorizeNativeMessage, handleNativeBusinessUpdate, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
 import { MAX_TRANSCRIPTION_AUDIO_BYTES, transcribeAudioBuffer } from "./speech_transcription.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -674,7 +674,9 @@ async function registerWebhook(env) {
   const registered = await telegramCall(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ["message", "inline_query", "callback_query", "widget_query"],
+    allowed_updates: env.TELEGRAM_RUNTIME_MODE === "native"
+      ? ["message", "inline_query", "callback_query", "widget_query", "business_connection", "business_message", "edited_business_message", "deleted_business_messages"]
+      : ["message", "inline_query", "callback_query", "widget_query"],
     drop_pending_updates: false,
   });
   if (registered !== true) throw new Error("Telegram did not confirm webhook registration");
@@ -1860,7 +1862,14 @@ export default {
         claim = await claimUpdate(env, update.update_id);
         if (claim === "done") return json({ ok: true, duplicate: true });
         if (claim === "busy") return json({ error: "update_in_progress" }, 503);
-        if (update.callback_query) {
+        if (
+          update.business_connection || update.business_message ||
+          update.edited_business_message || update.deleted_business_messages
+        ) {
+          if (env.TELEGRAM_RUNTIME_MODE === "native") {
+            await handleNativeBusinessUpdate(env, update);
+          }
+        } else if (update.callback_query) {
           const audioHandled = await handleAudioChoiceCallback(env, update);
           const transcriptionHandled = audioHandled ? false : await handleAudioTranscriptionCallback(env, update);
           if (!audioHandled && !transcriptionHandled && env.TELEGRAM_RUNTIME_MODE === "native") {
@@ -1958,10 +1967,13 @@ export default {
     // Keep webhook registration independent of the less frequent maintenance cron.
     try {
       const info = await telegramCall(env, "getWebhookInfo", {});
-      const callbackUpdatesEnabled =
-        Array.isArray(info?.allowed_updates) &&
-        info.allowed_updates.includes("callback_query");
-      if (info?.url !== webhookUrl || !callbackUpdatesEnabled) {
+      const registeredUpdates = new Set(Array.isArray(info?.allowed_updates) ? info.allowed_updates : []);
+      const requiredUpdates = ["callback_query"];
+      if (env.TELEGRAM_RUNTIME_MODE === "native") {
+        requiredUpdates.push("business_connection", "business_message", "edited_business_message", "deleted_business_messages");
+      }
+      const requiredUpdatesEnabled = requiredUpdates.every((item) => registeredUpdates.has(item));
+      if (info?.url !== webhookUrl || !requiredUpdatesEnabled) {
         await registerWebhook(env);
         console.log(JSON.stringify({ event: "telegram_webhook_auto_registered" }));
       } else {
