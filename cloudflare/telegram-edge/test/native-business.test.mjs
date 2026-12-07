@@ -99,6 +99,7 @@ class BusinessD1 {
         if (sql.includes("FROM native_business_auto_reply_preferences")) {
           return db.preferences ? { ...db.preferences } : null;
         }
+        if (sql.includes("FROM native_model_preferences")) return null;
         if (sql.startsWith("INSERT INTO native_business_auto_reply_attempts")) {
           const [connectionId, chatHash, updateId, attemptedAt, cooldown] = values;
           const key = connectionId + ":" + chatHash;
@@ -269,9 +270,10 @@ function environment(db = new BusinessD1()) {
   };
 }
 
-function dependencies(currentConnection, calls = [], ownerReplies = []) {
+function dependencies(currentConnection, calls = [], ownerReplies = [], runAI = undefined) {
   return {
     now: () => NOW,
+    ...(runAI ? { runAI } : {}),
     sendMessage: async (_env, _chatId, text) => ownerReplies.push(text),
     telegramMethod: async (_env, method, params) => {
       calls.push({ method, params });
@@ -423,4 +425,213 @@ test("Non-owners cannot configure Business automation", async () => {
   assert.equal(db.preferences, null);
   assert.equal(calls.length, 0);
   assert.match(sent[0], /فقط برای مالک/);
+});
+
+
+test("Business AI suggestions are Persian, encrypted, private to owner, and never sent without approval", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const ownerReplies = [];
+  const runAI = async (_env, _model, input) => {
+    assert.match(input.messages[1].content, /customer_message/);
+    return JSON.stringify({
+      suggestions: [
+        "سلام، خوشحالیم که پیام دادید. چطور می‌توانیم کمک کنیم؟",
+        "درود، از پیام شما سپاسگزاریم. لطفاً جزئیات بیشتری بفرمایید.",
+        "سلام، لطفاً بیشتر توضیح می‌دهید؟",
+      ],
+    });
+  };
+  const deps = dependencies(connection({ can_read_messages: true, can_reply: true }), calls, ownerReplies, runAI);
+
+  const enabled = await handleNativeTelegramUpdate(env, ownerUpdate("/bizassist on"), deps);
+  assert.equal(enabled.status, "business_assist_enabled");
+  assert.equal(db.preferences.ai_suggestions_enabled, 1);
+
+  const result = await handleNativeBusinessUpdate(env, customerUpdate(), deps);
+  assert.equal(result.status, "business_suggestions_created");
+  assert.equal(db.drafts.size, 1);
+  const draft = [...db.drafts.values()][0];
+  assert.equal(draft.status, "pending");
+  assert.doesNotMatch(draft.payload_ciphertext, /این متن نباید ذخیره/);
+
+  const ownerNotice = calls.find((call) =>
+    call.method === "sendMessage" && call.params.chat_id === OWNER_ID && call.params.reply_markup
+  );
+  assert.ok(ownerNotice);
+  assert.equal(ownerNotice.params.reply_markup.inline_keyboard.length, 4);
+  assert.match(ownerNotice.params.text, /پیشنهاد پاسخ فارسی/);
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" && call.params.chat_id === CUSTOMER_ID
+  ), false);
+});
+
+test("Business suggestion callback sends only the selected reply once through the same Business connection", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const runAI = async () => JSON.stringify({
+    suggestions: ["پاسخ دوستانه", "پاسخ رسمی", "پاسخ کوتاه"],
+  });
+  const deps = dependencies(connection({ can_read_messages: true, can_reply: true }), calls, [], runAI);
+  await handleNativeTelegramUpdate(env, ownerUpdate("/bizassist on"), deps);
+  const generated = await handleNativeBusinessUpdate(env, customerUpdate({}, 301), deps);
+  assert.equal(generated.status, "business_suggestions_created");
+
+  const ownerNotice = calls.find((call) => call.method === "sendMessage" && call.params.reply_markup);
+  const callbackData = ownerNotice.params.reply_markup.inline_keyboard[1][0].callback_data;
+  const callbackUpdate = {
+    update_id: 302,
+    callback_query: {
+      id: "callback-business-1",
+      from: { id: OWNER_ID },
+      message: { chat: { id: OWNER_ID, type: "private" } },
+      data: callbackData,
+    },
+  };
+  const handled = await handleNativeBusinessCallback(env, callbackUpdate, deps);
+  assert.equal(handled, true);
+  const customerSends = calls.filter((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  );
+  assert.equal(customerSends.length, 1);
+  assert.equal(customerSends[0].params.text, "پاسخ رسمی");
+  assert.equal(customerSends[0].params.reply_parameters.message_id, 501);
+  assert.equal([...db.drafts.values()][0].status, "sent");
+
+  await handleNativeBusinessCallback(env, callbackUpdate, deps);
+  assert.equal(calls.filter((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  ).length, 1);
+});
+
+test("Business quick replies are encrypted and can be sent only as a reply to the selected customer message", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const replies = [];
+  const deps = dependencies(connection({ can_read_messages: true, can_reply: true }), calls, replies);
+  const saved = await handleNativeTelegramUpdate(
+    env,
+    ownerUpdate("/bizquick add thanks | از پیام شما سپاسگزاریم."),
+    deps,
+  );
+  assert.equal(saved.status, "business_quick_reply_saved");
+  const row = db.quickReplies.get("owner:thanks");
+  assert.ok(row);
+  assert.notEqual(row.text_ciphertext, "از پیام شما سپاسگزاریم.");
+
+  const ownerBusinessUpdate = {
+    update_id: 401,
+    business_message: {
+      business_connection_id: "business-connection-1",
+      message_id: 700,
+      chat: { id: CUSTOMER_ID, type: "private" },
+      from: { id: OWNER_ID },
+      is_from_business_account: true,
+      text: "/bizquick thanks",
+      reply_to_message: {
+        message_id: 501,
+        chat: { id: CUSTOMER_ID, type: "private" },
+        from: { id: CUSTOMER_ID, is_bot: false },
+        text: "سلام",
+      },
+    },
+  };
+  const sent = await handleNativeBusinessUpdate(env, ownerBusinessUpdate, deps);
+  assert.equal(sent.status, "business_quick_reply_sent");
+  const customerReply = calls.find((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1"
+  );
+  assert.equal(customerReply.params.text, "از پیام شما سپاسگزاریم.");
+  assert.equal(customerReply.params.reply_parameters.message_id, 501);
+});
+
+test("Business read mode marks only incoming messages read when explicitly enabled", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: false });
+  const calls = [];
+  const deps = dependencies(connection({ can_read_messages: true, can_reply: false }), calls);
+  const enabled = await handleNativeTelegramUpdate(env, ownerUpdate("/bizreadmode on"), deps);
+  assert.equal(enabled.status, "business_read_mode_enabled");
+  assert.equal(db.preferences.auto_read_enabled, 1);
+
+  const result = await handleNativeBusinessUpdate(env, customerUpdate({}, 501), deps);
+  assert.equal(result.status, "business_auto_reply_disabled");
+  const reads = calls.filter((call) => call.method === "readBusinessMessage");
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].params.chat_id, CUSTOMER_ID);
+  assert.equal(reads[0].params.message_id, 501);
+});
+
+test("Business reply commands can mark a replied message read or re-send an existing sticker", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const deps = dependencies(connection({ can_read_messages: true, can_reply: true }), calls);
+
+  const commandUpdate = (text, replyTarget) => ({
+    update_id: 601,
+    business_message: {
+      business_connection_id: "business-connection-1",
+      message_id: 702,
+      chat: { id: CUSTOMER_ID, type: "private" },
+      from: { id: OWNER_ID },
+      is_from_business_account: true,
+      text,
+      reply_to_message: {
+        message_id: 501,
+        chat: { id: CUSTOMER_ID, type: "private" },
+        from: { id: CUSTOMER_ID, is_bot: false },
+        ...replyTarget,
+      },
+    },
+  });
+
+  const read = await handleNativeBusinessUpdate(env, commandUpdate("/bizread", { text: "سلام" }), deps);
+  assert.equal(read.status, "business_message_marked_read");
+  assert.ok(calls.some((call) =>
+    call.method === "readBusinessMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.message_id === 501
+  ));
+
+  const sticker = await handleNativeBusinessUpdate(env, commandUpdate("/bizsticker", {
+    sticker: { file_id: "existing-sticker-file-id" },
+  }), deps);
+  assert.equal(sticker.status, "business_sticker_resent");
+  assert.ok(calls.some((call) =>
+    call.method === "sendSticker" &&
+    call.params.sticker === "existing-sticker-file-id" &&
+    call.params.business_connection_id === "business-connection-1"
+  ));
+});
+
+test("Business AI suggestion callback rejects a non-owner and never leaks customer drafts", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  const calls = [];
+  const deps = dependencies(connection({ can_read_messages: true, can_reply: true }), calls);
+  const handled = await handleNativeBusinessCallback(env, {
+    callback_query: {
+      id: "callback-business-foreign",
+      from: { id: CUSTOMER_ID },
+      message: { chat: { id: CUSTOMER_ID, type: "private" } },
+      data: "bizr:0123456789ab:0",
+    },
+  }, deps);
+  assert.equal(handled, true);
+  assert.ok(calls.some((call) => call.method === "answerCallbackQuery"));
+  assert.equal(calls.some((call) => call.method === "sendMessage" && call.params.business_connection_id), false);
 });
