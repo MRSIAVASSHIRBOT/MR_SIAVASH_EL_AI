@@ -109,6 +109,7 @@ The operational Cloudflare Worker uses the native EL_AI runtime. Its private-cha
 - `/pairinfo`: show the numeric Telegram ID and stable EL_AI client UUID needed to create a Hub pairing challenge.
 - `/pair CODE`: exchange a five-minute, one-time Hub pairing code and store credentials in the OS credential vault.
 - `/owner`: confirm that the sender is the configured owner.
+- `/persona [balanced|concise|technical|reset]`: in the Cloudflare-native runtime, choose the owner's fixed response style; this does not change public-user prompts or the separate Python polling runtime.
 - `/preferences`: manage the owner's local consent-based profile (language, response style, explanation level, learning mode, goals, timezone, export and deletion). Available in local polling mode; profile data is not sent to Hub or the public Gateway by this feature.
 - `/session`: manage owner-private multi-session history in local Python polling mode. Explicitly enable with `/session enable`; list, create, title, switch, inspect, pause, resume, or delete local sessions. Local data is AES-256-GCM encrypted with a dedicated OS-keyring key. Upgrade existing v1 plaintext history using `/session encrypt-migrate CONFIRM`. This command does not control the separate Cloudflare-native encrypted owner context.
 - `/context QUERY`: retrieve a bounded preview of owner-private HUB memory and source-backed knowledge. Requires the separately granted `context:assemble` scope; results are untrusted evidence, never tool instructions or execution authorization.
