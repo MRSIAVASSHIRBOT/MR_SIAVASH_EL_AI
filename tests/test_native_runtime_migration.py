@@ -37,6 +37,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_owner_session_state",
             "native_generation_state",
             "native_tool_audit",
+            "native_tool_audit",
         }
 
         conversation_columns = {
@@ -76,6 +77,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_public_conversation_scope_created",
             "idx_native_conversation_session_created",
             "idx_native_generation_state_updated",
+            "idx_native_tool_audit_scope_created",
             "idx_native_tool_audit_scope_created",
         }
 
