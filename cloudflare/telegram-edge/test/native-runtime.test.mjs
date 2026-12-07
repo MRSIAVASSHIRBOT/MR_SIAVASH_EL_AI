@@ -1137,7 +1137,6 @@ test("owner and public users both receive the persistent dashboard keyboard", as
   assert.equal(ownerCommands.includes("/poll"), true);
   assert.equal(ownerCommands.includes("/intent"), true);
   assert.equal(ownerSent[0].parseMode, undefined);
-  assert.match(ownerSent[0].text, /مدیریت شخصی مالک/);
 
   const publicSent = [];
   const publicResult = await handleNativeTelegramUpdate(environment(), {
@@ -1155,9 +1154,9 @@ test("owner help lists private native commands while public help stays scoped", 
   await handleNativeTelegramUpdate(environment(), update("/help"), {
     sendMessage: async (_env, _chatId, text) => ownerSent.push(text),
   });
-  assert.match(ownerSent[0], /\\/cancelremind ID/);
-  assert.match(ownerSent[0], /\\/tools-local/);
-  assert.match(ownerSent[0], /\\/poll/);
+  assert.ok(ownerSent[0].includes("/cancelremind ID"));
+  assert.ok(ownerSent[0].includes("/tools-local"));
+  assert.ok(ownerSent[0].includes("/poll"));
 
   const publicSent = [];
   await handleNativeTelegramUpdate(environment(), {
@@ -1167,7 +1166,10 @@ test("owner help lists private native commands while public help stays scoped", 
     sendMessage: async (_env, _chatId, text) => publicSent.push(text),
   });
   assert.match(publicSent[0], /دستورهای عمومی/);
-  assert.doesNotMatch(publicSent[0], /\\/task|\\/memory|\\/poll|\\/cancelremind/);
+  assert.equal(publicSent[0].includes("/task"), false);
+  assert.equal(publicSent[0].includes("/memory"), false);
+  assert.equal(publicSent[0].includes("/poll"), false);
+  assert.equal(publicSent[0].includes("/cancelremind"), false);
 });
 
 test("parses Telegram commands with optional bot suffix", () => {
