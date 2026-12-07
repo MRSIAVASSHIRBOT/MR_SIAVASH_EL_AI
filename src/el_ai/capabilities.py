@@ -94,31 +94,69 @@ CATALOGUE = tuple(
 )
 
 
-def list_capabilities(*, include_aliases: bool = True) -> tuple[Capability, ...]:
+CAPABILITY_DOMAINS = tuple(sorted({item.domain for item in CATALOGUE}))
+
+
+def list_capabilities(
+    *,
+    include_aliases: bool = True,
+    domain: str | None = None,
+) -> tuple[Capability, ...]:
     """Return stable catalogue entries without implying they are enabled."""
-    if include_aliases:
-        return CATALOGUE
-    return tuple(item for item in CATALOGUE if item.alias_of is None)
+    if domain is not None and (
+        not isinstance(domain, str) or domain not in CAPABILITY_DOMAINS
+    ):
+        raise ValueError("Unknown capability domain")
+    items = CATALOGUE if include_aliases else tuple(
+        item for item in CATALOGUE if item.alias_of is None
+    )
+    if domain is not None:
+        items = tuple(item for item in items if item.domain == domain)
+    return items
 
 
-def format_capability_catalogue(*, include_aliases: bool = True) -> str:
-    """Render a bounded Persian summary with honest implementation status."""
-    items = list_capabilities(include_aliases=include_aliases)
+def format_capability_catalogue(
+    *,
+    include_aliases: bool = True,
+    domain: str | None = None,
+    max_chars: int = 3_800,
+) -> str:
+    """Render a bounded Persian catalogue with explicit non-authorization semantics."""
+    if (
+        isinstance(max_chars, bool)
+        or not isinstance(max_chars, int)
+        or not 500 <= max_chars <= 3_800
+    ):
+        raise ValueError("Capability catalogue output limit is invalid")
+    items = list_capabilities(include_aliases=include_aliases, domain=domain)
+    domain_label = f"دامنه: {domain}" if domain is not None else "دامنه: همه"
     lines = [
         "فهرست قابلیت‌های درخواستی MR_SIAVASH_EL_AI",
-        "وضعیت هر مورد جداگانه مشخص شده است؛ قابلیت‌های برنامه‌ریزی‌شده هنوز فعال نیستند.",
-        f"تعداد موارد: {len(items)}",
+        domain_label,
+        f"تعداد موارد نمایشی: {len(items)}",
+        "این رجیستری وضعیت پیاده‌سازی را نشان می‌دهد؛ مجوز ابزار یا امکان اجرای عملیات نیست.",
         "",
     ]
     for item in items:
         suffix = f" (جایگزین #{item.alias_of})" if item.alias_of else ""
         status_label = {
-            "implemented": "فعال",
-            "configured": "نیازمند پیکربندی",
+            "implemented": "پیاده‌سازی‌شده",
+            "configured": "ثبت‌شده به‌عنوان پیکربندی‌شده",
             "partial": "نسخهٔ اولیه",
             "planned": "برنامه‌ریزی‌شده",
         }[item.status]
         lines.append(f"{item.id}. {item.title}{suffix} — {status_label}")
-    lines.append("")
-    lines.append("برای وضعیت اجرایی هر قابلیت، مستندات و آزمون‌های همان مرحله ملاک است.")
-    return "\n".join(lines)
+    lines.extend([
+        "",
+        "برای تأیید وضعیت اجرایی، آزمون و مستندات همان قابلیت ملاک است.",
+        "اجرای ابزارها فقط از مسیر مجوزها و سیاست‌های مستقل HUB انجام می‌شود.",
+    ])
+    output = "\n".join(lines)
+    if len(output) <= max_chars:
+        return output
+
+    notice = "(ادامهٔ فهرست به‌دلیل محدودیت طول نمایش داده نشد.)"
+    visible = list(lines)
+    while visible and len("\n".join(visible)) + 1 + len(notice) > max_chars:
+        visible.pop()
+    return "\n".join([*visible, notice])

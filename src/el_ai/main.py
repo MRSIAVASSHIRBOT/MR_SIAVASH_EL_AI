@@ -17,6 +17,7 @@ from uuid import UUID
 from dotenv import load_dotenv
 
 from el_ai.config import ConfigurationError, Settings
+from el_ai.capabilities import CAPABILITY_DOMAINS, format_capability_catalogue
 from el_ai.integrations.hub import HubClient, HubClientError
 from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
@@ -84,7 +85,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
+    "/pair", "/doctor", "/hub", "/tools", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -600,6 +601,22 @@ async def _owner_hub_command(
     parts = text.strip().split(maxsplit=1)
     command = parts[0].split("@", 1)[0].lower()
     argument = parts[1].strip() if len(parts) > 1 else ""
+
+    if command == "/capabilities":
+        if not argument or argument.lower() == "all":
+            domain = None
+        elif argument.lower() == "domains":
+            return "دامنه‌های معتبر: " + "، ".join(CAPABILITY_DOMAINS)
+        else:
+            domain = argument.lower()
+        try:
+            return format_capability_catalogue(
+                include_aliases=False,
+                domain=domain,
+                max_chars=3_800,
+            )
+        except ValueError:
+            return "دامنه نامعتبر است. یکی از این موارد را وارد کن: " + "، ".join(CAPABILITY_DOMAINS)
 
     if command == "/doctor":
         if argument:
@@ -2272,6 +2289,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "pair", "description": "اتصال امن به Hub"},
     {"command": "hub", "description": "وضعیت اتصال Hub"},
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
+    {"command": "capabilities", "description": "وضعیت رجیستری قابلیت‌های درخواستی EL_AI"},
     {"command": "tasks", "description": "فهرست وظایف"},
     {"command": "todo", "description": "مدیریت فهرست کارهای شخصی"},
     {"command": "pomodoro", "description": "تایمر تمرکز پومودورو"},
