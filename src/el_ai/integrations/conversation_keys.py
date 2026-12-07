@@ -36,16 +36,16 @@ class KeyringConversationKeyProvider:
         self._backend = backend
 
     def _get_backend(self):
-        if self._backend is not None:
-            return self._backend
-        try:
-            import keyring
+        backend = self._backend
+        if backend is None:
+            try:
+                import keyring
 
-            backend = keyring.get_keyring()
-        except Exception as exc:
-            raise ConversationKeyError(
-                "Trusted operating-system keyring is unavailable"
-            ) from exc
+                backend = keyring.get_keyring()
+            except Exception as exc:
+                raise ConversationKeyError(
+                    "Trusted operating-system keyring is unavailable"
+                ) from exc
         module = backend.__class__.__module__
         if (
             getattr(backend, "priority", 0) <= 0
