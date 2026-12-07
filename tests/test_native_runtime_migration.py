@@ -37,6 +37,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_owner_session_state",
             "native_generation_state",
             "native_tool_audit",
+            "native_owner_preferences",
         }
 
         conversation_columns = {
@@ -426,3 +427,35 @@ def test_tool_audit_is_scoped_and_never_stores_queries_or_results():
                 "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
                 ("owner", 605, "calculator.evaluate", "unknown", 1, 104),
             )
+
+
+def test_native_owner_preferences_are_fixed_and_owner_scoped():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_owner_preferences)")
+        }
+        assert columns == {"owner_scope", "response_style", "updated_at"}
+
+        database.execute(
+            "INSERT INTO native_owner_preferences VALUES (?, ?, ?)",
+            ("owner", "technical", 100),
+        )
+        assert database.execute(
+            "SELECT response_style, updated_at FROM native_owner_preferences WHERE owner_scope = ?",
+            ("owner",),
+        ).fetchone() == ("technical", 100)
+
+        for scope, style, updated_at in (
+            ("other", "balanced", 100),
+            ("owner", "free-form-prompt", 100),
+            ("owner", "concise", -1),
+        ):
+            with pytest.raises(sqlite3.IntegrityError):
+                database.execute(
+                    "INSERT INTO native_owner_preferences VALUES (?, ?, ?)",
+                    (scope, style, updated_at),
+                )
