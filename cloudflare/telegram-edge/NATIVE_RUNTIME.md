@@ -99,3 +99,8 @@ The production Worker now has the Workers AI binding, the verified webhook URL v
 The current production Worker uses the native runtime and preserves the existing D1/secret bindings across version uploads. Apply only new additive migrations after a verified backup and schema preflight.
 
 A successful repository test or Worker readiness response alone is not end-to-end acceptance.
+
+
+## Owner-only Bot API settings report
+
+The `/botsettings` command calls only Telegram `getMe` and renders a bounded, sanitized BotFullInfo readout for the configured owner in a private chat. It does not call `setMySettings`, change group/privacy permissions, alter webhook subscriptions, or modify Callback Query Mode. Unknown fields are shown as unavailable rather than guessed. The command appears in the owner-only Bot command menu.
