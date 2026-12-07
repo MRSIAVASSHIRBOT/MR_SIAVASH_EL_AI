@@ -535,6 +535,79 @@ test("stop command is scoped to the requesting Telegram account", async () => {
   assert.ok(sent[0].includes("پاسخ فعالی"));
 });
 
+test("owner translation command uses the selected AI model and returns a rich result", async () => {
+  const db = new MemoryD1();
+  const calls = [];
+  let modelInput = null;
+  const result = await handleNativeTelegramUpdate(environment(db), update("/translate English | سلام دنیا"), {
+    runAI: async (_env, _model, input) => {
+      modelInput = input;
+      return { response: "Hello world" };
+    },
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "text_operation_completed");
+  assert.match(modelInput.messages[0].content, /translation engine/);
+  assert.match(modelInput.messages[1].content, /Target language: English/);
+  assert.match(calls.find(item => item.method === "sendRichMessage").params.rich_message.html, /Hello world/);
+  assert.equal(db.messages.length, 0);
+  assert.equal(db.generationState.get("owner").status, "completed");
+});
+
+test("owner summarization command preserves a planning-only, bounded text operation", async () => {
+  const db = new MemoryD1();
+  const calls = [];
+  let modelInput = null;
+  const result = await handleNativeTelegramUpdate(environment(db), update("/summarize متن طولانی برای خلاصه‌سازی"), {
+    runAI: async (_env, _model, input) => {
+      modelInput = input;
+      return { response: "• نکتهٔ اصلی" };
+    },
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "text_operation_completed");
+  assert.match(modelInput.messages[0].content, /summarization engine/);
+  assert.match(modelInput.messages[1].content, /متن طولانی برای خلاصه‌سازی/);
+  assert.match(calls.find(item => item.method === "sendRichMessage").params.rich_message.html, /نکتهٔ اصلی/);
+  assert.equal(db.messages.length, 0);
+});
+
+test("translation and summarization reject malformed or oversized input before AI", async () => {
+  let modelCalls = 0;
+  const db = new MemoryD1();
+  const deps = {
+    runAI: async () => { modelCalls += 1; return { response: "unexpected" }; },
+    sendMessage: async () => {},
+  };
+  const badTranslation = await handleNativeTelegramUpdate(environment(db), update("/translate English سلام"), deps);
+  const badSummary = await handleNativeTelegramUpdate(environment(db), update("/summarize " + "x".repeat(2_001)), deps);
+  assert.equal(badTranslation.status, "invalid_translation_request");
+  assert.equal(badSummary.status, "invalid_summary_request");
+  assert.equal(modelCalls, 0);
+});
+
+test("public users cannot invoke owner translation or summarization commands", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 705,
+    message: {
+      text: "/translate English | private text",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "owner_only");
+  assert.ok(sent[0].includes("فقط برای مالک"));
+});
+
 test("AI streaming sends short-lived rich drafts and persists a final rich message", async () => {
   const calls = [];
   const db = new MemoryD1();
