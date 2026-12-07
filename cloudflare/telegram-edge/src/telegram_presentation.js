@@ -168,7 +168,7 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
       "<p>موضوع‌های مجاز: python، software_engineering، artificial_intelligence، machine_learning، computer_networking، linux، mathematics، astronomy، geography، technical_english. جست‌وجوی URL دلخواه پشتیبانی نمی‌شود.</p>",
       "<h2>📊 نظرسنجی و آزمون</h2>",
       "<p><code>/poll پرسش | گزینه ۱ ; گزینه ۲</code> — نظرسنجی ناشناس با پاسخ تکی.</p>",
-      "<p><code>/quiz پرسش | پاسخ درست ; پاسخ دیگر</code> — آزمون؛ گزینه اول پاسخ درست است.</p>",
+      "<p><code>/quiz پرسش | پاسخ درست ; گزینه دیگر</code> — آزمون؛ گزینه اول پاسخ درست است.</p>",
       "<p>۲ تا ۱۲ گزینه لازم است؛ پرسش حداکثر ۳۰۰ و هر گزینه حداکثر ۱۰۰ واحد UTF-16. نتیجه ارسال نامشخص به‌صورت خودکار تکرار نمی‌شود تا نظرسنجی تکراری ساخته نشود.</p>",
       "<footer>این ابزارها فقط برای مالک و در گفت‌وگوی خصوصی فعال هستند.</footer>",
     ],
