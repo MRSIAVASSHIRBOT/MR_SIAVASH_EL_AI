@@ -37,11 +37,11 @@ def _concrete_path(template: str) -> str:
     return path
 
 
-def test_pinned_hub_contract_is_a_proposed_additive_v1_1_manifest() -> None:
+def test_pinned_hub_contract_is_a_proposed_additive_v1_3_manifest() -> None:
     manifest = _contract()
 
     assert manifest["contract_id"] == "mr-siavash-hybrid-integration"
-    assert manifest["contract_version"] == "1.2.0"
+    assert manifest["contract_version"] == "1.3.0"
     assert manifest["status"] == "proposed"
 
 
@@ -176,3 +176,32 @@ def test_persisted_telegram_plan_contract_declares_provider_and_evidence_routes(
         assert endpoints[route]["auth_mode"] == "paired_bearer"
         assert endpoints[route]["required_scope"] == scope
         assert HubClient._route_template(_concrete_path(route[1])) == route[1]
+
+
+
+def test_agent_catalog_and_local_run_contracts_use_independent_opt_in_scopes():
+    telegram = _contract()["hub_telegram"]
+    endpoints = {
+        (endpoint["method"], endpoint["path"]): endpoint
+        for endpoint in telegram["endpoints"]
+    }
+    registry = endpoints[("GET", "/integrations/telegram/agents")]
+    run = endpoints[("POST", "/integrations/telegram/agents/run")]
+
+    assert registry["auth_mode"] == "paired_bearer"
+    assert registry["required_scope"] == "agents:read"
+    assert "internal instructions" in registry["purpose"]
+    assert run["auth_mode"] == "paired_bearer"
+    assert run["required_scope"] == "agents:run"
+    assert "text.echo" in run["purpose"]
+    assert "external side effects" in run["purpose"]
+    assert "context:assemble" in run["purpose"]
+
+    assert {"agents:read", "agents:run", "context:assemble"} <= set(telegram["scopes"])
+    assert not ({"agents:read", "agents:run"} & set(telegram["default_scopes"]))
+    assert telegram["request_constraints"]["client_scope_update_max_scopes"] == 17
+
+
+def test_agent_routes_use_static_identifier_free_templates():
+    assert HubClient._route_template("/integrations/telegram/agents") == "/integrations/telegram/agents"
+    assert HubClient._route_template("/integrations/telegram/agents/run") == "/integrations/telegram/agents/run"
