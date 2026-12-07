@@ -121,14 +121,14 @@ def render_intent_preview(
     truncated = False
     for line in lines:
         addition = len(line) + (1 if output else 0)
-        if used + addition > max_chars
+        if used + addition > max_chars:
             truncated = True
             break
         output.append(line)
         used += addition
     if truncated:
         suffix = "(ادامهٔ جزئیات به‌دلیل محدودیت طول پیام نمایش داده نشد.)"
-        if used + len(suffix) + 1 <= max_chars
+        if used + len(suffix) + 1 <= max_chars:
             output.append(suffix)
     return "\n".join(output)
 
