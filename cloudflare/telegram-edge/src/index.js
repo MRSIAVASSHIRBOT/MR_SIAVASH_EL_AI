@@ -1932,13 +1932,19 @@ export default {
       return;
     }
     const reminderTick = _event?.cron === "* * * * *";
+    if (reminderTick) {
+      try {
+        await env.DB.prepare("DELETE FROM telegram_audio_transcriptions WHERE expires_at < unixepoch()").run();
+      } catch {
+        console.error(JSON.stringify({ event: "audio_transcription_cleanup_failed" }));
+      }
+    }
     if (!reminderTick) {
       await Promise.all([
         env.DB.prepare("DELETE FROM telegram_processed_updates WHERE state='done' AND processed_at < unixepoch()-604800").run(),
         env.DB.prepare("DELETE FROM telegram_jobs WHERE state='done' AND updated_at < unixepoch()-604800").run(),
         env.DB.prepare("DELETE FROM bridge_nonces WHERE expires_at < unixepoch()").run(),
         env.DB.prepare("DELETE FROM telegram_audio_choices WHERE expires_at < unixepoch()-604800").run(),
-        env.DB.prepare("DELETE FROM telegram_audio_transcriptions WHERE expires_at < unixepoch()").run(),
       ]);
     }
     if (env.TELEGRAM_RUNTIME_MODE === "native") {
