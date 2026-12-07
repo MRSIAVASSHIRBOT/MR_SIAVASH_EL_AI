@@ -3570,8 +3570,8 @@ def test_models_command_rejects_non_integer_count_and_incomplete_capabilities():
             "tool_calling": 1,
         }),
         InvalidHub(count=11, models=invalid_after_display_limit),
-        InvalidHub(models=[{**valid_descriptor, "provider": "local\\nspoof"}]),
-        InvalidHub(models=[{**valid_descriptor, "model": "small\\tspoof"}]),
+        InvalidHub(models=[{**valid_descriptor, "provider": "local\nspoof"}]),
+        InvalidHub(models=[{**valid_descriptor, "model": "small\tspoof"}]),
     ):
         result = asyncio.run(_owner_hub_command(
             "/models",
