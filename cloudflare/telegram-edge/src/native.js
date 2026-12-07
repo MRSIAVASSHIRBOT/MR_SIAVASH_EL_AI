@@ -2039,8 +2039,8 @@ function renderRegisteredToolResult(toolId, result) {
   } else if (toolId === "wikipedia.search") {
     lines = [
       `پژوهش مقدماتی ویکی‌پدیا (${result.language})`,
-      `عبارت جست‌وجو: ${result.query}`,
-      "این نتایج فقط از ویکی‌پدیا هستند؛ صحت آن‌ها مستقل راستی‌آزمایی نشده است.",
+      `موضوع آموزشی: ${result.topic}`,
+      "این مقاله از ویکی‌پدیا بازیابی شده؛ صحت آن مستقل راستی‌آزمایی نشده است.",
     ];
     if (!result.results.length) lines.push("نتیجه‌ای پیدا نشد.");
     result.results.forEach((item, index) => {
@@ -2063,6 +2063,8 @@ async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
       `Tool Registry ${TOOL_REGISTRY_VERSION}`,
       "فقط ابزارهای ثبت‌شده و allowlist‌شده قابل اجرا هستند.",
       "هیچ ابزار تغییردهندهٔ وضعیت یا دارای اثر بیرونی در این رجیستری وجود ندارد.",
+      "پژوهش فقط از موضوع‌های آموزشی منتخب انجام می‌شود و شناسهٔ موضوع به ویکی‌پدیا ارسال می‌شود.",
+      "موضوع‌ها: python، software_engineering، artificial_intelligence، machine_learning، computer_networking، linux، mathematics، astronomy، geography، technical_english",
       "",
       ...listRegisteredTools().map(tool => `• ${tool.id} — ${tool.title} [${tool.effects}]`),
       "",
@@ -2081,9 +2083,9 @@ async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
   if (command === "/research") {
     const separator = body.indexOf("|");
     const language = separator > 0 ? body.slice(0, separator).trim().toLowerCase() : "fa";
-    const query = separator > 0 ? body.slice(separator + 1).trim() : body;
+    const topic = separator > 0 ? body.slice(separator + 1).trim() : body;
     toolId = "wikipedia.search";
-    input = { language, query };
+    input = { language, topic };
   } else if (command === "/calc") {
     toolId = "calculator.evaluate";
     input = { expression: body };
@@ -2129,7 +2131,8 @@ async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
       calculator_result_out_of_range: "نتیجه خارج از محدودهٔ امن است.",
       text_input_invalid: "متن باید حداکثر ۱۸۰۰ نویسه باشد.",
       json_input_invalid: "JSON ورودی خالی یا بیش از حد طولانی است.",
-      research_input_invalid: "روش استفاده: /research fa | موضوع (زبان‌های fa، en، de، fr، es)",
+      research_input_invalid: "روش استفاده: /research fa | python (زبان‌های fa، en، de، fr، es)",
+      research_topic_not_allowed: "این شناسه در فهرست موضوع‌های پژوهشی مجاز نیست؛ /tools-local را ببین.",
       research_provider_unavailable: "سرویس پژوهش در دسترس نیست؛ بعداً دوباره تلاش کن.",
       research_response_invalid: "پاسخ سرویس پژوهش معتبر نبود.",
       tool_input_invalid: "ساختار ورودی ابزار معتبر نیست.",
