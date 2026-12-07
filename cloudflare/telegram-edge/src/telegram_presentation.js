@@ -13,7 +13,7 @@ function safeNumber(value) {
 
 export function buildDashboardWidgetHtml(isOwner = false) {
   const ownerPanel = isOwner
-    ? '<section class="owner"><div class="section-title"><span>⚙️</span><div><b>فضای اختصاصی مالک</b><small>میانبرهای خصوصی مدیریت دستیار</small></div></div><div class="chips"><span>/task</span><span>/tasks</span><span>/memory</span><span>/remind</span><span>/session</span><span>/model</span><span>/intent</span></div><button class="owner-action" data-action="owner">بازکردن راهنمای فرمان‌های مالک <span>←</span></button></section>'
+    ? '<section class="owner"><div class="section-title"><span>⚙️</span><div><b>فضای اختصاصی مالک</b><small>میانبرهای خصوصی مدیریت دستیار</small></div></div><div class="chips"><span>/task</span><span>/tasks</span><span>/memory</span><span>/remind</span><span>/session</span><span>/model</span><span>/persona</span><span>/intent</span></div><button class="owner-action" data-action="owner">بازکردن راهنمای فرمان‌های مالک <span>←</span></button></section>'
     : "";
   return [
     '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>',
@@ -73,7 +73,7 @@ export function buildDashboardFallbackHtml(isOwner = false) {
     sections.push(
       "<h2>⚙️ فضای اختصاصی مالک</h2>",
       "<p><code>/task</code>، <code>/tasks</code> و <code>/done ID</code> — مدیریت وظایف</p><p><code>/memory</code>، <code>/memories</code> و <code>/forget ID</code> — یادداشت‌های رمزگذاری‌شده</p><p><code>/remind</code>، <code>/reminders</code> و <code>/cancelremind ID</code> — یادآوری‌ها</p>",
-      "<p><code>/model</code> و <code>/session</code> — مدل و نشست گفت‌وگو</p><p><code>/intent</code> — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
+      "<p><code>/model</code> و <code>/session</code> — مدل و نشست گفت‌وگو</p><p><code>/persona</code> — سبک پاسخ‌گویی خصوصی مالک (balanced، concise، technical)</p><p><code>/intent</code> — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
       "<p><code>/translate</code>، <code>/summarize</code> و <code>/research</code> — ابزارهای متن و پژوهش</p><p><code>/tools_local</code>، <code>/calc</code>، <code>/textstats</code> و <code>/jsoncheck</code> — ابزارهای مجاز</p><p><code>/poll</code> و <code>/quiz</code> — نظرسنجی و آزمون خصوصی</p>",
       "<blockquote>🔒 این فرمان‌ها فقط در گفت‌وگوی خصوصی مالک قابل استفاده‌اند.</blockquote>",
     );
