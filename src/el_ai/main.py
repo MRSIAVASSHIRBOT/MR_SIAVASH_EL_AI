@@ -2267,7 +2267,6 @@ PUBLIC_BOT_COMMANDS = (
     {"command": "irnid", "description": "اعتبارسنجی رقم کنترلی کد ملی"},
     {"command": "zipinfo", "description": "گزارش امن محتوای فایل ZIP"},
     {"command": "pdfcompress", "description": "فشرده‌سازی فایل PDF پیوست‌شده"},
-    {"command": "analyze", "description": "استخراج و تحلیل امن متن فایل PDF، تصویر، ZIP و UTF-8"},
     {"command": "ocr", "description": "استخراج متن فارسی و انگلیسی از تصویر"},
     {"command": "qr", "description": "خواندن QR و بارکد از تصویر"},
     {"command": "gray", "description": "تبدیل تصویر به خاکستری"},
@@ -2284,6 +2283,7 @@ PUBLIC_BOT_COMMANDS = (
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
+    {"command": "analyze", "description": "استخراج و تحلیل امن متن فایل PDF، تصویر، ZIP و UTF-8"},
     {"command": "owner", "description": "بررسی دسترسی مالک"},
     {"command": "doctor", "description": "بررسی امن تنظیمات و آمادگی اجرا"},
     {"command": "pairinfo", "description": "شناسه اتصال امن Hub"},
