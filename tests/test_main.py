@@ -43,8 +43,21 @@ from el_ai.telegram.delivery import DeliveryStore
 from el_ai.telegram.pomodoro import PomodoroStore
 from el_ai.telegram.reminders import ReminderStore
 from el_ai.telegram.access import AccessController
-from el_ai.telegram.conversations import ConversationStore
+from el_ai.telegram.conversations import ConversationStore as BaseConversationStore
 
+class _StaticConversationKeyProvider:
+    def __init__(self):
+        self.key = b"conversation-test-key-32-bytes!!"
+
+    def get_existing_key(self):
+        return self.key
+
+    def get_or_create_key(self):
+        return self.key
+
+
+def _conversation_store(path):
+    return BaseConversationStore(path, key_provider=_StaticConversationKeyProvider())
 
 def _settings(
     *,
@@ -2903,7 +2916,7 @@ def test_cloudflare_bridge_rejects_malformed_audio_profile_before_download(tmp_p
 
 def test_owner_session_command_is_private_and_requires_explicit_consent(tmp_path):
     access = AccessController(frozenset({123}), public_enabled=True, rate_limit=20)
-    store = ConversationStore(tmp_path / "sessions.json")
+    store = _conversation_store(tmp_path / "sessions.json")
 
     denied = _owner_session_command(store, access, 456, "/session enable")
     assert "فقط برای مالک" in denied
@@ -2916,7 +2929,7 @@ def test_owner_session_command_is_private_and_requires_explicit_consent(tmp_path
 
 def test_site_exchange_history_is_owner_only_and_store_opt_in_gated(tmp_path):
     access = AccessController(frozenset({123}), public_enabled=True, rate_limit=20)
-    store = ConversationStore(tmp_path / "sessions.json")
+    store = _conversation_store(tmp_path / "sessions.json")
 
     _record_site_exchange(
         store,
