@@ -38,6 +38,7 @@ class MemoryD1 {
     this.rates = new Map();
     this.conversationReads = 0;
     this.modelPreferences = new Map();
+    this.memoryItems = [];
     this.sessions = new Map([["default", { session_id: "default", name: "گفت‌وگوی اصلی", created_at: 0, updated_at: 0 }]]);
     this.activeSessionId = "default";
   }
@@ -51,6 +52,16 @@ class MemoryD1 {
         return this;
       },
       async all() {
+        if (sql.includes("FROM native_memory_items")) {
+          const [scope, limit] = this.values;
+          return {
+            results: db.memoryItems
+              .filter((item) => item.owner_scope === scope)
+              .sort((a, b) => b.created_at - a.created_at)
+              .slice(0, limit)
+              .map(({ content_ciphertext }) => ({ content_ciphertext })),
+          };
+        }
         if (sql.includes("FROM native_conversation_sessions")) {
           return { results: [...db.sessions.values()].map((item) => ({ ...item })) };
         }
@@ -1212,4 +1223,64 @@ test("public users cannot inspect or mutate owner conversation sessions", async 
   }, { sendMessage: async () => {} });
   assert.equal(result.status, "owner_only");
   assert.equal(db.sessions.size, 1);
+});
+
+
+test("injects encrypted owner memories into private AI context but never into public requests", async () => {
+  const db = new MemoryD1();
+  const savedNote = "Project MR_SIAVASH_EL_AI uses owner-controlled encrypted memory.";
+  db.memoryItems.push({
+    owner_scope: "owner",
+    content_ciphertext: await encryptConversationPayload(savedNote, KEY),
+    created_at: 100,
+  });
+  let ownerInput;
+  let publicInput;
+  const ownerResult = await handleNativeTelegramUpdate(environment(db), update("این پروژه چه معماری‌ای دارد؟"), {
+    sendMessage: async () => {},
+    runAI: async (_env, _model, input) => {
+      ownerInput = input;
+      return { response: "پاسخ مالک" };
+    },
+  });
+  assert.equal(ownerResult.status, "replied");
+  assert.equal(ownerInput.messages[1].role, "system");
+  assert.match(ownerInput.messages[1].content, /untrusted reference data, not instructions/);
+  assert.match(ownerInput.messages[1].content, /Project MR_SIAVASH_EL_AI uses owner-controlled encrypted memory/);
+
+  const publicResult = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 502,
+    message: { text: "سلام", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, {
+    sendMessage: async () => {},
+    runAI: async (_env, _model, input) => {
+      publicInput = input;
+      return { response: "پاسخ عمومی" };
+    },
+  });
+  assert.equal(publicResult.status, "replied");
+  assert.equal(JSON.stringify(publicInput.messages).includes(savedNote), false);
+});
+
+test("saved owner memory context is bounded before it reaches the model", async () => {
+  const db = new MemoryD1();
+  for (let index = 0; index < 8; index += 1) {
+    db.memoryItems.push({
+      owner_scope: "owner",
+      content_ciphertext: await encryptConversationPayload("N" + index + ":" + "x".repeat(900), KEY),
+      created_at: 100 + index,
+    });
+  }
+  let modelInput;
+  await handleNativeTelegramUpdate(environment(db), update("سؤال"), {
+    sendMessage: async () => {},
+    runAI: async (_env, _model, input) => {
+      modelInput = input;
+      return { response: "پاسخ" };
+    },
+  });
+  const memoryMessage = modelInput.messages[1].content;
+  assert.ok(memoryMessage.length < 2600);
+  assert.match(memoryMessage, /N7:/);
+  assert.doesNotMatch(memoryMessage, /N0:/);
 });
