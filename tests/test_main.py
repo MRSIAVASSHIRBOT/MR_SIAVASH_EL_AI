@@ -608,6 +608,8 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
         "profile", "achievements", "leaderboard", "export",
     }
     assert {"analytics", "export", "videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
+    assert "analyze" in owner_names
+    assert "analyze" not in public_names
 
 
 def test_command_menu_registration_continues_after_one_owner_scope_failure():

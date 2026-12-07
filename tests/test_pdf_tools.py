@@ -95,3 +95,28 @@ def test_merge_rejects_too_many_or_too_few_documents():
         merge_pdfs((_make_pdf(),))
     with pytest.raises(PdfToolError):
         merge_pdfs(tuple(_make_pdf() for _ in range(11)))
+
+
+def test_extract_pdf_text_is_bounded_and_reports_page_numbers(monkeypatch):
+    from types import SimpleNamespace
+    from el_ai.telegram import pdf_tools
+
+    class FakePage:
+        def __init__(self, value):
+            self.value = value
+
+        def extract_text(self):
+            return self.value
+
+    fake_reader = SimpleNamespace(
+        pages=[FakePage("صفحه اول"), FakePage("صفحه دوم"), FakePage("صفحه سوم")]
+    )
+    monkeypatch.setattr(pdf_tools, "_load_pdf", lambda _payload, _limits: fake_reader)
+
+    text, page_count = pdf_tools.extract_pdf_text(b"%PDF-1.7", max_chars=22)
+    assert page_count == 3
+    assert "[صفحهٔ 1]" in text
+    assert len(text) <= 22
+
+    with pytest.raises(ValueError, match="text limit"):
+        pdf_tools.extract_pdf_text(b"%PDF-1.7", max_chars=12_001)

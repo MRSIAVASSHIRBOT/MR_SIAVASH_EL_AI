@@ -23,7 +23,7 @@ from el_ai.telegram.image_tools import (
     gif_to_animated_webp,
     rotate_image,
 )
-from el_ai.telegram.pdf_tools import PdfToolError, compress_pdf
+from el_ai.telegram.pdf_tools import PdfToolError, compress_pdf, extract_pdf_text
 from el_ai.media.spatial_audio import (
     HRTFConfig,
     SpatialAudioConfig,
@@ -35,13 +35,15 @@ from el_ai.media.spatial_audio import (
 MAX_TELEGRAM_DOWNLOAD_BYTES = 20_000_000
 MAX_ZIP_ENTRIES_SHOWN = 18
 MAX_BARCODE_TEXT_CHARS = 1000
+MAX_ANALYSIS_TEXT_CHARS = 3_500
+MAX_TEXT_ATTACHMENT_BYTES = 1_000_000
 _SPATIAL_AUDIO_PRESETS = {
     "3d": (12.0, 0.08, "سه‌بعدی"),
     "8d": (6.0, 0.22, "هشت‌بعدی"),
 }
 _SUPPORTED_COMMANDS = frozenset({
     "/zipinfo", "/pdfcompress", "/ocr", "/qr", "/gray", "/blur",
-    "/sharpen", "/rotate", "/webp", "/spatial",
+    "/sharpen", "/rotate", "/webp", "/spatial", "/analyze",
 })
 
 
@@ -75,6 +77,20 @@ def identify_attachment(payload: bytes) -> str | None:
         return "gif"
     if len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP":
         return "webp"
+    if len(payload) <= MAX_TEXT_ATTACHMENT_BYTES:
+        try:
+            decoded = payload.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            decoded = ""
+        if (
+            decoded.strip()
+            and "\\x00" not in decoded
+            and all(
+                character in "\n\r\t" or ord(character) >= 32 and ord(character) != 127
+                for character in decoded
+            )
+        ):
+            return "text"
     return None
 
 
@@ -341,6 +357,67 @@ def process_attachment_bytes(
             output,
             filename=f"spatial-{update_id}.wav",
             caption="نسخهٔ Stereo فضایی · WAV",
+        )
+
+    if command == "/analyze":
+        if kind == "pdf":
+            try:
+                extracted, page_count = extract_pdf_text(
+                    payload, max_chars=MAX_ANALYSIS_TEXT_CHARS
+                )
+            except PdfToolError:
+                return AttachmentProcessingResult(
+                    message="ساختار PDF معتبر یا قابل‌استخراج نیست؛ فایل رمزگذاری‌شده یا دارای محتوای فعال پذیرفته نمی‌شود."
+                )
+            if not extracted.strip():
+                return AttachmentProcessingResult(
+                    message=f"PDF معتبر است و {page_count} صفحه دارد، اما متن قابل‌استخراجی پیدا نشد. احتمالاً سند اسکن‌شده است و OCR مستقیم PDF در این مسیر فعال نیست."
+                )
+            suffix = "\n\n(متن برای رعایت سقف پیام محدود شده است.)" if len(extracted) >= MAX_ANALYSIS_TEXT_CHARS else ""
+            return AttachmentProcessingResult(
+                message=f"گزارش استخراج PDF\nتعداد صفحات: {page_count}\nمتن استخراج‌شده:\n{extracted}{suffix}"
+            )
+        if kind in {"png", "jpeg", "gif", "webp"}:
+            try:
+                extracted = extract_text_ocr(payload, languages="fas+eng")
+            except OcrNotConfigured:
+                return AttachmentProcessingResult(
+                    message="OCR در این runtime آماده نیست؛ نصب Tesseract و داده‌های زبان فارسی/انگلیسی لازم است."
+                )
+            except ImageToolError:
+                return AttachmentProcessingResult(
+                    message="تصویر معتبر نیست یا از محدودیت‌های امن OCR عبور کرده است."
+                )
+            if not extracted:
+                return AttachmentProcessingResult(message="متنی برای استخراج از تصویر پیدا نشد.")
+            return AttachmentProcessingResult(
+                message="گزارش استخراج تصویر (OCR)\n" + extracted[:MAX_ANALYSIS_TEXT_CHARS]
+            )
+        if kind == "text":
+            try:
+                extracted = payload.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                return AttachmentProcessingResult(message="فایل متنی UTF-8 معتبر نیست.")
+            cleaned = "".join(
+                character for character in extracted
+                if character in "\n\r\t" or ord(character) >= 32 and ord(character) != 127
+            ).strip()
+            if not cleaned:
+                return AttachmentProcessingResult(message="فایل متنی خالی است.")
+            clipped = cleaned[:MAX_ANALYSIS_TEXT_CHARS]
+            suffix = "\n\n(ادامهٔ متن به‌دلیل محدودیت طول نمایش داده نشد.)" if len(cleaned) > len(clipped) else ""
+            return AttachmentProcessingResult(
+                message=f"گزارش فایل متنی\nحجم: {len(payload):,} بایت\nتعداد نویسه: {len(cleaned):,}\nمتن:\n{clipped}{suffix}"
+            )
+        if kind == "zip":
+            try:
+                return AttachmentProcessingResult(message=_zip_summary(payload))
+            except ArchiveToolError:
+                return AttachmentProcessingResult(
+                    message="ساختار ZIP معتبر نیست یا از محدودیت‌های امنیتی پردازش خارج است."
+                )
+        return AttachmentProcessingResult(
+            message="تحلیل محتوایی این قالب هنوز پشتیبانی نمی‌شود. قالب‌های فعلی تحلیل: PDF متنی، تصویر دارای متن، فایل UTF-8 و ZIP."
         )
 
     if command == "/zipinfo" or (command is None and kind == "zip"):

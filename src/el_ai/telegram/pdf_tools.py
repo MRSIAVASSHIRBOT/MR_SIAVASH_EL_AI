@@ -190,3 +190,43 @@ def compress_pdf(
     except Exception as exc:
         raise PdfToolError("PDF content streams could not be compressed") from exc
     return _write_pdf(writer, limits)
+
+
+MAX_PDF_EXTRACTED_TEXT_CHARS = 12_000
+
+
+def extract_pdf_text(
+    payload: bytes,
+    *,
+    limits: PdfLimits = DEFAULT_PDF_LIMITS,
+    max_chars: int = MAX_PDF_EXTRACTED_TEXT_CHARS,
+) -> tuple[str, int]:
+    """Extract bounded text from a validated PDF without executing embedded content."""
+    if (
+        isinstance(max_chars, bool)
+        or not isinstance(max_chars, int)
+        or not 1 <= max_chars <= MAX_PDF_EXTRACTED_TEXT_CHARS
+    ):
+        raise ValueError("PDF extraction text limit is invalid")
+    reader = _load_pdf(payload, limits)
+    page_count = len(reader.pages)
+    chunks: list[str] = []
+    remaining = max_chars
+    for page_number, page in enumerate(reader.pages, start=1):
+        if remaining <= 0:
+            break
+        try:
+            extracted = page.extract_text() or ""
+        except Exception as exc:
+            raise PdfToolError("PDF page text could not be extracted") from exc
+        cleaned = "".join(
+            character for character in extracted
+            if character in "\n\t" or ord(character) >= 32 and ord(character) != 127
+        )
+        if not cleaned.strip():
+            continue
+        chunk = f"[صفحهٔ {page_number}]\n{cleaned.strip()}"
+        chunk = chunk[:remaining]
+        chunks.append(chunk)
+        remaining -= len(chunk) + 2
+    return "\n\n".join(chunks), page_count

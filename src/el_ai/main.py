@@ -2283,6 +2283,7 @@ PUBLIC_BOT_COMMANDS = (
 )
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
+    {"command": "analyze", "description": "استخراج و تحلیل امن متن فایل PDF، تصویر، ZIP و UTF-8"},
     {"command": "owner", "description": "بررسی دسترسی مالک"},
     {"command": "doctor", "description": "بررسی امن تنظیمات و آمادگی اجرا"},
     {"command": "pairinfo", "description": "شناسه اتصال امن Hub"},

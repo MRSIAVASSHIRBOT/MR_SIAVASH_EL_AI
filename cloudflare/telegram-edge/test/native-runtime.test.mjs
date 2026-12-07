@@ -42,6 +42,7 @@ class MemoryD1 {
     this.memoryItems = [];
     this.sessions = new Map([["default", { session_id: "default", name: "گفت‌وگوی اصلی", created_at: 0, updated_at: 0 }]]);
     this.activeSessionId = "default";
+    this.generationState = new Map();
   }
 
   prepare(sql) {
@@ -95,6 +96,11 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("FROM native_generation_state")) {
+          const [scope] = this.values;
+          const row = db.generationState.get(scope);
+          return row ? { ...row } : null;
+        }
         if (sql.includes("SELECT active_session_id FROM native_owner_session_state")) {
           return { active_session_id: db.activeSessionId };
         }
@@ -155,6 +161,29 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_generation_state")) {
+          const [owner_scope, active_update_id, chat_id, updated_at] = this.values;
+          db.generationState.set(owner_scope, {
+            owner_scope, active_update_id, chat_id, status: "running", updated_at,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("UPDATE native_generation_state SET status = 'cancelled'")) {
+          const [updated_at, owner_scope, chat_id] = this.values;
+          const row = db.generationState.get(owner_scope);
+          if (!row || row.chat_id !== chat_id || row.status !== "running") return { meta: { changes: 0 } };
+          row.status = "cancelled";
+          row.updated_at = updated_at;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("UPDATE native_generation_state SET status = ?")) {
+          const [status, updated_at, owner_scope, update_id] = this.values;
+          const row = db.generationState.get(owner_scope);
+          if (!row || row.active_update_id !== update_id || row.status !== "running") return { meta: { changes: 0 } };
+          row.status = status;
+          row.updated_at = updated_at;
+          return { meta: { changes: 1 } };
+        }
         if (sql.includes("INSERT INTO native_conversation_sessions")) {
           const [session_id, owner_scope, name, created_at, updated_at] = this.values;
           if ([...db.sessions.values()].some((item) => item.name.toLowerCase() === name.toLowerCase())) throw new Error("duplicate session name");
@@ -175,6 +204,9 @@ class MemoryD1 {
           item.name = name;
           item.updated_at = updated_at;
           return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_generation_state")) {
+          return { meta: { changes: 0 } };
         }
         if (sql.includes("DELETE FROM native_conversation_sessions")) {
           const [owner_scope, session_id] = this.values;
@@ -436,6 +468,144 @@ test("dashboard widget adds widget_query without dropping pending webhook update
   assert.ok(setWebhook.params.allowed_updates.includes("widget_query"));
   assert.ok(setWebhook.params.allowed_updates.includes("message"));
   assert.equal(setWebhook.params.drop_pending_updates, false);
+});
+
+test("owner can stop an in-flight AI stream without saving a partial answer", async () => {
+  const calls = [];
+  const db = new MemoryD1();
+  let streamCancelled = false;
+  let stopResult = null;
+  const stream = new ReadableStream({
+    pull() {
+      return new Promise(() => {});
+    },
+    cancel() {
+      streamCancelled = true;
+    },
+  });
+  const env = environment(db);
+  const deps = {
+    runAIStream: async () => stream,
+    waitForGenerationPoll: async () => {
+      if (stopResult === null) {
+        stopResult = await handleNativeTelegramUpdate(env, {
+          ...update("/stop"),
+          update_id: 502,
+        }, {
+          sendMessage: async (_env, _chatId, text) => calls.push(text),
+        });
+      }
+    },
+    sendMessage: async (_env, _chatId, text) => calls.push(text),
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  };
+
+  const result = await handleNativeTelegramUpdate(env, update("یک پاسخ طولانی تولید کن"), deps);
+
+  assert.equal(stopResult.status, "generation_stop_requested");
+  assert.equal(result.status, "generation_cancelled");
+  assert.equal(streamCancelled, true);
+  assert.equal(db.messages.length, 0);
+  assert.equal(db.generationState.get("owner").status, "cancelled");
+  assert.equal(calls.some(call => call && typeof call === "object" && call.method === "sendRichMessage"), false);
+  assert.ok(calls.some(call => typeof call === "string" && call.includes("تولید پاسخ متوقف شد")));
+});
+
+test("stop command is scoped to the requesting Telegram account", async () => {
+  const db = new MemoryD1();
+  db.generationState.set("owner", {
+    owner_scope: "owner", active_update_id: 501, chat_id: CHAT_ID, status: "running", updated_at: 1,
+  });
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 700,
+    message: {
+      text: "/stop",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "no_active_generation");
+  assert.equal(db.generationState.get("owner").status, "running");
+  assert.ok(sent[0].includes("پاسخ فعالی"));
+});
+
+test("owner translation command uses the selected AI model and returns a rich result", async () => {
+  const db = new MemoryD1();
+  const calls = [];
+  let modelInput = null;
+  const result = await handleNativeTelegramUpdate(environment(db), update("/translate English | سلام دنیا"), {
+    runAI: async (_env, _model, input) => {
+      modelInput = input;
+      return { response: "Hello world" };
+    },
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "text_operation_completed");
+  assert.match(modelInput.messages[0].content, /translation engine/);
+  assert.match(modelInput.messages[1].content, /Target language: English/);
+  assert.match(calls.find(item => item.method === "sendRichMessage").params.rich_message.html, /Hello world/);
+  assert.equal(db.messages.length, 0);
+  assert.equal(db.generationState.get("owner").status, "completed");
+});
+
+test("owner summarization command preserves a planning-only, bounded text operation", async () => {
+  const db = new MemoryD1();
+  const calls = [];
+  let modelInput = null;
+  const result = await handleNativeTelegramUpdate(environment(db), update("/summarize متن طولانی برای خلاصه‌سازی"), {
+    runAI: async (_env, _model, input) => {
+      modelInput = input;
+      return { response: "• نکتهٔ اصلی" };
+    },
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "text_operation_completed");
+  assert.match(modelInput.messages[0].content, /summarization engine/);
+  assert.match(modelInput.messages[1].content, /متن طولانی برای خلاصه‌سازی/);
+  assert.match(calls.find(item => item.method === "sendRichMessage").params.rich_message.html, /نکتهٔ اصلی/);
+  assert.equal(db.messages.length, 0);
+});
+
+test("translation and summarization reject malformed or oversized input before AI", async () => {
+  let modelCalls = 0;
+  const db = new MemoryD1();
+  const deps = {
+    runAI: async () => { modelCalls += 1; return { response: "unexpected" }; },
+    sendMessage: async () => {},
+  };
+  const badTranslation = await handleNativeTelegramUpdate(environment(db), update("/translate English سلام"), deps);
+  const badSummary = await handleNativeTelegramUpdate(environment(db), update("/summarize " + "x".repeat(1_801)), deps);
+  assert.equal(badTranslation.status, "invalid_translation_request");
+  assert.equal(badSummary.status, "invalid_summary_request");
+  assert.equal(modelCalls, 0);
+});
+
+test("public users cannot invoke owner translation or summarization commands", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 705,
+    message: {
+      text: "/translate English | private text",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "owner_only");
+  assert.ok(sent[0].includes("فقط برای مالک"));
 });
 
 test("AI streaming sends short-lived rich drafts and persists a final rich message", async () => {
