@@ -88,6 +88,7 @@ TASK_STATUSES = frozenset({
 OWNER_HUB_COMMANDS = frozenset({
     "/pair", "/doctor", "/hub", "/tools", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
+    "/hubtask", "/hubtasks", "/hubmemory", "/hubcontext", "/hubtodo",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
     "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
@@ -98,7 +99,7 @@ OWNER_HUB_COMMANDS = frozenset({
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
 BRIDGE_OWNER_COMMANDS = frozenset({
-    "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+    "/doctor", "/hub", "/tools", "/tasks", "/todo", "/context", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
     "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -109,6 +110,14 @@ BRIDGE_OWNER_COMMANDS = frozenset({
     "/videoscenestatus", "/videoscenecancel", "/videoscenehistory",
     "/videosceneexport",
 })
+
+HUB_COMMAND_ALIASES = {
+    "/hubtask": "/task",
+    "/hubtasks": "/tasks",
+    "/hubmemory": "/memory",
+    "/hubcontext": "/context",
+    "/hubtodo": "/todo",
+}
 
 BRIDGE_AGENT_COMMANDS = frozenset({"/winstatus", "/wintasks"})
 
@@ -604,7 +613,8 @@ async def _owner_hub_command(
     chat_id: int | None = None,
 ) -> str | None:
     parts = text.strip().split(maxsplit=1)
-    command = parts[0].split("@", 1)[0].lower()
+    raw_command = parts[0].split("@", 1)[0].lower()
+    command = HUB_COMMAND_ALIASES.get(raw_command, raw_command)
     argument = parts[1].strip() if len(parts) > 1 else ""
 
     if command == "/capabilities":
@@ -2294,6 +2304,11 @@ OWNER_BOT_COMMANDS = (
     {"command": "pairinfo", "description": "شناسه اتصال امن Hub"},
     {"command": "pair", "description": "اتصال امن به Hub"},
     {"command": "hub", "description": "وضعیت اتصال Hub"},
+    {"command": "hubtask", "description": "ثبت وظیفه در Hub مرکزی"},
+    {"command": "hubtasks", "description": "فهرست وظایف Hub مرکزی"},
+    {"command": "hubmemory", "description": "جست‌وجو در حافظه Hub مرکزی"},
+    {"command": "hubcontext", "description": "بازیابی زمینه از Hub مرکزی"},
+    {"command": "hubtodo", "description": "فهرست کارهای شخصی Hub مرکزی"},
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
     {"command": "capabilities", "description": "وضعیت رجیستری قابلیت‌های درخواستی EL_AI"},
     {"command": "tasks", "description": "فهرست وظایف"},
