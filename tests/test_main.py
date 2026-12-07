@@ -47,7 +47,7 @@ from el_ai.telegram.conversations import ConversationStore as BaseConversationSt
 
 class _StaticConversationKeyProvider:
     def __init__(self):
-        self.key = b"main-test-conversation-key-32bytes"
+        self.key = b"conversation-test-key-32-bytes!!"
 
     def get_existing_key(self):
         return self.key
