@@ -23,7 +23,7 @@ class _StaticConversationKeyProvider:
 
 
 def _conversation_store(path, *, key=b"conversation-test-key-32-bytes!!", provider=None):
-    return Base_conversation_store(
+    return BaseConversationStore(
         path,
         key_provider=provider or _StaticConversationKeyProvider(key),
     )
