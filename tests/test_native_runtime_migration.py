@@ -32,7 +32,23 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_poll_deliveries",
             "native_public_history_preferences",
             "native_public_conversation_messages",
+            "native_model_preferences",
         }
+
+        model_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_model_preferences)")
+        }
+        assert model_columns == {"owner_scope", "model_id", "updated_at"}
+        database.execute(
+            "INSERT INTO native_model_preferences VALUES (?, ?, ?)",
+            ("owner", "@cf/meta/llama-3.1-8b-instruct", 100),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_model_preferences VALUES (?, ?, ?)",
+                ("other", "@cf/meta/llama-3.1-8b-instruct", 100),
+            )
 
         indexes = {
             row[0]
