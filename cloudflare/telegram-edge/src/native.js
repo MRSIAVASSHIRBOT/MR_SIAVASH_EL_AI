@@ -2064,7 +2064,7 @@ async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
       `Tool Registry ${TOOL_REGISTRY_VERSION}`,
       "فقط ابزارهای ثبت‌شده و allowlist‌شده قابل اجرا هستند.",
       "هیچ ابزار تغییردهندهٔ وضعیت یا دارای اثر بیرونی در این رجیستری وجود ندارد.",
-      "پژوهش فقط از موضوع‌های آموزشی منتخب انجام می‌شود و شناسهٔ موضوع به ویکی‌پدیا ارسال می‌شود.",
+      "پژوهش فقط از موضوع‌های آموزشی منتخب انجام می‌شود و عنوان مقالهٔ متناظر با موضوع انتخابی به ویکی‌پدیا ارسال می‌شود.",
       "موضوع‌ها: python، software_engineering، artificial_intelligence، machine_learning، computer_networking، linux، mathematics، astronomy، geography، technical_english",
       "",
       ...listRegisteredTools().map(tool => `• ${tool.id} — ${tool.title} [${tool.effects}]`),
