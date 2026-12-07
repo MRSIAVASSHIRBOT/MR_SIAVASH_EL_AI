@@ -1,6 +1,6 @@
 # Native Cloudflare runtime
 
-The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default remains the legacy bridge mode until the production release is explicitly approved and verified.
+The production Telegram Worker currently runs with `TELEGRAM_RUNTIME_MODE=native`. The native Worker handles webhook ingress, private chat, Workers AI, native D1 state and the signed local-companion bridge.
 
 ## Required bindings
 
@@ -36,9 +36,9 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 - AES-GCM encrypted conversation, task, note, and reminder content in the dedicated D1 database.
 - Eight-request-per-minute AI limit, bounded input/context/output, and 30-day conversation retention.
 - Reminder delivery runs on a one-minute Cron Trigger and uses a lease plus a no-automatic-retry failure state to avoid duplicate notifications after ambiguous network failures. Daily maintenance remains on the existing 03:17 UTC trigger.
-- No tools, arbitrary code execution, Hub integration, EL_AGENT integration, public chat, or group chat.
+- No arbitrary code execution, public chat, or group chat. The Worker does not hold Hub credentials. A strict allowlist delegates selected owner-only commands to the signed local EL_AI companion; that companion uses the scoped HubClient and OS credential vault. The Hub remains the authority for paired identity, permissions, policy, approvals, Hub tasks and Hub memory. The native Worker's own `/task`, `/tasks`, and `/memory` remain separate local-native features.
 
-Commands outside this slice are explicitly reported as unsupported rather than being forwarded to the legacy bridge.
+Only explicitly allowlisted owner commands are delegated through the encrypted queue and HMAC-authenticated local bridge. Hub-backed task and memory commands have explicit `/hub...` aliases so they cannot be confused with the native D1 commands.
 
 ## Development
 
@@ -54,17 +54,20 @@ npx wrangler dev --config wrangler.native.dev.jsonc
 
 For remote development, create a dedicated development database and test bot first, set the five secret bindings, and use only that local development config with `--remote`. Never use the all-zero placeholder database ID remotely.
 
-## Production release gate
+## Production state and release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Apply every SQL file under `native-migrations/` in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. This includes the additive session migration, which preserves existing conversation rows in the default session. Before each subsequent production release:
+- The production Worker is deployed in native mode with a dedicated `NATIVE_DB` binding and a separate legacy bridge `DB` binding.
+- Native migrations through `0008_tool_audit.sql` are applied to the dedicated native database. Never apply native migrations to the legacy bridge queue database.
+- Worker releases preserve existing AI, D1, plain-text and secret bindings by inheritance. Deploy only the exact CI-verified Git commit and retain the prior Worker version for rollback.
+- The Hub service remains local-first. No paid Render service or public tunnel is part of this deployment. The local EL_AI companion connects to the local Hub API and stores paired credentials in the trusted OS keyring or the configured encrypted credential store.
+- The Worker never receives Hub access or refresh tokens. Owner Hub commands travel through the encrypted D1 queue and the HMAC-authenticated bridge. Hub pairing is opt-in and requires the local Hub and local EL_AI bridge consumer to be running.
 
-1. Verify the exact production Worker name and current deployment version.
-2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
-3. Add `NATIVE_DB` and `AI` bindings plus non-secret runtime/webhook vars while preserving all current secret bindings by inheritance.
-4. Deploy the exact CI-verified commit with `TELEGRAM_RUNTIME_MODE=legacy_bridge` first.
-5. Verify `/health`, `/ready`, the current webhook URL, and legacy bridge routes before switching modes.
-6. Enable native mode only after the new bindings and D1 schema have been read back successfully.
-7. Verify an owner-only private-message round-trip while the PC is offline, and confirm non-owner/group messages are ignored and `/clear` works.
-8. Retain the previous Worker version and legacy bridge mode as rollback.
+Before each subsequent release:
+1. Verify the production Worker name, current deployment version and exact Git commit.
+2. Apply only new additive migrations to the dedicated native D1 database, then read back the table and index definitions.
+3. Upload the exact CI-verified Worker modules while preserving existing bindings.
+4. Deploy the new version and verify 100% traffic, retained bindings and the expected D1 schema.
+5. Verify the bridge queue, signature validation, lease and owner-only routing through automated E2E tests.
+6. Keep the prior Worker version available for rollback.
 
-A successful repository test or Worker readiness response alone is not end-to-end acceptance.
+A successful repository test or Worker deployment alone does not prove a live Hub pairing. Live pairing acceptance requires the owner to start the local Hub and local EL_AI companion, issue a one-time pairing challenge, pair the bot, and verify a scoped Hub request. No Hub pairing is claimed as live until that round-trip is observed.
