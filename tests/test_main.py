@@ -3507,3 +3507,52 @@ def test_models_command_requires_models_read_and_never_renders_invalid_or_execut
         settings=_settings(enabled=True),
     ))
     assert "بدون آرگومان" in usage
+
+
+
+def test_models_command_rejects_non_integer_count_and_incomplete_capabilities():
+    class InvalidHub:
+        def __init__(self, *, count=1, capabilities=None):
+            self.count = count
+            self.capabilities = capabilities or {
+                "text": True,
+                "vision": False,
+                "audio": False,
+                "tool_calling": False,
+            }
+
+        async def list_models(self, _telegram_user_id):
+            return {
+                "contract_version": "telegram_model_catalog.v1",
+                "models": [{
+                    "provider": "local",
+                    "model": "small",
+                    "capabilities": self.capabilities,
+                    "local": True,
+                    "priority": 1,
+                    "declared_available": True,
+                }],
+                "count": self.count,
+                "health_probes_performed": False,
+                "inference_started": False,
+                "selection_changed": False,
+            }
+
+    for hub in (
+        InvalidHub(count=True),
+        InvalidHub(capabilities={"text": True}),
+        InvalidHub(capabilities={
+            "text": True,
+            "vision": False,
+            "audio": False,
+            "tool_calling": 1,
+        }),
+    ):
+        result = asyncio.run(_owner_hub_command(
+            "/models",
+            telegram_user_id=123,
+            update_id=964,
+            hub=hub,
+            settings=_settings(enabled=True),
+        ))
+        assert "کاتالوگ مدل از Hub معتبر نیست" in result
