@@ -3013,13 +3013,44 @@ def _valid_intent_preview_response(provider_mode="local"):
     }
 
 
+def _valid_goal_analysis_response():
+    return {
+        "contract_version": "telegram_goal_analysis.v1",
+        "analysis": {
+            "complexity": "low",
+            "complexity_score": 18,
+            "research_required": False,
+            "tool_use_required": True,
+            "clarification_recommended": False,
+            "information_gaps": [],
+            "reason_codes": ["action_or_capability_signal"],
+            "model_requirements": {
+                "modalities": ["text"],
+                "tool_catalog_needed": True,
+                "provider_selection_needed": True,
+            },
+            "analysis_source": "deterministic_heuristic",
+            "authorization_checked": False,
+            "execution_started": False,
+        },
+        "planning_only": True,
+        "execution_started": False,
+        "tools_executed": False,
+        "permissions_changed": False,
+    }
+
+
 def test_intent_command_uses_owner_hub_preview_without_persisting_or_executing(tmp_path):
     store = TaskPlanStore(tmp_path / "agent-plans.json")
     calls = []
 
     class FakeHub:
+        async def analyze_goal(self, telegram_user_id, goal):
+            calls.append(("preflight", telegram_user_id, goal))
+            return _valid_goal_analysis_response()
+
         async def preview_agent_plan(self, telegram_user_id, goal, *, provider_mode):
-            calls.append((telegram_user_id, goal, provider_mode))
+            calls.append(("plan", telegram_user_id, goal, provider_mode))
             return _valid_intent_preview_response(provider_mode)
 
         async def create_task(self, *_args, **_kwargs):
@@ -3037,7 +3068,8 @@ def test_intent_command_uses_owner_hub_preview_without_persisting_or_executing(t
         task_plans=store,
     ))
 
-    assert calls == [(123, "هدفم ساخت یک ابزار مدیریت یادداشت است", "local")]
+    assert calls == [("preflight", 123, "هدفم ساخت یک ابزار مدیریت یادداشت است"), ("plan", 123, "هدفم ساخت یک ابزار مدیریت یادداشت است", "local")]
+    assert "پیش‌بررسی قطعی هدف" in rendered
     assert "قصد درک‌شده:" in rendered
     assert "محدودیت‌ها:" in rendered
     assert "هیچ Task یا ابزاری اجرا نشده است" in rendered
@@ -3051,8 +3083,12 @@ def test_intent_command_requires_explicit_remote_mode_and_warns_about_cost(tmp_p
     calls = []
 
     class FakeHub:
+        async def analyze_goal(self, telegram_user_id, goal):
+            calls.append(("preflight", telegram_user_id, goal))
+            return _valid_goal_analysis_response()
+
         async def preview_agent_plan(self, telegram_user_id, goal, *, provider_mode):
-            calls.append((telegram_user_id, goal, provider_mode))
+            calls.append(("plan", telegram_user_id, goal, provider_mode))
             return _valid_intent_preview_response(provider_mode)
 
     rendered = asyncio.run(_owner_hub_command(
@@ -3064,7 +3100,8 @@ def test_intent_command_requires_explicit_remote_mode_and_warns_about_cost(tmp_p
         task_plans=TaskPlanStore(tmp_path / "agent-plans.json"),
     ))
 
-    assert calls == [(123, "ساخت یک ابزار", "remote")]
+    assert calls == [("preflight", 123, "ساخت یک ابزار"), ("plan", 123, "ساخت یک ابزار", "remote")]
+    assert "پیش‌بررسی قطعی هدف" in rendered
     assert "حالت remote انتخاب شده است" in rendered
     assert "ممکن است هزینهٔ ارائه‌دهنده اعمال شود" in rendered
 

@@ -33,6 +33,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/status",
     "/integrations/telegram/tools",
     "/integrations/telegram/agent/plan-preview",
+    "/integrations/telegram/agent/work-orders/analyze",
     "/integrations/telegram/agent/plans",
     "/integrations/telegram/tasks",
     "/integrations/telegram/todos",
@@ -1233,6 +1234,19 @@ class HubClient:
             "/integrations/telegram/memory/validate/preview",
             telegram_user_id,
             {"limit": limit, "similarity_threshold": similarity_threshold},
+        )
+
+    async def analyze_goal(
+        self, telegram_user_id: int, goal: str
+    ) -> dict[str, object]:
+        """Run HUB's deterministic read-only goal preflight for one bounded goal."""
+        if not isinstance(goal, str) or not goal.strip() or len(goal) > 1_000:
+            raise ValueError("Goal analysis input must contain 1 to 1000 characters")
+        return await self._authorized(
+            "POST",
+            "/integrations/telegram/agent/work-orders/analyze",
+            telegram_user_id,
+            {"goal": goal.strip()},
         )
 
     async def preview_agent_plan(
