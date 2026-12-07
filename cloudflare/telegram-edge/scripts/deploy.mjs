@@ -1,4 +1,5 @@
 import { assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
+import { assertNativeBusinessTable, assertNativeCoreSchema, findNativeDatabaseBinding } from "./native-business-schema.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ const expectedBindings = [
   ["NATIVE_DB", "d1"],
   ["QUEUE_ENCRYPTION_KEY", "secret_text"],
   ["TELEGRAM_BOT_TOKEN", "secret_text"],
+  ["TELEGRAM_BUSINESS_UPDATES_ENABLED", "plain_text"],
   ["TELEGRAM_RUNTIME_MODE", "plain_text"],
   ["TELEGRAM_WEBHOOK_SECRET", "secret_text"],
   ["TELEGRAM_WEBHOOK_URL", "plain_text"],
@@ -58,10 +60,13 @@ async function api(method, path, body) {
 function bindingInventory(bindings) {
   return (bindings || []).map(({ name, type }) => [name, type].join(":")).sort();
 }
-function assertBindings(bindings, label) {
+function assertBindings(bindings, label, expectedInventories = [expectedBindings]) {
   const actual = bindingInventory(bindings);
-  const expected = expectedBindings.map(([name, type]) => `${name}:${type}`).sort();
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+  const matches = expectedInventories.some((expectedPairs) => {
+    const expected = expectedPairs.map(([name, type]) => `${name}:${type}`).sort();
+    return JSON.stringify(actual) === JSON.stringify(expected);
+  });
+  if (!matches) {
     throw new Error(`${label}: Worker binding inventory changed; deployment stopped safely.`);
   }
 }
@@ -75,7 +80,9 @@ function activeVersion(deployments) {
 }
 
 const settingsBefore = await api("GET", `${basePath}/settings`);
-assertBindings(settingsBefore.bindings, "Pre-deploy check");
+const preBusinessBindings = expectedBindings.filter(([name]) => name !== "TELEGRAM_BUSINESS_UPDATES_ENABLED");
+assertBindings(settingsBefore.bindings, "Pre-deploy check", [preBusinessBindings, expectedBindings]);
+const observabilityBefore = JSON.stringify(settingsBefore.observability || null);
 
 // File-bridge routes select the durable output receipt columns. Never upload
 // or promote a Worker until the exact queue D1 database has the additive schema.
@@ -86,6 +93,57 @@ const queueSchema = await api(
   { sql: "PRAGMA table_info(telegram_jobs)" },
 );
 assertTelegramJobFileSchema(queueSchema);
+
+// Native Business schema belongs only to NATIVE_DB. Never run this additive
+// migration against DB, which remains the independent legacy file-bridge store.
+const nativeDatabaseId = findNativeDatabaseBinding(settingsBefore.bindings);
+const nativeDatabase = await api(
+  "GET",
+  `/accounts/${accountId}/d1/database/${nativeDatabaseId}`,
+);
+if (nativeDatabase?.name !== "mr-siavash-el-ai-native-state") {
+  throw new Error("NATIVE_DB does not resolve to the expected EL_AI Native database; deployment stopped safely.");
+}
+const nativeBookmark = await api(
+  "GET",
+  `/accounts/${accountId}/d1/database/${nativeDatabaseId}/time_travel/bookmark`,
+);
+if (typeof nativeBookmark?.bookmark !== "string" || !nativeBookmark.bookmark) {
+  throw new Error("Could not capture a pre-migration NATIVE_DB bookmark; deployment stopped safely.");
+}
+const nativeCoreSchema = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${nativeDatabaseId}/query`,
+  { sql: "PRAGMA table_info(native_owner_preferences)" },
+);
+assertNativeCoreSchema(nativeCoreSchema);
+
+const businessMigrationSql = readFileSync(resolve("native-migrations/0010_telegram_business.sql"), "utf8");
+if (!businessMigrationSql.trim()) throw new Error("Native Business migration is empty.");
+const migrationResult = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${nativeDatabaseId}/query`,
+  { sql: businessMigrationSql },
+);
+if (!Array.isArray(migrationResult) || migrationResult.some((statement) => statement?.success !== true)) {
+  throw new Error("Native Business migration did not complete successfully; Worker deployment stopped safely.");
+}
+const businessTables = [
+  "native_business_connections",
+  "native_business_auto_reply_preferences",
+  "native_business_auto_reply_attempts",
+  "native_business_reply_drafts",
+  "native_business_quick_replies",
+];
+for (const tableName of businessTables) {
+  const columns = await api(
+    "POST",
+    `/accounts/${accountId}/d1/database/${nativeDatabaseId}/query`,
+    { sql: "PRAGMA table_info(" + tableName + ")" },
+  );
+  assertNativeBusinessTable(tableName, columns);
+}
+console.log("Native Business migration 0010 applied and verified on NATIVE_DB; the pre-migration time-travel bookmark was captured.");
 
 const schedulesBefore = await api("GET", `${basePath}/schedules`);
 const cronBefore = (schedulesBefore.schedules || []).map((item) => item.cron).sort();
@@ -112,6 +170,7 @@ try {
     compatibility_flags: [],
     usage_model: "standard",
     keep_bindings: keepBindingTypes,
+    bindings: [{ name: "TELEGRAM_BUSINESS_UPDATES_ENABLED", type: "plain_text", text: "true" }],
     annotations: {
       "workers/commit_sha": commitSha,
       "workers/repository_url": "https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI",
