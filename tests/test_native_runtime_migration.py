@@ -36,6 +36,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_conversation_sessions",
             "native_owner_session_state",
             "native_generation_state",
+            "native_tool_audit",
         }
 
         conversation_columns = {
@@ -75,6 +76,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_public_conversation_scope_created",
             "idx_native_conversation_session_created",
             "idx_native_generation_state_updated",
+            "idx_native_tool_audit_scope_created",
         }
 
         database.execute(
@@ -274,11 +276,12 @@ def test_native_poll_delivery_outbox_is_digest_only_owner_scoped_and_constrained
 
 def test_owner_session_migration_preserves_existing_history_and_seeds_default_session():
     migrations = sorted(MIGRATION_DIR.glob("*.sql"))
-    assert migrations[-2].name == "0006_owner_conversation_sessions.sql"
-    assert migrations[-1].name == "0007_generation_control.sql"
+    assert migrations[-3].name == "0006_owner_conversation_sessions.sql"
+    assert migrations[-2].name == "0007_generation_control.sql"
+    assert migrations[-1].name == "0008_tool_audit.sql"
 
     with sqlite3.connect(":memory:") as database:
-        for migration in migrations[:-2]:
+        for migration in migrations[:-3]:
             database.executescript(migration.read_text(encoding="utf-8"))
 
         database.execute(
@@ -287,7 +290,7 @@ def test_owner_session_migration_preserves_existing_history_and_seeds_default_se
             "VALUES (?, ?, ?, ?, ?, ?)",
             ("existing", "owner", 100, "user", "encrypted-existing", 1000),
         )
-        database.executescript(migrations[-2].read_text(encoding="utf-8"))
+        database.executescript(migrations[-3].read_text(encoding="utf-8"))
 
         assert database.execute(
             "SELECT session_id, payload_ciphertext FROM native_conversation_messages WHERE message_id = ?",
@@ -337,6 +340,7 @@ def test_owner_session_migration_preserves_existing_history_and_seeds_default_se
                 "INSERT INTO native_conversation_sessions VALUES (?, ?, ?, ?, ?)",
                 ("fedcba987654", "other", "Not owner", 1003, 1003),
             )
+        database.executescript(migrations[-2].read_text(encoding="utf-8"))
         database.executescript(migrations[-1].read_text(encoding="utf-8"))
 
 
@@ -377,4 +381,48 @@ def test_generation_control_migration_is_account_scoped_and_contains_no_prompt_d
             database.execute(
                 "INSERT INTO native_generation_state VALUES (?, ?, ?, ?, ?)",
                 ("user:123456789", 505, 987654321, "unknown", 104),
+            )
+
+
+def test_tool_audit_is_scoped_and_never_stores_queries_or_results():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_tool_audit)")
+        }
+        assert columns == {
+            "owner_scope", "update_id", "tool_id", "status", "duration_ms", "created_at"
+        }
+        assert "query" not in columns
+        assert "result" not in columns
+
+        database.execute(
+            "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
+            ("owner", 601, "wikipedia.curated_lookup", "succeeded", 42, 100),
+        )
+        database.execute(
+            "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
+            ("user:987654321", 602, "calculator.evaluate", "succeeded", 1, 101),
+        )
+        assert database.execute(
+            "SELECT tool_id, status FROM native_tool_audit WHERE owner_scope = 'owner'"
+        ).fetchone() == ("wikipedia.curated_lookup", "succeeded")
+
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
+                ("other", 603, "wikipedia.curated_lookup", "succeeded", 1, 102),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
+                ("owner", 604, "shell.run", "succeeded", 1, 103),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
+                ("owner", 605, "calculator.evaluate", "unknown", 1, 104),
             )

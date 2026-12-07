@@ -43,6 +43,7 @@ class MemoryD1 {
     this.sessions = new Map([["default", { session_id: "default", name: "گفت‌وگوی اصلی", created_at: 0, updated_at: 0 }]]);
     this.activeSessionId = "default";
     this.generationState = new Map();
+    this.toolAudits = [];
   }
 
   prepare(sql) {
@@ -96,6 +97,9 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("FROM native_tool_audit")) {
+          return db.toolAudits[0] ? { ...db.toolAudits[0] } : null;
+        }
         if (sql.includes("FROM native_generation_state")) {
           const [scope] = this.values;
           const row = db.generationState.get(scope);
@@ -161,6 +165,17 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_tool_audit")) {
+          const [owner_scope, update_id, tool_id, status, duration_ms, created_at] = this.values;
+          const existing = db.toolAudits.find(item => item.owner_scope === owner_scope && item.update_id === update_id);
+          const record = { owner_scope, update_id, tool_id, status, duration_ms, created_at };
+          if (existing) Object.assign(existing, record);
+          else db.toolAudits.push(record);
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_tool_audit")) {
+          return { meta: { changes: 0 } };
+        }
         if (sql.includes("INSERT INTO native_generation_state")) {
           const [owner_scope, active_update_id, chat_id, updated_at] = this.values;
           db.generationState.set(owner_scope, {
@@ -598,6 +613,104 @@ test("public users cannot invoke owner translation or summarization commands", a
     update_id: 705,
     message: {
       text: "/translate English | private text",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "owner_only");
+  assert.ok(sent[0].includes("فقط برای مالک"));
+});
+
+test("local tool registry exposes only allowlisted tools and deterministic calculator", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  const listed = await handleNativeTelegramUpdate(environment(db), update("/tools-local"), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(listed.status, "tool_registry_listed");
+  assert.match(sent[0], /telegram_tools.v1/);
+  assert.match(sent[0], /wikipedia.curated_lookup/);
+  assert.match(sent[0], /هیچ ابزار تغییردهندهٔ وضعیت/);
+
+  const calculated = await handleNativeTelegramUpdate(environment(db), update("/calc 12 * (3 + 4)"), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(calculated.status, "tool_completed");
+  assert.ok(sent.at(-1).includes("84"));
+  assert.deepEqual(db.toolAudits.map(item => ({
+    tool_id: item.tool_id, status: item.status, owner_scope: item.owner_scope,
+  })), [{ tool_id: "calculator.evaluate", status: "succeeded", owner_scope: "owner" }]);
+  assert.equal("query" in db.toolAudits[0], false);
+  assert.equal("result" in db.toolAudits[0], false);
+});
+
+test("research command returns source links and audits no search text", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  let requested;
+  const result = await handleNativeTelegramUpdate(environment(db), update("/research fa | artificial_intelligence"), {
+    fetch: async (url, options) => {
+      requested = { url: new URL(url), options };
+      return {
+        ok: true,
+        json: async () => ({
+          query: {
+            pages: [{
+              title: "هوش مصنوعی",
+              extract: "تعریف و پیشینه",
+              fullurl: "https://fa.wikipedia.org/wiki/%D9%87%D9%88%D8%B4_%D9%85%D8%B5%D9%86%D9%88%D8%B9%DB%8C",
+            }],
+          },
+        }),
+      };
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "tool_completed");
+  assert.equal(requested.url.hostname, "fa.wikipedia.org");
+  assert.equal(requested.options.redirect, "error");
+  assert.ok(sent[0].includes("تعریف و پیشینه"));
+  assert.ok(sent[0].includes("https://fa.wikipedia.org/wiki/%D9%87%D9%88%D8%B4_%D9%85%D8%B5%D9%86%D9%88%D8%B9%DB%8C"));
+  assert.equal(db.toolAudits[0].tool_id, "wikipedia.curated_lookup");
+  assert.equal(db.toolAudits[0].status, "succeeded");
+  assert.equal(JSON.stringify(db.toolAudits).includes("artificial_intelligence"), false);
+});
+
+test("JSON and text tools return bounded metadata only", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  const deps = { sendMessage: async (_env, _chatId, text) => sent.push(text) };
+  const stats = await handleNativeTelegramUpdate(environment(db), update("/textstats سلام دنیا"), deps);
+  const json = await handleNativeTelegramUpdate(environment(db), { ...update("/jsoncheck {\"ok\":true}"), update_id: 502 }, deps);
+  assert.equal(stats.status, "tool_completed");
+  assert.equal(json.status, "tool_completed");
+  assert.ok(sent[0].includes("واژه‌ها: 2"));
+  assert.ok(sent[1].includes("JSON معتبر است"));
+  assert.equal(db.toolAudits.length, 2);
+});
+
+test("research rejects restricted topics before network access and records a failed audit", async () => {
+  const db = new MemoryD1();
+  let fetchCalls = 0;
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/research en | unlisted-topic"), {
+    fetch: async () => { fetchCalls += 1; return { ok: true, json: async () => ({}) }; },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "tool_failed");
+  assert.equal(fetchCalls, 0);
+  assert.equal(db.toolAudits[0].status, "failed");
+  assert.ok(sent[0].includes("فهرست موضوع‌های پژوهشی مجاز"));
+});
+
+test("public users cannot invoke the owner research and tool registry", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 706,
+    message: {
+      text: "/research fa | موضوع",
       from: { id: 987654321 },
       chat: { id: 987654321, type: "private" },
     },
