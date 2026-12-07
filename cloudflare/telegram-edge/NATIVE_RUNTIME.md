@@ -44,12 +44,14 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 
 ### Owner-only commands
 
-- Conversation: `/model`, `/session`, `/intent GOAL`, `/translate LANGUAGE | TEXT`, `/summarize TEXT`.
+- Conversation: `/model`, `/session`, `/persona [balanced|concise|technical|reset]`, `/intent GOAL`, `/translate LANGUAGE | TEXT`, `/summarize TEXT`.
 - Allowlisted tools: `/tools_local` (legacy `/tools-local` alias), `/research`, `/calc`, `/textstats`, `/jsoncheck`.
 - Tasks: `/task TITLE`, `/tasks`, `/done TASK_ID`.
 - Encrypted notes: `/memory TEXT`, `/memories`, `/forget MEMORY_ID`.
 - Reminders: `/remind ISO-8601 | TEXT`, `/reminders`, `/cancelremind REMINDER_ID`.
 - Interactive: `/poll QUESTION | OPTION 1 ; OPTION 2` and `/quiz QUESTION | CORRECT OPTION ; OTHER OPTION`.
+
+The owner-only `/persona` command stores one fixed response-style key (`balanced`, `concise`, or `technical`) in the native D1. The setting is read only for the owner's private model context; public requests keep the unchanged baseline prompt. Unknown values fall back to `balanced`, and free-form prompt text is never persisted. Migration `0009_native_owner_preferences.sql` creates the constrained preferences table.
 
 Owner sessions have independent encrypted context. The default session cannot be deleted or renamed. Task and note content is encrypted in the dedicated native D1. Reminder times require an explicit timezone and must be between one minute and one year in the future. Polls/quizzes accept 2–12 options; question and option lengths are bounded in UTF-16 units. Poll delivery uses a digest-only outbox and an ambiguous send is never automatically replayed.
 
@@ -92,5 +94,7 @@ The production Worker now has the Workers AI binding, the verified webhook URL v
 6. Enable native mode only after the new bindings and D1 schema have been read back successfully.
 7. Verify an owner-only private-message round-trip while the PC is offline, and confirm non-owner/group messages are ignored and `/clear` works.
 8. Retain the previous Worker version and legacy bridge mode as rollback.
+
+The current production Worker uses the native runtime and preserves the existing D1/secret bindings across version uploads. Apply only new additive migrations after a verified backup and schema preflight.
 
 A successful repository test or Worker readiness response alone is not end-to-end acceptance.
