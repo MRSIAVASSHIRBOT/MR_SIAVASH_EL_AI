@@ -37,6 +37,7 @@ const NATIVE_POLL_DELIVERY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const CONVERSATION_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const GENERATION_POLL_INTERVAL_MS = 400;
 const GENERATION_STATE_RETENTION_SECONDS = 24 * 60 * 60;
+const TOOL_AUDIT_RETENTION_SECONDS = 90 * 24 * 60 * 60;
 const OWNER_SCOPE = "owner";
 
 const SYSTEM_PROMPT = [
@@ -2103,6 +2104,12 @@ async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
     await reply(env, message.chatId, "ثبت ممیزی ابزارها آماده نیست؛ هیچ ابزاری اجرا نشد.", deps);
     return { status: "tool_audit_unavailable" };
   }
+  try {
+    await env.NATIVE_DB.prepare("SELECT 1 FROM native_tool_audit LIMIT 1").first();
+  } catch {
+    await reply(env, message.chatId, "ساختار ممیزی ابزارها آماده نیست؛ هیچ ابزاری اجرا نشد.", deps);
+    return { status: "tool_audit_unavailable" };
+  }
   const scope = generationScope(message);
   const requestCount = await incrementRateLimit(env, nowMs, scope);
   if (requestCount > MAX_TOOL_REQUESTS_PER_MINUTE) {
@@ -2660,6 +2667,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_public_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
       db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
       db.prepare("DELETE FROM native_generation_state WHERE updated_at < ?").bind(nowSeconds - GENERATION_STATE_RETENTION_SECONDS).run(),
+      db.prepare("DELETE FROM native_tool_audit WHERE created_at < ?").bind(nowSeconds - TOOL_AUDIT_RETENTION_SECONDS).run(),
       db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_poll_deliveries WHERE created_at < ?").bind(nowSeconds - NATIVE_POLL_DELIVERY_RETENTION_SECONDS).run(),
