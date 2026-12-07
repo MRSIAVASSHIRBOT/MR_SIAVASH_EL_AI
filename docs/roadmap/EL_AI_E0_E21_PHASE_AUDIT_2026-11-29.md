@@ -450,3 +450,96 @@ The following open PRs were observed during this audit. A green check on an old 
 - Do not merge PR #197 or deploy a Worker, change a webhook, migrate production D1, rotate credentials or enable a live bot without a separate release approval.
 - Never mark a phase complete based only on a catalogue status, a source file, a passing test on an obsolete commit or an unmerged PR.
 - The current phase status remains **0 fully production-accepted phases**. E0's foundation is complete; it is not a live-production acceptance claim.
+
+
+## 8. Follow-up evidence correction — 2026-12-07 (merged work through PR #237)
+
+A second review of the closed-PR history found additional work merged after the original audit. This section supersedes earlier open-PR and phase-gap statements wherever newer merged evidence is listed below.
+
+### Newly verified merged implementation slices
+
+| PR | Phase / area | Merged result |
+|---:|---|---|
+| #216 | E2 | Consent-based local personal preferences: language, response style, explanation level, learning mode, goals, export and confirmed deletion |
+| #218 | E3 | Consent-based local Python conversation sessions with bounded history and lifecycle commands; the local JSON store is plaintext at rest and does not inject history into the model |
+| #229 | E17 / E20 | Privacy-safe JSON export, owner-only 30-day aggregate analytics and hardened document delivery/outbox |
+| #230 | E1 / E3 | Owner-scoped allowlisted model selection in the native Cloudflare runtime |
+| #231 | E3 / E10 | Encrypted, owner-isolated native Worker conversation sessions, session lifecycle and session-scoped clear |
+| #232 | E3 / E5 / E17 | Six recent owner-saved encrypted memory notes injected into owner-only native Worker AI context with strict bounds and untrusted-data framing |
+| #233 | E5 | Owner-only local /context QUERY via HUB's separately granted context:assemble scope; evidence renderer validates provenance/freshness/authority and never renders the raw context block |
+| #234 | E4 | Deterministic HUB goal preflight integrated into local owner intent review; advisory only and non-executing |
+| #235 | E4 | Owner-only native Worker /intent planning preview with bounded structured output and no task/tool execution |
+| #236 | E6 | TaskPlan schema v7 and append-only owner attestation for criteria; acceptance requires execution-evidence coverage and does not claim semantic goal satisfaction |
+| #237 | E6 | Owner-only /capabilities discovery with bounded domain filtering; catalogue status is not a permission grant or execution signal |
+| #203 | E11 | Secure bounded ZIP/PDF/image file ingress and processing connected to the local Python Telegram polling runtime; does not itself switch the live webhook owner |
+| #206 / #209 / #212 | E11 / E12 | Spatial audio engine, bounded audio/voice processing and Telegram Mini App 3D/8D selection paths; these are audio transformation features, not speech-to-text or text-to-speech |
+| #202 | E16 / E20 | Optional encrypted-queue bridge to local EL_AGENT and HUB with loopback-only read operations; live Windows pull/complete acceptance remains outstanding |
+| #210 | E6 / E18 | Persisted HUB TaskPlan consumption, digest-bound task/step binding and server-verified execution evidence; execution evidence is not semantic goal completion |
+| #208 | E14 / E15-adjacent | Persian Wordle, daily trivia and privacy-bounded gamification stores connected to Telegram commands; this is not a learning curriculum or assessment platform |
+| #204 | E20 | Clarified deployment status and secure optional HUB pairing guidance |
+| #239 | Governance | Refreshed this audit with the first 2026-12-07 evidence delta |
+
+### Exact merged-commit verification
+
+The following merged commits were checked through GitHub Actions push runs. All listed runs were completed successfully:
+
+- PR #229 merge 3ec2aea67de99eb5642105a81c475c5fac4f0e24: CI, Workflow Security Audit and OpenSSF Scorecard.
+- PR #230 merge 4c773ede6fa9b97972940053acb6b109fc851762: CI, Telegram Edge Worker Tests, Workflow Security Audit and OpenSSF Scorecard.
+- PR #231 merge ce8fc8b24cfe84a8b8ba267cb7d673da29320842: CI, Telegram Edge Worker Tests, Workflow Security Audit and OpenSSF Scorecard.
+- PR #232 merge 917f42093f884311310929b0f24e9f299cdbb5f0: CI, Telegram Edge Worker Tests, Workflow Security Audit and OpenSSF Scorecard.
+- PR #233 merge ee575bfff3daae3687a81ba3cfffa9dd9a7aeb9d: CI, Workflow Security Audit and OpenSSF Scorecard.
+- PR #234 merge 37a2af5fef55bf8fff2b4d8cdfc3adc9f56caacc: CI, Workflow Security Audit and OpenSSF Scorecard.
+- PR #235 merge 18f2035189e1adea50c827d868718c89e6d314d3: CI, Telegram Edge Worker Tests, Workflow Security Audit and OpenSSF Scorecard.
+- PR #236 merge b5f0afe2eb28489e64ddee5a3f34d0a9d2fa5271: CI, Workflow Security Audit and OpenSSF Scorecard.
+- PR #237 merge 5ca177ea474b9371a8b060638dac3df243a940d3: CI, Workflow Security Audit and OpenSSF Scorecard.
+- PR #204 merge c8f5b2f5b6c257d434761a458a57022c53980f90: CI, Workflow Security Audit and OpenSSF Scorecard.
+- PR #239 merge 2917d6a51b32a100f1b309875dd689604d68a2dd: CI, Workflow Security Audit and OpenSSF Scorecard.
+
+### Corrected phase conclusions
+
+| Phase | Corrected current status | Remaining gap |
+|---|---|---|
+| E0 | Foundation complete | Production installation/acceptance remains separate |
+| E1 | Partial | Preferences and model selection exist; a complete identity/personality policy and consistent cross-runtime behavior remain |
+| E2 | Partial, materially implemented | Local consent-based profile exists; profile-to-model context use and complete lifecycle across runtimes remain |
+| E3 | Partial, materially implemented | Local Python sessions remain plaintext and are not injected into local model prompts; native Worker sessions are encrypted and session-isolated; unify lifecycle/key management and validate both paths |
+| E4 | Partial, materially implemented | Deterministic goal preflight and structured planning previews exist; general intent resolution and ambiguity handling remain bounded |
+| E5 | Partial, materially implemented | Private HUB context retrieval and native encrypted-memory injection exist; unify context selection/provenance across runtimes without crossing the public Gateway boundary |
+| E6 | Partial, strong | HUB execution evidence, owner criterion attestation and capability discovery exist; semantic goal satisfaction remains explicitly not_evaluated |
+| E7 | Not implemented in EL_AI | Specialist discovery, delegated execution, handoff and result/cancel lifecycle through HUB remain absent |
+| E8 | Partial | Read-only tool catalogue exists; EL_AI still lacks complete scoped invocation/approval/budget/idempotency/result UX |
+| E9 | Partial | Native Worker is live and tested; local polling/webhook ownership cutover and dedicated test-bot acceptance remain separate |
+| E10 | Partial, materially implemented | Callback intake, session commands, Mini App and rich UX slices exist; broader interaction-state coverage and end-to-end acceptance remain |
+| E11 | Partial, materially implemented | Bounded file ingress and selected media/audio processing exist; unified incoming multimodal understanding/OCR/document pipeline and full acceptance remain |
+| E12 | Partial | Audio/voice transformation exists; integrated STT, TTS, spoken dialogue and speech privacy controls remain |
+| E13 | Partial | Public grounded Gateway and private HUB evidence retrieval exist; full research synthesis, document ingestion and citation workflow remain |
+| E14 | Partial, materially implemented | Notes, reminders, habits, bookmarks, Todo, Pomodoro and export slices exist; calendar, unified scheduling and complete cross-runtime UX remain |
+| E15 | Not implemented in EL_AI | Learning curriculum, practice engine, learner progress and assessment remain owned by the wider MR_SIAVASH_AI learning experience |
+| E16 | Partial | EL_AGENT bridge and owner-scoped read-only device/task operations exist; live Windows acceptance and broader permission-aware device task lifecycle remain |
+| E17 | Partial, materially implemented | Encrypted memory/context, search/review, profile deletion and JSON export exist; complete unified memory edit/forget/retention/feedback controls remain |
+| E18 | Partial, strong | Persisted HUB plans, evidence bindings, retries/watches and owner criterion attestation exist; recurring schedules and semantic goal verification remain |
+| E19 | Partial, strong | Owner/public isolation, encrypted native Worker sessions and scoped HUB access exist; local Python history remains plaintext and cross-runtime session lifecycle is not unified |
+| E20 | Partial; release gates remain | Mainline CI/security/Scorecard pass on the listed commits; live Telegram acceptance, local runtime cutover, backup/rollback and production release approval remain |
+| E21 | Not implemented | User-controlled personal knowledge graph / Digital Twin requires stable profile, provenance, memory and privacy foundations |
+
+### Superseded open PRs requiring cleanup
+
+These older PRs are not new work to merge independently because later merged PRs contain the corresponding implementation:
+
+- #165 is superseded by #210 for persisted HUB TaskPlan consumption and evidence binding.
+- #222 is superseded by #233 for private HUB context retrieval; HUB dependency #705 is merged.
+- #173, #175 and #177 are superseded by #208 for Wordle, trivia and gamification.
+- #178 is superseded by #229 for privacy-safe analytics and JSON export.
+- #176 and #180 overlap with the later merged ZIP/PDF/image implementation in #199, #200 and #203. Retain #181 for separate review only if its additional GIF/QR/OCR work is still absent from current main.
+
+Do not close a superseded PR until its changed-file set has been compared with the merged successor and any unique changes have been accounted for. Keep #168/#182 separate: their encrypted SQLite store is not the same implementation as the native Worker session store and is not integrated into the local Python ConversationStore.
+
+### Current release blockers
+
+- The native Cloudflare Worker and local Python polling runtime are separate transports with separate session/context implementations. Do not start local polling against the production bot while the Worker owns its webhook.
+- No verified non-production Telegram test-bot round-trip is recorded for the complete current product.
+- The owner must explicitly grant HUB scopes such as context:assemble; merging code does not grant them to a paired client.
+- PR #197 remains a production deployment workflow change. Its deployment job was skipped on the PR run; merging it can enable a future qualifying main-branch deployment. It remains a separate release decision.
+- No production D1 migration, live webhook ownership change, credential rotation, or live Windows device operation is implied by these source merges or CI results.
+
+**Updated conclusion:** E0 remains the only phase with a complete foundation classification. E1–E6, E9–E11, E14, E16–E20 have materially more implementation than the original 2026-11-29 audit recorded, but no phase is declared fully production-accepted. E7, E15 and E21 remain the largest unimplemented capability areas.
