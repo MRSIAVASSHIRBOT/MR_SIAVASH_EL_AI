@@ -1357,8 +1357,9 @@ test("public users can use the public guide but cannot invoke owner data command
   const ownerCommand = await handleNativeTelegramUpdate(environment(db), { update_id: 511, message: { text: "/tasks", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
   const group = await handleNativeTelegramUpdate(environment(db), { update_id: 512, message: { text: "hello", from: { id: 999 }, chat: { id: -1001, type: "group" } } }, deps);
   assert.equal(help.status, "guide_shown");
-  assert.match(sent[0], /\\/status/);
-  assert.doesNotMatch(sent[0], /\\/tasks|\\/memory/);
+  assert.ok(sent[0].includes("/status"));
+  assert.equal(sent[0].includes("/tasks"), false);
+  assert.equal(sent[0].includes("/memory"), false);
   assert.equal(ownerCommand.status, "owner_only");
   assert.equal(group.status, "ignored");
   assert.equal(modelCalls, 0);
