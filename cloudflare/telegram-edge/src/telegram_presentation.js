@@ -74,20 +74,34 @@ if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function"
 </script></body></html>`;
 }
 
-export function buildDashboardFallbackHtml() {
-  return [
+export function buildDashboardFallbackHtml(isOwner = false) {
+  const sections = [
     "<h1>✨ MR_SIAVASH_EL_AI</h1>",
     "<p>مرکز ابزارها · خدمات هوشمند تلگرام</p>",
     "<hr/>",
     "<h2>👤 حساب کاربری</h2>",
     "<p>/me — پروفایل شخصی</p><p>/stats — گزارش فعالیت</p>",
-    "<h2>🔎 ابزارها</h2>",
-    "<p>/search — جست‌وجوی آرشیو شخصی</p><p>/gpinfo — گزارش گروه</p><p>/uchk — اطلاعات عمومی گروه</p><p>/number — بررسی قالب شماره</p><p>/sticker — اطلاعات استیکر</p>",
+    "<h2>🔎 ابزارهای عمومی</h2>",
+    "<p>/search — جست‌وجوی آرشیو شخصی</p><p>/gpinfo — گزارش گروه با دسترسی مدیر</p><p>/uchk و /namechk — اطلاعات عمومی گروه/کانال</p><p>/number — بررسی قالب شماره</p><p>/sticker — اطلاعات استیکر</p>",
     "<h2>🔐 حریم خصوصی</h2>",
     "<p>/history on — فعال‌سازی اختیاری تاریخچه</p><p>/history off — خاموش‌سازی و پاک‌سازی تاریخچه</p>",
-    "<details><summary>قابلیت‌های تعاملی جدید</summary><p>گزارش‌های Rich، جدول‌ها، جزئیات بازشونده و داشبورد تعاملی داخل پیام.</p></details>",
-    "<footer>نسخهٔ جدید رابط تلگرام · MR_SIAVASH_EL_AI</footer>",
-  ].join("");
+    "<h2>💬 گفت‌وگو و کنترل</h2>",
+    "<p>پیام عادی — گفت‌وگو با دستیار</p><p>/stop — توقف پاسخ در حال تولید</p><p>/status — وضعیت سرویس</p><p>/help — راهنمای کامل فرمان‌ها</p>",
+  ];
+  if (isOwner) {
+    sections.push(
+      "<h2>🧭 مدیریت شخصی مالک</h2>",
+      "<p>/task، /tasks و /done — مدیریت وظایف</p><p>/memory، /memories و /forget — یادداشت‌های رمزگذاری‌شده</p><p>/remind، /reminders و /cancelremind — یادآوری‌ها</p>",
+      "<p>/model و /session — مدل و نشست گفت‌وگو</p><p>/intent — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
+      "<p>/translate، /summarize و /research — ابزارهای متن و پژوهش</p><p>/calc، /textstats و /jsoncheck — ابزارهای محاسباتی</p><p>/poll و /quiz — نظرسنجی و آزمون</p><p>/clear — پاک‌کردن تاریخچه نشست فعال</p>",
+      "<p><b>این بخش فقط برای مالک و در گفت‌وگوی خصوصی فعال است.</b></p>",
+    );
+  }
+  sections.push(
+    "<details><summary>قابلیت‌های تعاملی تلگرام</summary><p>داشبورد Widget، Rich Messages، گزارش‌های جدولی و Inline Mode در محدوده پشتیبانی‌شده.</p></details>",
+    "<footer>منوی بروزشده · MR_SIAVASH_EL_AI</footer>",
+  );
+  return sections.join("");
 }
 
 export function buildProfileRichHtml(profile, stats, historyEnabled) {
