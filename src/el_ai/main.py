@@ -753,16 +753,16 @@ async def _owner_hub_command(
                 location = "محلی" if local else "راه‌دور"
                 status = "فعال طبق پیکربندی" if available else "ثبت‌شده، اما غیرفعال"
                 lines.append(
-                    f"\n{provider}/{model} · {location} · {status}\n"
+                    f"{provider}/{model} · {location} · {status}\n"
                     f"قابلیت‌ها: {', '.join(enabled) if enabled else 'اعلام نشده'}"
                     f" · اولویت: {priority}"
                 )
             shown = len(shown_models)
             if shown == 0:
-                lines.append("\nدر حال حاضر مدل پیکربندی‌شده‌ای برای نمایش وجود ندارد.")
+                lines.append("در حال حاضر مدل پیکربندی‌شده‌ای برای نمایش وجود ندارد.")
             if len(validated_models) > shown:
-                lines.append(f"\nنمایش {shown} مدل از {len(validated_models)} مدل.")
-            return "".join(lines)
+                lines.append(f"نمایش {shown} مدل از {len(validated_models)} مدل.")
+            return "\n".join(lines)
         if command == "/tools":
             if argument:
                 return "این دستور بدون آرگومان اجرا می‌شود: /tools"
