@@ -666,6 +666,94 @@ test("private owner update is deduplicated, encrypted, leased, and delivered thr
   });
 });
 
+test("explicit Hub task and memory aliases are rewritten and delivered only through the signed owner bridge", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+
+  await withTelegramFetchMock(async (sentMessages) => {
+    const makeRequest = (updateId, text, userId = OWNER_ID) => new Request(
+      "https://edge.test/telegram/webhook",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+        },
+        body: JSON.stringify({
+          update_id: updateId,
+          message: {
+            message_id: updateId,
+            from: { id: userId },
+            chat: { id: userId, type: "private" },
+            text,
+          },
+        }),
+      },
+    );
+
+    const taskIngress = await worker.fetch(
+      makeRequest(9011, "/hubtask note.create | Create a private note"),
+      env,
+    );
+    assert.equal(taskIngress.status, 200);
+    assert.equal(db.jobs.length, 1);
+
+    const taskPull = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "hub-alias-pull-nonce-000001"),
+      env,
+    );
+    assert.equal(taskPull.status, 200);
+    const taskJob = await taskPull.json();
+    assert.deepEqual(taskJob.job.payload, {
+      command: "dispatch",
+      text: "/task note.create | Create a private note",
+    });
+
+    const taskComplete = await worker.fetch(
+      await signedBridgeRequest("/bridge/complete", {
+        job_id: taskJob.job.job_id,
+        lease_token: taskJob.job.lease_token,
+        reply: "Hub task accepted",
+      }, "hub-alias-complete-nonce-0001"),
+      env,
+    );
+    assert.equal(taskComplete.status, 200);
+
+    const memoryIngress = await worker.fetch(makeRequest(9012, "/hubmemory AI learning"), env);
+    assert.equal(memoryIngress.status, 200);
+    assert.equal(db.jobs.length, 2);
+
+    const memoryPull = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "hub-alias-pull-nonce-000002"),
+      env,
+    );
+    assert.equal(memoryPull.status, 200);
+    const memoryJob = await memoryPull.json();
+    assert.deepEqual(memoryJob.job.payload, {
+      command: "dispatch",
+      text: "/memory AI learning",
+    });
+
+    const nonOwnerIngress = await worker.fetch(makeRequest(9013, "/hubtask note.create | should not queue", OWNER_ID + 1), env);
+    assert.equal(nonOwnerIngress.status, 200);
+    assert.equal(db.jobs.length, 2);
+
+    const unknownAliasIngress = await worker.fetch(makeRequest(9014, "/hubnotregistered private text"), env);
+    assert.equal(unknownAliasIngress.status, 200);
+    assert.equal(db.jobs.length, 2);
+
+    assert.ok(sentMessages.some(item => item.text === "Hub task accepted"));
+  });
+});
+
 test("Worker accepts the shared deterministic Python HMAC contract vector", async () => {
   const db = new InMemoryD1();
   const env = {
