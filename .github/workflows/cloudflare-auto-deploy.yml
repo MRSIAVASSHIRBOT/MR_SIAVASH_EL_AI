@@ -1,0 +1,106 @@
+name: Deploy Cloudflare Telegram Edge
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "cloudflare/telegram-edge/src/**"
+      - "cloudflare/telegram-edge/migrations/**"
+      - "cloudflare/telegram-edge/test/**"
+      - "cloudflare/telegram-edge/package.json"
+      - "cloudflare/telegram-edge/scripts/**"
+      - ".github/workflows/cloudflare-auto-deploy.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "cloudflare/telegram-edge/src/**"
+      - "cloudflare/telegram-edge/migrations/**"
+      - "cloudflare/telegram-edge/test/**"
+      - "cloudflare/telegram-edge/package.json"
+      - "cloudflare/telegram-edge/scripts/**"
+      - ".github/workflows/cloudflare-auto-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: el-ai-cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Tests (Python ${{ matrix.python-version }} + Worker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install Python project
+        run: python -m pip install -e ".[dev,audio,hrtf]"
+      - name: Ruff
+        run: ruff check --select E4,E7,E9,F .
+      - name: Python tests
+        run: pytest
+      - name: Check Node.js runtime
+        run: node --version
+      - name: Validate deployment script syntax
+        working-directory: cloudflare/telegram-edge
+        run: |
+          node --check scripts/deploy.mjs
+          node --check scripts/d1-schema.mjs
+          node --check scripts/d1-schema-preflight.mjs
+      - name: Validate production Worker bundle
+        working-directory: cloudflare/telegram-edge
+        run: npx --yes esbuild@0.25.12 src/index.js --bundle --format=esm --platform=browser --target=es2022 --outfile=/tmp/el-ai-worker.js
+      - name: Worker tests
+        working-directory: cloudflare/telegram-edge
+        run: npm test
+
+  deploy:
+    name: Deploy production Worker
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify deployment credentials are configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_ACCOUNT_ID repository variable."; exit 1; }
+      - name: Preflight production D1 file bridge schema
+        id: d1_schema
+        working-directory: cloudflare/telegram-edge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/d1-schema-preflight.mjs
+      - name: Deploy verified Worker version
+        if: steps.d1_schema.outputs.ready == 'true'
+        working-directory: cloudflare/telegram-edge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/deploy.mjs
