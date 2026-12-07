@@ -3596,3 +3596,264 @@ def test_models_command_rejects_non_integer_count_and_incomplete_capabilities():
             settings=_settings(enabled=True),
         ))
         assert "کاتالوگ مدل از Hub معتبر نیست" in result
+
+
+def test_agents_command_is_metadata_only_owner_scoped_and_not_bridge_exposed():
+    from el_ai.main import BRIDGE_OWNER_COMMANDS, OWNER_BOT_COMMANDS
+
+    class FakeHub:
+        async def list_agents(self, telegram_user_id):
+            assert telegram_user_id == 123
+            return {
+                "contract_version": "telegram_agent_registry.v1",
+                "agents": [{
+                    "name": "aria_architect",
+                    "version": 1,
+                    "description": "Review supplied project evidence and propose bounded architecture.",
+                    "allowed_tools": [],
+                    "max_turns": 3,
+                    "profile_digest": "a" * 64,
+                }, {
+                    "name": "text_helper",
+                    "version": 1,
+                    "description": "Perform a bounded text-only helper task.",
+                    "allowed_tools": ["text.echo"],
+                    "max_turns": 2,
+                    "profile_digest": "b" * 64,
+                }],
+                "count": 2,
+                "instructions_exposed": False,
+                "execution_authorized": False,
+            }
+
+    result = asyncio.run(_owner_hub_command(
+        "/agents",
+        telegram_user_id=123,
+        update_id=970,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+
+    assert "aria_architect" in result
+    assert "text_helper" in result
+    assert "text.echo" in result
+    assert "دستورهای داخلی افشا نمی‌شوند" in result
+    assert "/agentrun" in result
+    assert "/agents" in OWNER_HUB_COMMANDS
+    assert "/agents" not in BRIDGE_OWNER_COMMANDS
+    assert "/agentrun" not in BRIDGE_OWNER_COMMANDS
+    owner_menu = {item["command"] for item in OWNER_BOT_COMMANDS}
+    assert {"agents", "agentrun"} <= owner_menu
+
+
+def test_agents_command_rejects_missing_scope_and_malformed_registry():
+    class ForbiddenHub:
+        async def list_agents(self, _telegram_user_id):
+            raise HubClientError("Forbidden", status_code=403)
+
+    denied = asyncio.run(_owner_hub_command(
+        "/agents",
+        telegram_user_id=123,
+        update_id=971,
+        hub=ForbiddenHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "agents:read" in denied
+
+    class InvalidHub:
+        async def list_agents(self, _telegram_user_id):
+            return {
+                "contract_version": "telegram_agent_registry.v1",
+                "agents": [{
+                    "name": "aria_architect",
+                    "version": 1,
+                    "description": "Private instructions must never be accepted.",
+                    "instructions": "must not appear",
+                    "allowed_tools": [],
+                    "max_turns": 3,
+                    "profile_digest": "a" * 64,
+                }],
+                "count": 1,
+                "instructions_exposed": False,
+                "execution_authorized": False,
+            }
+
+    invalid = asyncio.run(_owner_hub_command(
+        "/agents",
+        telegram_user_id=123,
+        update_id=972,
+        hub=InvalidHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "کاتالوگ Agent از HUB معتبر نیست" in invalid
+    assert "must not appear" not in invalid
+
+
+def test_agentrun_defaults_to_no_private_context_and_validates_bounded_response():
+    calls = []
+
+    class FakeHub:
+        async def run_agent(self, telegram_user_id, goal, **kwargs):
+            calls.append((telegram_user_id, goal, kwargs))
+            return {
+                "contract_version": "telegram_agent_run.v1",
+                "run_id": "12345678-1234-4234-8234-123456789abc",
+                "status": "completed",
+                "answer": "پاسخ محلی و محدود",
+                "error_code": None,
+                "provider": "ollama",
+                "model": "local-model",
+                "turns": 2,
+                "tool_calls": 1,
+                "delegations": 1,
+                "context_passage_count": 0,
+                "context_sources": [],
+                "permitted_tools": ["text.echo"],
+                "external_side_effects_performed": False,
+            }
+
+    result = asyncio.run(_owner_hub_command(
+        "/agentrun یک مسئلهٔ معماری را بررسی کن",
+        telegram_user_id=123,
+        update_id=973,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+
+    assert calls == [(
+        123,
+        "یک مسئلهٔ معماری را بررسی کن",
+        {
+            "context_query": None,
+            "include_memory": False,
+            "include_knowledge": False,
+            "knowledge_freshness_policy": "owner_reviewed_current_only",
+            "max_turns": 3,
+            "max_output_tokens": 384,
+            "max_runtime_seconds": 20,
+            "max_total_output_tokens": 1_024,
+        },
+    )]
+    assert "پاسخ محلی و محدود" in result
+    assert "زمینهٔ خصوصی استفاده نشد" in result
+    assert "فقط ابزار text.echo" in result
+    assert "عملیات خارجی انجام نشد" in result
+
+
+def test_agentrun_context_is_explicit_and_requires_both_scopes():
+    calls = []
+
+    class FakeHub:
+        async def run_agent(self, telegram_user_id, goal, **kwargs):
+            calls.append((telegram_user_id, goal, kwargs))
+            return {
+                "contract_version": "telegram_agent_run.v1",
+                "run_id": "12345678-1234-4234-8234-123456789abc",
+                "status": "completed",
+                "answer": "پاسخ مبتنی بر شواهد خصوصی",
+                "error_code": None,
+                "provider": "ollama",
+                "model": "local-model",
+                "turns": 2,
+                "tool_calls": 0,
+                "delegations": 1,
+                "context_passage_count": 2,
+                "context_sources": [{
+                    "reference": "memory://private/1",
+                    "trust_classification": "untrusted_evidence",
+                }],
+                "permitted_tools": ["text.echo"],
+                "external_side_effects_performed": False,
+            }
+
+    result = asyncio.run(_owner_hub_command(
+        "/agentrun context پروژه شخصی را با شواهد خصوصی بررسی کن",
+        telegram_user_id=123,
+        update_id=974,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+
+    assert calls[0][1] == "پروژه شخصی را با شواهد خصوصی بررسی کن"
+    assert calls[0][2]["include_memory"] is True
+    assert calls[0][2]["include_knowledge"] is True
+    assert calls[0][2]["context_query"] == calls[0][1][:200]
+    assert "شواهد خصوصی بازیابی‌شده: 2" in result
+    assert "memory://private/1" not in result
+
+
+def test_agentrun_scope_errors_and_invalid_results_fail_closed():
+    class ForbiddenHub:
+        async def run_agent(self, *_args, **_kwargs):
+            raise HubClientError("Forbidden", status_code=403)
+
+    no_context = asyncio.run(_owner_hub_command(
+        "/agentrun review",
+        telegram_user_id=123,
+        update_id=975,
+        hub=ForbiddenHub(),
+        settings=_settings(enabled=True),
+    ))
+    with_context = asyncio.run(_owner_hub_command(
+        "/agentrun context review",
+        telegram_user_id=123,
+        update_id=976,
+        hub=ForbiddenHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "agents:run" in no_context
+    assert "agents:run" in with_context
+    assert "context:assemble" in with_context
+
+    class InvalidHub:
+        async def run_agent(self, *_args, **_kwargs):
+            return {
+                "contract_version": "telegram_agent_run.v1",
+                "run_id": "12345678-1234-4234-8234-123456789abc",
+                "status": "completed",
+                "answer": "must not be displayed",
+                "error_code": None,
+                "provider": "ollama",
+                "model": "local",
+                "turns": 1,
+                "tool_calls": 0,
+                "delegations": 0,
+                "context_passage_count": 0,
+                "context_sources": [],
+                "permitted_tools": ["text.echo"],
+                "external_side_effects_performed": True,
+            }
+
+    invalid = asyncio.run(_owner_hub_command(
+        "/agentrun review",
+        telegram_user_id=123,
+        update_id=977,
+        hub=InvalidHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "قرارداد امن سازگار نبود" in invalid
+    assert "must not be displayed" not in invalid
+
+
+def test_agentrun_rejects_oversized_goal_and_extra_arguments_before_hub_call():
+    class UnexpectedHub:
+        async def run_agent(self, *_args, **_kwargs):
+            raise AssertionError("Invalid Agent command input must not reach HUB")
+
+    oversized = asyncio.run(_owner_hub_command(
+        "/agentrun " + "x" * 1_001,
+        telegram_user_id=123,
+        update_id=978,
+        hub=UnexpectedHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "حداکثر ۱۰۰۰ نویسه" in oversized
+
+    usage = asyncio.run(_owner_hub_command(
+        "/agents unexpected",
+        telegram_user_id=123,
+        update_id=979,
+        hub=UnexpectedHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "بدون آرگومان" in usage
