@@ -193,7 +193,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
   const userMessages = safeNumber(stats?.user_messages);
   const aiMessages = safeNumber(stats?.assistant_messages);
   const archiveContent = hasStats
-    ? "<table bordered striped><tr><td>✉️ پیام‌های شما</td><td><b>" + userMessages + "</b></td></tr><tr><td>🤖 پاسخ‌های EL_AI</td><td><b>" + aiMessages + "</b></td></tr><tr><td>📦 مجموع رکوردها</td><td><b>" + count + "</b></td></tr></table>"
+    ? "<table bordered striped><tr><td>✉️ پیام‌های ثبت‌شده شما: </td><td><b>" + userMessages + "</b></td></tr><tr><td>🤖 پاسخ‌های EL_AI</td><td><b>" + aiMessages + "</b></td></tr><tr><td>📦 مجموع رکوردها</td><td><b>" + count + "</b></td></tr></table>"
     : historyEnabled
       ? "<blockquote>⚠️ تاریخچه فعال است، اما آمار در حال حاضر قابل دریافت نیست.</blockquote>"
       : "<blockquote>🔒 آرشیو این حساب خاموش است. برای ذخیره پیام‌های بعدی، با انتخاب خودت <code>/history on</code> را ارسال کن.</blockquote>";
@@ -226,8 +226,7 @@ export function buildStatsRichHtml(stats, historyEnabled = true) {
     status,
     "<h2>📈 خلاصه آماری</h2>",
     "<table bordered striped><tr><td>💬 مجموع پیام‌ها</td><td><b>" + total + "</b></td></tr><tr><td>👤 پیام‌های شما</td><td><b>" + user + "</b></td></tr><tr><td>🤖 پاسخ‌های دستیار</td><td><b>" + assistant + "</b></td></tr></table>",
-    "<h2>🗓️ بازه فعالیت</h2>",
-    "<table bordered striped><tr><td>⏮️ اولین پیام ثبت‌شده</td><td>" + first + "</td></tr><tr><td>⏭️ آخرین پیام ثبت‌شده</td><td>" + last + "</td></tr></table>",
+    "<details><summary>🗓️ بازه فعالیت</summary><p>⏮️ اولین پیام ثبت‌شده: " + first + "</p><p>⏭️ آخرین پیام ثبت‌شده: " + last + "</p></details>",
     "<footer>🛡️ حریم خصوصی: این آمار فقط متعلق به حساب فعلی است و نمایانگر فعالیت شما در کل تلگرام نیست.</footer>",
   ].join("");
 }
@@ -275,7 +274,7 @@ export function buildStickerRichHtml(sticker, stickerSet) {
     "<blockquote>✨ جزئیات فایل استیکر ارسالی</blockquote>",
     "<table bordered striped><tr><td>😀 ایموجی</td><td><b>" + escapeTelegramRichHtml(sticker?.emoji || "ثبت نشده") + "</b></td></tr><tr><td>📐 ابعاد</td><td>" + dimensions + "</td></tr><tr><td>🎞️ قالب</td><td>" + format + "</td></tr><tr><td>📦 بسته</td><td>" + escapeTelegramRichHtml(sticker?.setName || "بدون بسته") + "</td></tr></table>",
     stickerSet ? "<h2>📚 اطلاعات بسته</h2><table bordered striped><tr><td>عنوان بسته</td><td>" + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</td></tr><tr><td>تعداد استیکرهای بسته: </td><td><b>" + safeNumber(stickerSet.count) + "</b></td></tr></table>" : "<blockquote>ℹ️ اطلاعات بسته استیکر در دسترس نبود یا این استیکر به بسته عمومی متصل نیست.</blockquote>",
-    "<footer>🛡️ شناسه داخلی فایل و اطلاعات خصوصی سازنده نمایش داده نمی‌شود.</footer>",
+    "<footer>🛡️ شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود؛ اطلاعات خصوصی سازنده افشا نمی‌شود.</footer>",
   ].join("");
 }
 
