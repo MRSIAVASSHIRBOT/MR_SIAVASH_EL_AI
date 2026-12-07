@@ -2021,7 +2021,8 @@ test("owner /botsettings reads bounded BotFullInfo without changing bot permissi
   assert.match(sent[0], /Topic Sidebar: غیرفعال/);
   assert.match(sent[0], /Inline placeholder: جست‌وجو در ابزارها/);
   assert.match(sent[0], /نام کاربری اصلی: @MR_SIAVASH_EL_AI/);
-  assert.doesNotMatch(sent[0], /not a username|A{33}|[\u0000-\u001f\u007f]|token|secret/i);
+  assert.doesNotMatch(sent[0], /not a username|A{33}|token|secret/i);
+  assert.equal([...sent[0]].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127), false);
 });
 
 test("non-owner cannot read BotFullInfo settings report", async () => {
