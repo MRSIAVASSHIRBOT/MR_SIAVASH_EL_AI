@@ -3396,3 +3396,114 @@ def test_capabilities_command_is_local_owner_read_only_and_needs_no_hub():
     assert "/capabilities" in OWNER_HUB_COMMANDS
     assert "/capabilities" not in BRIDGE_OWNER_COMMANDS
     assert "capabilities" in {item["command"] for item in OWNER_BOT_COMMANDS}
+
+
+
+def test_models_command_is_owner_only_read_only_and_validates_catalogue_contract():
+    from el_ai.main import BRIDGE_OWNER_COMMANDS, OWNER_HUB_COMMANDS, OWNER_BOT_COMMANDS
+
+    class FakeHub:
+        async def list_models(self, telegram_user_id):
+            assert telegram_user_id == 123
+            return {
+                "contract_version": "telegram_model_catalog.v1",
+                "models": [
+                    {
+                        "provider": "ollama",
+                        "model": "small-local",
+                        "capabilities": {
+                            "text": True,
+                            "vision": False,
+                            "audio": False,
+                            "tool_calling": False,
+                        },
+                        "local": True,
+                        "priority": 1,
+                        "declared_available": True,
+                    },
+                    {
+                        "provider": "moonshot",
+                        "model": "remote-model",
+                        "capabilities": {
+                            "text": True,
+                            "vision": True,
+                            "audio": False,
+                            "tool_calling": False,
+                        },
+                        "local": False,
+                        "priority": 2,
+                        "declared_available": False,
+                    },
+                ],
+                "count": 2,
+                "health_probes_performed": False,
+                "inference_started": False,
+                "selection_changed": False,
+            }
+
+    result = asyncio.run(_owner_hub_command(
+        "/models",
+        telegram_user_id=123,
+        update_id=960,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+    ))
+
+    assert "ollama/small-local" in result
+    assert "محلی" in result
+    assert "moonshot/remote-model" in result
+    assert "راه‌دور" in result
+    assert "غیرفعال" in result
+    assert "سلامت‌سنجی، انتخاب یا اجرای مدل انجام نشده" in result
+    assert "/models" in OWNER_HUB_COMMANDS
+    assert "/models" not in BRIDGE_OWNER_COMMANDS
+    assert "models" in {item["command"] for item in OWNER_BOT_COMMANDS}
+
+
+def test_models_command_requires_models_read_and_never_renders_invalid_or_executable_catalogue():
+    class ForbiddenHub:
+        async def list_models(self, _telegram_user_id):
+            raise HubClientError("Forbidden", status_code=403)
+
+    denied = asyncio.run(_owner_hub_command(
+        "/models",
+        telegram_user_id=123,
+        update_id=961,
+        hub=ForbiddenHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "models:read" in denied
+    assert "tools:read" in denied
+
+    class InvalidHub:
+        async def list_models(self, _telegram_user_id):
+            return {
+                "contract_version": "telegram_model_catalog.v1",
+                "models": [],
+                "count": 0,
+                "health_probes_performed": False,
+                "inference_started": True,
+                "selection_changed": False,
+            }
+
+    invalid = asyncio.run(_owner_hub_command(
+        "/models",
+        telegram_user_id=123,
+        update_id=962,
+        hub=InvalidHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "کاتالوگ مدل از Hub معتبر نیست" in invalid
+
+    class ArgumentHub:
+        async def list_models(self, _telegram_user_id):
+            raise AssertionError("Unexpected Hub call for invalid arguments")
+
+    usage = asyncio.run(_owner_hub_command(
+        "/models extra",
+        telegram_user_id=123,
+        update_id=963,
+        hub=ArgumentHub(),
+        settings=_settings(enabled=True),
+    ))
+    assert "بدون آرگومان" in usage
