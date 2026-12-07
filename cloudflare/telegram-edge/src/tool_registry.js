@@ -7,6 +7,8 @@ const MAX_RESEARCH_QUERY_CHARS = 180;
 const MAX_RESEARCH_RESULTS = 3;
 const MAX_RESEARCH_EXTRACT_CHARS = 760;
 const WIKIPEDIA_LANGUAGES = new Set(["fa", "en", "de", "fr", "es"]);
+const RESTRICTED_RESEARCH_QUERY = /(?:\\b(?:gun|firearm|rifle|pistol|ammunition|weapon|explosive|grenade|switchblade|taser|pepper\\s+spray|mace|cocaine|methamphetamine|heroin|fentanyl|marijuana|cannabis|thc|vape|nicotine|alcohol|casino|gambling|betting|sports\\s+betting|prediction\\s+market|suicide|self[-\\s]?harm)\\b|اسلحه|سلاح|تفنگ|کلت|مهمات|گلوله|بمب|نارنجک|چاقو|قمه|شوکر|اسپری فلفل|مواد مخدر|کوکائین|شیشه|هروئین|فنتانیل|ماریجوانا|حشیش|تریاک|الکل|مشروب|ویپ|قمار|شرط.?بندی|کازینو|خودکشی|خودآزاری)/iu;
+
 
 export class ToolRegistryError extends Error {
   constructor(code) {
@@ -168,6 +170,9 @@ async function searchWikipedia(input, fetchImpl) {
   if (!WIKIPEDIA_LANGUAGES.has(language) || !query || query.length > MAX_RESEARCH_QUERY_CHARS) {
     throw new ToolRegistryError("research_input_invalid");
   }
+  if (RESTRICTED_RESEARCH_QUERY.test(query)) {
+    throw new ToolRegistryError("research_query_restricted");
+  }
   if (typeof fetchImpl !== "function") throw new ToolRegistryError("research_provider_unavailable");
 
   const url = new URL(`https://${language}.wikipedia.org/w/api.php`);
@@ -220,7 +225,8 @@ async function searchWikipedia(input, fetchImpl) {
       !title ||
       sourceUrl.protocol !== "https:" ||
       sourceUrl.hostname !== `${language}.wikipedia.org` ||
-      !sourceUrl.pathname.startsWith("/wiki/")
+      !sourceUrl.pathname.startsWith("/wiki/") ||
+      RESTRICTED_RESEARCH_QUERY.test(`${title} ${extract}`)
     ) continue;
     results.push({ title, extract, url: sourceUrl.toString() });
   }
