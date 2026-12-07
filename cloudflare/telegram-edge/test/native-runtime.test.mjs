@@ -97,6 +97,9 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("FROM native_tool_audit")) {
+          return db.toolAudits[0] ? { ...db.toolAudits[0] } : null;
+        }
         if (sql.includes("FROM native_generation_state")) {
           const [scope] = this.values;
           const row = db.generationState.get(scope);
@@ -169,6 +172,9 @@ class MemoryD1 {
           if (existing) Object.assign(existing, record);
           else db.toolAudits.push(record);
           return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_tool_audit")) {
+          return { meta: { changes: 0 } };
         }
         if (sql.includes("INSERT INTO native_generation_state")) {
           const [owner_scope, active_update_id, chat_id, updated_at] = this.values;
