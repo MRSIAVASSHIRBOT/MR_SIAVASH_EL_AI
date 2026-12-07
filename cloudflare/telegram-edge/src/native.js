@@ -49,6 +49,7 @@ const OWNER_ONLY_BOT_COMMANDS = [
   { command: "remind", description: "⏰ ساخت یادآوری زمان‌دار" },
   { command: "reminders", description: "🕒 فهرست یادآوری‌های فعال" },
   { command: "cancelremind", description: "🚫 لغو یادآوری با شناسه" },
+  { command: "botsettings", description: "⚙️ گزارش فقط‌خواندنی تنظیمات رسمی ربات" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
@@ -2611,6 +2612,64 @@ async function runModelWithStreaming(env, model, input, onPartial, isCancelled, 
   return extractAiText(stream).slice(0, MAX_REPLY_CHARS);
 }
 
+async function handleNativeBotSettings(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "این گزارش فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+
+  const info = await callTelegramLookupApi(env, "getMe", {}, deps);
+  const flag = value => value === true ? "فعال" : value === false ? "غیرفعال" : "اعلام نشده";
+  const safeText = (value, maxLength, fallback) => {
+    if (typeof value !== "string") return fallback;
+    const safe = value
+      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, maxLength);
+    return safe || fallback;
+  };
+  const usernames = Array.isArray(info?.active_usernames)
+    ? info.active_usernames
+      .filter(value => typeof value === "string" && /^[A-Za-z0-9_]{5,32}$/.test(value))
+      .slice(0, 10)
+    : [];
+  const denominator = info?.inline_feedback_share_denominator;
+  const inlineShare = Number.isSafeInteger(denominator) && denominator >= 0 && denominator <= 1_000_000
+    ? (denominator === 0 ? "خاموش" : "۱ از " + denominator)
+    : "اعلام نشده";
+  const callbackMode = typeof info?.callback_query_mode === "string"
+    ? safeText(info.callback_query_mode, 32, "اعلام نشده")
+    : "اعلام نشده";
+
+  const lines = [
+    "گزارش تنظیمات رسمی تلگرام (BotFullInfo)",
+    "شناسه: " + (Number.isSafeInteger(info?.id) && info.id > 0 ? String(info.id) : "نامشخص"),
+    "نام: " + safeText(info?.first_name, 64, "ثبت نشده"),
+    "نام کاربری اصلی: " + (typeof info?.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(info.username) ? "@" + info.username : "اعلام نشده"),
+    "نام‌های فعال: " + (usernames.length ? usernames.map(value => "@" + value).join(", ") : "اعلام نشده"),
+    "Inline Mode: " + flag(info?.supports_inline_queries),
+    "Inline placeholder: " + safeText(info?.inline_query_placeholder, 64, "تنظیم نشده"),
+    "درخواست مکان در Inline: " + flag(info?.needs_inline_query_location),
+    "سهم دریافت نتیجه‌های انتخاب‌شده Inline: " + inlineShare,
+    "Guest Mode: " + flag(info?.supports_guest_queries),
+    "پردازش درخواست عضویت گروه: " + flag(info?.supports_join_request_queries),
+    "ارتباط ربات با ربات‌های دیگر: " + flag(info?.can_communicate_with_bots),
+    "امکان عضویت در گروه: " + flag(info?.can_join_groups),
+    "خواندن همه پیام‌های گروه: " + flag(info?.can_read_all_group_messages),
+    "اتصال به Business: " + flag(info?.can_connect_to_business),
+    "مدیریت ربات‌های دیگر: " + flag(info?.can_manage_bots),
+    "Topic Mode: " + flag(info?.has_topics_enabled),
+    "ساخت Topic توسط کاربر: " + flag(info?.allows_users_to_create_topics),
+    "Topic Sidebar: " + flag(info?.has_topic_sidebar),
+    "حالت Callback: " + callbackMode,
+    "",
+    "این گزارش فقط خواندنی است؛ هیچ تنظیمی تغییر نکرده است.",
+  ];
+  await reply(env, message.chatId, lines.join("\n"), deps);
+  return { status: "bot_settings_reported" };
+}
+
 function normalizeGuidePage(value, isOwner) {
   const page = typeof value === "string" ? value.trim().toLowerCase() : "start";
   const aliases = { general: "public", account: "public", security: "privacy", owner: "ai", tasks: "work", productivity: "work" };
@@ -2675,6 +2734,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
+  if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
   if (command === "/persona") return handleOwnerPersonaCommand(env, message, deps, nowMs);
   if (command === "/session") return handleSessionCommand(env, message, deps, Math.floor(nowMs / 1000));
   if (command === "/translate") return handleTranslateCommand(env, message, deps, nowMs);

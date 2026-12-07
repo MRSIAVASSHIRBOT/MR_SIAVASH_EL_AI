@@ -1976,3 +1976,68 @@ test("non-owners cannot inspect or change owner response preferences", async () 
   assert.equal(db.ownerPreferences.size, 0);
   assert.match(sent[0], /فقط برای مالک/);
 });
+
+
+test("owner /botsettings reads bounded BotFullInfo without changing bot permissions", async () => {
+  const calls = [];
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), update("/botsettings"), {
+    telegramMethod: async (_env, method, params) => {
+      calls.push({ method, params });
+      assert.equal(method, "getMe");
+      assert.deepEqual(params, {});
+      return {
+        id: OWNER_ID,
+        first_name: "EL_AI" + String.fromCharCode(0) + " Bot",
+        username: "MR_SIAVASH_EL_AI",
+        active_usernames: ["MR_SIAVASH_EL_AI", "not a username", "A".repeat(33)],
+        supports_inline_queries: true,
+        inline_query_placeholder: "  جست‌وجو\nدر ابزارها  ",
+        needs_inline_query_location: false,
+        inline_feedback_share_denominator: 10,
+        supports_guest_queries: true,
+        supports_join_request_queries: true,
+        can_communicate_with_bots: false,
+        can_join_groups: false,
+        can_read_all_group_messages: false,
+        can_connect_to_business: false,
+        can_manage_bots: false,
+        has_topics_enabled: false,
+        allows_users_to_create_topics: false,
+        has_topic_sidebar: false,
+        callback_query_mode: "default",
+      };
+    },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+
+  assert.equal(result.status, "bot_settings_reported");
+  assert.equal(calls.length, 1);
+  assert.match(sent[0], /BotFullInfo/);
+  assert.match(sent[0], /Guest Mode: فعال/);
+  assert.match(sent[0], /پردازش درخواست عضویت گروه: فعال/);
+  assert.match(sent[0], /ارتباط ربات با ربات‌های دیگر: غیرفعال/);
+  assert.match(sent[0], /۱ از 10/);
+  assert.match(sent[0], /Topic Sidebar: غیرفعال/);
+  assert.match(sent[0], /Inline placeholder: جست‌وجو در ابزارها/);
+  assert.match(sent[0], /نام کاربری اصلی: @MR_SIAVASH_EL_AI/);
+  assert.doesNotMatch(sent[0], /not a username|A{33}|token|secret/i);
+  assert.equal([...sent[0]].some(character => (character.charCodeAt(0) < 32 && character !== "\n" && character !== "\t") || character.charCodeAt(0) === 127), false);
+});
+
+test("non-owner cannot read BotFullInfo settings report", async () => {
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 8892,
+    message: {
+      text: "/botsettings",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    telegramMethod: async () => { throw new Error("BotFullInfo must remain owner-only"); },
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+  assert.equal(result.status, "owner_only");
+  assert.equal(sent.length, 1);
+});
