@@ -734,6 +734,9 @@ async function createNativePoll(env, message, deps, nowMs) {
 
 const DEFAULT_AI_MODEL = "@cf/meta/llama-3.2-3b-instruct";
 const MAX_CONFIGURED_AI_MODELS = 8;
+const DEFAULT_SESSION_ID = "default";
+const MAX_OWNER_SESSIONS = 20;
+const MAX_SESSION_NAME_CHARS = 48;
 
 function configuredAiModels(env) {
   const configured = typeof env.AI_ALLOWED_MODELS === "string"
@@ -768,6 +771,10 @@ async function selectedAiModel(env) {
 }
 
 async function handleModelCommand(env, message, deps, nowSeconds) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "این فرمان فقط برای مالک ربات فعال است.", deps);
+    return { status: "owner_only" };
+  }
   const models = configuredAiModels(env);
   const requested = commandArgumentText(message.text);
   if (!requested) {
@@ -800,10 +807,161 @@ async function handleModelCommand(env, message, deps, nowSeconds) {
   return { status: "model_selected", model: requested };
 }
 
-async function readConversation(env) {
+async function getActiveOwnerSessionId(env) {
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT active_session_id FROM native_owner_session_state WHERE owner_scope = ?",
+  ).bind(OWNER_SCOPE).first();
+  const sessionId = row?.active_session_id;
+  return typeof sessionId === "string" && /^(default|[a-f0-9]{12})$/.test(sessionId)
+    ? sessionId
+    : DEFAULT_SESSION_ID;
+}
+
+async function listOwnerSessions(env) {
   const result = await env.NATIVE_DB.prepare(
-    "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
-  ).bind(OWNER_SCOPE, MAX_CONTEXT_MESSAGES).all();
+    "SELECT session_id, name, created_at, updated_at FROM native_conversation_sessions WHERE owner_scope = ? ORDER BY updated_at DESC, created_at ASC",
+  ).bind(OWNER_SCOPE).all();
+  return Array.isArray(result?.results) ? result.results : [];
+}
+
+async function setActiveOwnerSession(env, sessionId, nowSeconds) {
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_owner_session_state (owner_scope, active_session_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(owner_scope) DO UPDATE SET active_session_id = excluded.active_session_id, updated_at = excluded.updated_at",
+  ).bind(OWNER_SCOPE, sessionId, nowSeconds).run();
+}
+
+async function handleSessionCommand(env, message, deps, nowSeconds) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "مدیریت جلسه‌ها فقط برای مالک ربات فعال است.", deps);
+    return { status: "owner_only" };
+  }
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره‌سازی جلسه‌ها در دسترس نیست.", deps);
+    return { status: "storage_unavailable" };
+  }
+
+  const argument = commandArgumentText(message.text);
+  const [action = "", ...rest] = argument.split(/\s+/).filter(Boolean);
+  const tail = rest.join(" ").trim();
+
+  if (!action) {
+    const [sessions, activeId] = await Promise.all([
+      listOwnerSessions(env),
+      getActiveOwnerSessionId(env),
+    ]);
+    const lines = [
+      "جلسه‌های گفت‌وگو:",
+      ...sessions.map((session) => (session.session_id === activeId ? "● " : "○ ") + session.name + " · " + session.session_id),
+      "",
+      "دستورها:",
+      "/session new نام — ساخت جلسه و فعال‌کردن آن",
+      "/session use ID — جابه‌جایی جلسه",
+      "/session rename ID نام — تغییر نام",
+      "/session delete ID — حذف جلسه و تاریخچه آن",
+    ];
+    await reply(env, message.chatId, lines.join("\n"), deps);
+    return { status: "sessions_listed", activeSessionId: activeId, count: sessions.length };
+  }
+
+  if (action === "new") {
+    const sessions = await listOwnerSessions(env);
+    if (sessions.length >= MAX_OWNER_SESSIONS) {
+      await reply(env, message.chatId, "حداکثر " + MAX_OWNER_SESSIONS + " جلسه می‌توانی داشته باشی.", deps);
+      return { status: "session_limit" };
+    }
+    const sessionId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    const name = (tail || ("جلسه " + sessions.length)).trim().slice(0, MAX_SESSION_NAME_CHARS);
+    if (!name || /[\u0000-\u001f\u007f]/.test(name)) {
+      await reply(env, message.chatId, "نام جلسه معتبر نیست؛ نامی کوتاه و بدون نویسه کنترلی وارد کن.", deps);
+      return { status: "invalid_session_name" };
+    }
+    try {
+      await env.NATIVE_DB.prepare(
+        "INSERT INTO native_conversation_sessions (session_id, owner_scope, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      ).bind(sessionId, OWNER_SCOPE, name, nowSeconds, nowSeconds).run();
+      await setActiveOwnerSession(env, sessionId, nowSeconds);
+    } catch {
+      await reply(env, message.chatId, "ساخت جلسه انجام نشد؛ نام تکراری یا خطای ذخیره‌سازی است.", deps);
+      return { status: "session_create_failed" };
+    }
+    await reply(env, message.chatId, "جلسه «" + name + "» ساخته و فعال شد. شناسه: " + sessionId, deps);
+    return { status: "session_created", sessionId, name };
+  }
+
+  if (action === "use") {
+    const sessionId = tail;
+    if (!/^(default|[a-f0-9]{12})$/.test(sessionId)) {
+      await reply(env, message.chatId, "شناسه جلسه معتبر نیست. /session را برای دیدن شناسه‌ها بفرست.", deps);
+      return { status: "invalid_session_id" };
+    }
+    const row = await env.NATIVE_DB.prepare(
+      "SELECT session_id, name FROM native_conversation_sessions WHERE owner_scope = ? AND session_id = ?",
+    ).bind(OWNER_SCOPE, sessionId).first();
+    if (!row) {
+      await reply(env, message.chatId, "این جلسه پیدا نشد.", deps);
+      return { status: "session_not_found" };
+    }
+    await setActiveOwnerSession(env, sessionId, nowSeconds);
+    await reply(env, message.chatId, "جلسه فعال: «" + row.name + "»", deps);
+    return { status: "session_selected", sessionId };
+  }
+
+  if (action === "rename") {
+    const separator = tail.indexOf(" ");
+    const sessionId = separator < 0 ? tail : tail.slice(0, separator);
+    const name = separator < 0 ? "" : tail.slice(separator + 1).trim();
+    if (sessionId === DEFAULT_SESSION_ID || !/^[a-f0-9]{12}$/.test(sessionId)) {
+      await reply(env, message.chatId, "جلسه اصلی قابل تغییر نام نیست؛ شناسه جلسه جدید را وارد کن.", deps);
+      return { status: "invalid_session_id" };
+    }
+    if (!name || name.length > MAX_SESSION_NAME_CHARS || /[\u0000-\u001f\u007f]/.test(name)) {
+      await reply(env, message.chatId, "نام جلسه باید بین ۱ تا " + MAX_SESSION_NAME_CHARS + " نویسه باشد.", deps);
+      return { status: "invalid_session_name" };
+    }
+    const result = await env.NATIVE_DB.prepare(
+      "UPDATE native_conversation_sessions SET name = ?, updated_at = ? WHERE owner_scope = ? AND session_id = ?",
+    ).bind(name, nowSeconds, OWNER_SCOPE, sessionId).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      await reply(env, message.chatId, "این جلسه پیدا نشد.", deps);
+      return { status: "session_not_found" };
+    }
+    await reply(env, message.chatId, "نام جلسه به «" + name + "» تغییر کرد.", deps);
+    return { status: "session_renamed", sessionId, name };
+  }
+
+  if (action === "delete") {
+    const sessionId = tail;
+    if (sessionId === DEFAULT_SESSION_ID || !/^[a-f0-9]{12}$/.test(sessionId)) {
+      await reply(env, message.chatId, "جلسه اصلی قابل حذف نیست؛ شناسه یک جلسه دیگر را وارد کن.", deps);
+      return { status: "invalid_session_id" };
+    }
+    const row = await env.NATIVE_DB.prepare(
+      "SELECT session_id, name FROM native_conversation_sessions WHERE owner_scope = ? AND session_id = ?",
+    ).bind(OWNER_SCOPE, sessionId).first();
+    if (!row) {
+      await reply(env, message.chatId, "این جلسه پیدا نشد.", deps);
+      return { status: "session_not_found" };
+    }
+    const activeId = await getActiveOwnerSessionId(env);
+    if (activeId === sessionId) await setActiveOwnerSession(env, DEFAULT_SESSION_ID, nowSeconds);
+    await env.NATIVE_DB.prepare(
+      "DELETE FROM native_conversation_messages WHERE owner_scope = ? AND session_id = ?",
+    ).bind(OWNER_SCOPE, sessionId).run();
+    await env.NATIVE_DB.prepare(
+      "DELETE FROM native_conversation_sessions WHERE owner_scope = ? AND session_id = ?",
+    ).bind(OWNER_SCOPE, sessionId).run();
+    await reply(env, message.chatId, "جلسه «" + row.name + "» و تاریخچه آن حذف شد.", deps);
+    return { status: "session_deleted", sessionId };
+  }
+
+  await reply(env, message.chatId, "دستور جلسه شناخته نشد. /session را برای راهنما بفرست.", deps);
+  return { status: "unknown_session_action" };
+}
+
+async function readConversation(env, sessionId) {
+  const result = await env.NATIVE_DB.prepare(
+    "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? AND session_id = ? ORDER BY created_at DESC LIMIT ?",
+  ).bind(OWNER_SCOPE, sessionId, MAX_CONTEXT_MESSAGES).all();
   const rows = Array.isArray(result?.results) ? result.results.slice().reverse() : [];
   const history = [];
   for (const row of rows) {
@@ -823,18 +981,18 @@ async function readSavedAssistantResponse(env, updateId) {
   return decryptConversationPayload(row.payload_ciphertext, env.QUEUE_ENCRYPTION_KEY);
 }
 
-async function saveConversationTurn(env, updateId, userText, assistantText, nowSeconds) {
+async function saveConversationTurn(env, updateId, sessionId, userText, assistantText, nowSeconds) {
   if (!Number.isSafeInteger(updateId) || updateId < 0) {
     throw new Error("telegram_update_id_invalid");
   }
   const userCiphertext = await encryptConversationPayload(userText, env.QUEUE_ENCRYPTION_KEY);
   const assistantCiphertext = await encryptConversationPayload(assistantText, env.QUEUE_ENCRYPTION_KEY);
   await env.NATIVE_DB.prepare(
-    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'user', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, userCiphertext, nowSeconds).run();
+    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, session_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, ?, 'user', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, sessionId, userCiphertext, nowSeconds).run();
   await env.NATIVE_DB.prepare(
-    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, 'assistant', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
-  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, assistantCiphertext, nowSeconds).run();
+    "INSERT INTO native_conversation_messages (message_id, owner_scope, update_id, session_id, role, payload_ciphertext, created_at) VALUES (?, ?, ?, ?, 'assistant', ?, ?) ON CONFLICT(update_id, role) DO NOTHING",
+  ).bind(crypto.randomUUID(), OWNER_SCOPE, updateId, sessionId, assistantCiphertext, nowSeconds).run();
 }
 
 async function incrementRateLimit(env, nowMs, scope = OWNER_SCOPE) {
@@ -1585,7 +1743,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -1614,6 +1772,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
+  if (command === "/session") return handleSessionCommand(env, message, deps, Math.floor(nowMs / 1000));
   if (command === "/poll" || command === "/quiz") {
     return createNativePoll(env, message, deps, nowMs);
   }
@@ -1622,11 +1781,12 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       await reply(env, message.chatId, "ذخیره‌سازی فعلاً در دسترس نیست.", deps);
       return { status: "unavailable" };
     }
+    const activeSessionId = await getActiveOwnerSessionId(env);
     await env.NATIVE_DB.prepare(
-      "DELETE FROM native_conversation_messages WHERE owner_scope = ?",
-    ).bind(OWNER_SCOPE).run();
-    await reply(env, message.chatId, "تاریخچه گفت‌وگوی ذخیره‌شده پاک شد.", deps);
-    return { status: "cleared" };
+      "DELETE FROM native_conversation_messages WHERE owner_scope = ? AND session_id = ?",
+    ).bind(OWNER_SCOPE, activeSessionId).run();
+    await reply(env, message.chatId, "تاریخچه جلسه فعال پاک شد.", deps);
+    return { status: "cleared", sessionId: activeSessionId };
   }
 
   if (command === "/task") return handleTaskCommand(env, message, deps, nowMs);
@@ -1677,9 +1837,11 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   let history = [];
   let publicHistoryEnabled = false;
   const publicScope = message.isOwner ? null : publicUserScope(message);
+  let activeSessionId = DEFAULT_SESSION_ID;
   if (message.isOwner) {
     try {
-      history = await readConversation(env);
+      activeSessionId = await getActiveOwnerSessionId(env);
+      history = await readConversation(env, activeSessionId);
     } catch {
       await reply(env, message.chatId, "خواندن تاریخچه امن گفت‌وگو ممکن نشد؛ برای جلوگیری از نشت یا تخریب داده، این درخواست متوقف شد.", deps);
       return { status: "storage_unavailable" };
@@ -1715,7 +1877,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   const nowSeconds = Math.floor(nowMs / 1000);
   if (message.isOwner) {
     try {
-      await saveConversationTurn(env, message.updateId, message.text, answer, nowSeconds);
+      await saveConversationTurn(env, message.updateId, activeSessionId, message.text, answer, nowSeconds);
     } catch {
       await reply(env, message.chatId, "ذخیره امن پاسخ انجام نشد؛ پاسخ برای جلوگیری از ثبت ناقص ارسال نشد.", deps);
       return { status: "storage_unavailable" };
