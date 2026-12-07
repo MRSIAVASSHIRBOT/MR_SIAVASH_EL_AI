@@ -660,7 +660,7 @@ test("research command returns source links and audits no search text", async ()
             pages: [{
               title: "هوش مصنوعی",
               extract: "تعریف و پیشینه",
-              fullurl: "https://fa.wikipedia.org/wiki/هوش_مصنوعی",
+              fullurl: "https://fa.wikipedia.org/wiki/%D9%87%D9%88%D8%B4_%D9%85%D8%B5%D9%86%D9%88%D8%B9%DB%8C",
             }],
           },
         }),
@@ -683,7 +683,7 @@ test("JSON and text tools return bounded metadata only", async () => {
   const sent = [];
   const deps = { sendMessage: async (_env, _chatId, text) => sent.push(text) };
   const stats = await handleNativeTelegramUpdate(environment(db), update("/textstats سلام دنیا"), deps);
-  const json = await handleNativeTelegramUpdate(environment(db), update("/jsoncheck {\"ok\":true}"), deps);
+  const json = await handleNativeTelegramUpdate(environment(db), { ...update("/jsoncheck {\"ok\":true}"), update_id: 502 }, deps);
   assert.equal(stats.status, "tool_completed");
   assert.equal(json.status, "tool_completed");
   assert.ok(sent[0].includes("واژه‌ها: 2"));
