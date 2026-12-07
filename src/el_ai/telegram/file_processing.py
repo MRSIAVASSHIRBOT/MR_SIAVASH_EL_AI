@@ -64,7 +64,7 @@ def identify_attachment(payload: bytes) -> str | None:
             decoded.strip()
             and "\\x00" not in decoded
             and all(
-                character in "\\n\\r\\t" or ord(character) >= 32 and ord(character) != 127
+                character in "\n\r\t" or ord(character) >= 32 and ord(character) != 127
                 for character in decoded
             )
         ):
@@ -373,9 +373,9 @@ def process_attachment_bytes(
                 return AttachmentProcessingResult(
                     message=f"PDF معتبر است و {page_count} صفحه دارد، اما متن قابل‌استخراجی پیدا نشد. احتمالاً سند اسکن‌شده است و OCR مستقیم PDF در این مسیر فعال نیست."
                 )
-            suffix = "\\n\\n(متن برای رعایت سقف پیام محدود شده است.)" if len(extracted) >= MAX_ANALYSIS_TEXT_CHARS else ""
+            suffix = "\n\n(متن برای رعایت سقف پیام محدود شده است.)" if len(extracted) >= MAX_ANALYSIS_TEXT_CHARS else ""
             return AttachmentProcessingResult(
-                message=f"گزارش استخراج PDF\\nتعداد صفحات: {page_count}\\nمتن استخراج‌شده:\\n{extracted}{suffix}"
+                message=f"گزارش استخراج PDF\nتعداد صفحات: {page_count}\nمتن استخراج‌شده:\n{extracted}{suffix}"
             )
         if kind in {"png", "jpeg", "gif", "webp"}:
             try:
@@ -391,7 +391,7 @@ def process_attachment_bytes(
             if not extracted:
                 return AttachmentProcessingResult(message="متنی برای استخراج از تصویر پیدا نشد.")
             return AttachmentProcessingResult(
-                message="گزارش استخراج تصویر (OCR)\\n" + extracted[:MAX_ANALYSIS_TEXT_CHARS]
+                message="گزارش استخراج تصویر (OCR)\n" + extracted[:MAX_ANALYSIS_TEXT_CHARS]
             )
         if kind == "text":
             try:
@@ -400,14 +400,14 @@ def process_attachment_bytes(
                 return AttachmentProcessingResult(message="فایل متنی UTF-8 معتبر نیست.")
             cleaned = "".join(
                 character for character in extracted
-                if character in "\\n\\r\\t" or ord(character) >= 32 and ord(character) != 127
+                if character in "\n\r\t" or ord(character) >= 32 and ord(character) != 127
             ).strip()
             if not cleaned:
                 return AttachmentProcessingResult(message="فایل متنی خالی است.")
             clipped = cleaned[:MAX_ANALYSIS_TEXT_CHARS]
-            suffix = "\\n\\n(ادامهٔ متن به‌دلیل محدودیت طول نمایش داده نشد.)" if len(cleaned) > len(clipped) else ""
+            suffix = "\n\n(ادامهٔ متن به‌دلیل محدودیت طول نمایش داده نشد.)" if len(cleaned) > len(clipped) else ""
             return AttachmentProcessingResult(
-                message=f"گزارش فایل متنی\\nحجم: {len(payload):,} بایت\\nتعداد نویسه: {len(cleaned):,}\\nمتن:\\n{clipped}{suffix}"
+                message=f"گزارش فایل متنی\nحجم: {len(payload):,} بایت\nتعداد نویسه: {len(cleaned):,}\nمتن:\n{clipped}{suffix}"
             )
         if kind == "zip":
             try:
