@@ -1173,12 +1173,12 @@ test("owner conversation sessions isolate context and restore the selected sessi
   const switchMain = await handleNativeTelegramUpdate(env, { ...update("/session use default"), update_id: 503 }, deps);
   assert.equal(switchMain.status, "session_selected");
   await handleNativeTelegramUpdate(env, { ...update("پرسش جلسه اصلی"), update_id: 504 }, deps);
-  assert.equal(inputs[2].messages.some((item) => item.content === "یادداشت محرمانه پژوهش"), false);
+  assert.equal(inputs[1].messages.some((item) => item.content === "یادداشت محرمانه پژوهش"), false);
 
   const switchResearch = await handleNativeTelegramUpdate(env, { ...update("/session use " + researchId), update_id: 505 }, deps);
   assert.equal(switchResearch.status, "session_selected");
   await handleNativeTelegramUpdate(env, { ...update("ادامه پژوهش"), update_id: 506 }, deps);
-  assert.equal(inputs[3].messages.some((item) => item.content === "یادداشت محرمانه پژوهش"), true);
+  assert.equal(inputs[2].messages.some((item) => item.content === "یادداشت محرمانه پژوهش"), true);
 });
 
 test("owner can rename and delete a non-default session while default remains protected", async () => {
