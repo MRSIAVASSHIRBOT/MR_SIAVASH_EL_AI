@@ -3323,6 +3323,259 @@ export async function handleNativeBusinessCallback(env, update, deps = {}) {
   return true;
 }
 
+
+
+async function listNativeBusinessQuickReplies(env) {
+  const result = await env.NATIVE_DB.prepare(
+    "SELECT shortcut_key,text_ciphertext,updated_at FROM native_business_quick_replies " +
+    "WHERE owner_scope=? ORDER BY shortcut_key ASC LIMIT 20",
+  ).bind(OWNER_SCOPE).all();
+  return Array.isArray(result?.results) ? result.results : [];
+}
+
+async function handleNativeBusinessQuickCommand(env, message, deps, nowMs) {
+  const argument = commandArgumentText(message.text);
+  const [action = "list", ...rest] = argument.split(/\s+/).filter(Boolean);
+  if (action === "list") {
+    const rows = await listNativeBusinessQuickReplies(env);
+    const lines = ["پاسخ‌های آماده Business:"];
+    for (const row of rows) {
+      let value = "متن رمزگذاری‌شده";
+      try {
+        value = await decryptConversationPayload(row.text_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+      } catch { /* keep safe placeholder */ }
+      lines.push("• " + row.shortcut_key + " — " + value.slice(0, 100));
+    }
+    lines.push(
+      "",
+      "افزودن: /bizquick add KEY | متن",
+      "حذف: /bizquick del KEY",
+      "استفاده: روی پیام مشتری Reply کن و /bizquick KEY را از حساب Business بفرست.",
+    );
+    await reply(env, message.chatId, lines.join("\n"), deps);
+    return { status: "business_quick_replies_listed", count: rows.length };
+  }
+  if (action === "add") {
+    const raw = rest.join(" ").trim();
+    const separator = raw.indexOf("|");
+    const key = separator >= 0 ? raw.slice(0, separator).trim().toLowerCase() : "";
+    const text = separator >= 0 ? raw.slice(separator + 1).trim() : "";
+    if (!/^[a-z0-9_]{1,24}$/.test(key) || !text || Array.from(text).length > 800 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) {
+      await reply(env, message.chatId, "روش استفاده: /bizquick add KEY | متن (کلید انگلیسی، متن حداکثر ۸۰۰ نویسه)", deps);
+      return { status: "invalid_business_quick_reply" };
+    }
+    const rows = await listNativeBusinessQuickReplies(env);
+    if (!rows.some((row) => row.shortcut_key === key) && rows.length >= 20) {
+      await reply(env, message.chatId, "حداکثر ۲۰ پاسخ آماده می‌توانی ذخیره کنی.", deps);
+      return { status: "business_quick_reply_limit" };
+    }
+    const ciphertext = await encryptConversationPayload(text, env.QUEUE_ENCRYPTION_KEY);
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_business_quick_replies (owner_scope,shortcut_key,text_ciphertext,created_at,updated_at) " +
+      "VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner_scope,shortcut_key) DO UPDATE SET " +
+      "text_ciphertext=excluded.text_ciphertext,updated_at=excluded.updated_at",
+    ).bind(OWNER_SCOPE, key, ciphertext, Math.floor(nowMs / 1000), Math.floor(nowMs / 1000)).run();
+    await reply(env, message.chatId, "پاسخ آماده «" + key + "» ذخیره شد.", deps);
+    return { status: "business_quick_reply_saved", key };
+  }
+  if (action === "del" || action === "delete") {
+    const key = rest.join(" ").trim().toLowerCase();
+    if (!/^[a-z0-9_]{1,24}$/.test(key)) {
+      await reply(env, message.chatId, "روش استفاده: /bizquick del KEY", deps);
+      return { status: "invalid_business_quick_reply_key" };
+    }
+    const result = await env.NATIVE_DB.prepare(
+      "DELETE FROM native_business_quick_replies WHERE owner_scope=? AND shortcut_key=?",
+    ).bind(OWNER_SCOPE, key).run();
+    await reply(env, message.chatId, result?.meta?.changes ? "پاسخ آماده حذف شد." : "این کلید پیدا نشد.", deps);
+    return { status: result?.meta?.changes ? "business_quick_reply_deleted" : "business_quick_reply_not_found" };
+  }
+  await reply(env, message.chatId, "روش استفاده: /bizquick [list|add KEY | TEXT|del KEY]", deps);
+  return { status: "invalid_business_quick_reply_action" };
+}
+
+async function handleNativeBusinessReadMode(env, message, deps, nowMs) {
+  const action = commandArgumentText(message.text).toLowerCase();
+  if (action !== "on" && action !== "off") {
+    const preferences = await readNativeBusinessPreferences(env);
+    await reply(
+      env,
+      message.chatId,
+      "خواندن خودکار پیام‌های Business: " + (preferences?.auto_read_enabled === 1 ? "روشن" : "خاموش") +
+      "\nتنظیم: /bizreadmode on یا /bizreadmode off",
+      deps,
+    );
+    return { status: "business_read_mode_status" };
+  }
+  if (action === "on") {
+    if (env.TELEGRAM_BUSINESS_UPDATES_ENABLED !== "true") {
+      await reply(env, message.chatId, "اشتراک رویدادهای Business هنوز فعال نشده است.", deps);
+      return { status: "business_updates_not_enabled" };
+    }
+    const rows = await listNativeBusinessConnections(env);
+    let allowed = false;
+    for (const row of rows) {
+      if (row.is_enabled !== 1) continue;
+      const current = await fetchCurrentNativeBusinessConnection(env, row.connection_id, deps, nowMs);
+      if (nativeBusinessHasRights(current, "can_read_messages")) {
+        allowed = true;
+        break;
+      }
+    }
+    if (!allowed) {
+      await reply(env, message.chatId, "اتصال فعال با مجوز can_read_messages پیدا نشد؛ حالت خواندن روشن نشد.", deps);
+      return { status: "business_read_permission_missing" };
+    }
+  }
+  await saveNativeBusinessPreferences(env, { autoReadEnabled: action === "on" ? 1 : 0 }, nowMs);
+  await reply(
+    env,
+    message.chatId,
+    action === "on" ? "خواندن خودکار پیام‌های جدید Business روشن شد." : "خواندن خودکار پیام‌های Business خاموش شد.",
+    deps,
+  );
+  return { status: action === "on" ? "business_read_mode_enabled" : "business_read_mode_disabled" };
+}
+
+async function handleNativeBusinessAssistCommand(env, message, deps, nowMs) {
+  const action = commandArgumentText(message.text).toLowerCase();
+  if (action !== "on" && action !== "off") {
+    const preferences = await readNativeBusinessPreferences(env);
+    await reply(env, message.chatId, [
+      "پیشنهاد هوشمند پاسخ فارسی: " + (preferences?.ai_suggestions_enabled === 1 ? "روشن" : "خاموش"),
+      "برای روشن‌کردن: /bizassist on",
+      "برای خاموش‌کردن: /bizassist off",
+      "با روشن‌شدن، متن پیام‌های جدید Business فقط برای تولید پیش‌نویس به Workers AI فرستاده می‌شود.",
+      "هیچ پاسخی بدون انتخاب دکمه توسط مالک به مشتری ارسال نمی‌شود.",
+    ].join("\n"), deps);
+    return { status: "business_assist_status" };
+  }
+  if (action === "on") {
+    if (env.TELEGRAM_BUSINESS_UPDATES_ENABLED !== "true") {
+      await reply(env, message.chatId, "ابتدا اشتراک رویدادهای Business را پس از Migration فعال کن.", deps);
+      return { status: "business_updates_not_enabled" };
+    }
+    if (!env.AI || typeof env.AI.run !== "function") {
+      await reply(env, message.chatId, "Workers AI در دسترس نیست؛ پیشنهاد هوشمند روشن نشد.", deps);
+      return { status: "business_assist_ai_unavailable" };
+    }
+    const rows = await listNativeBusinessConnections(env);
+    let allowed = false;
+    for (const row of rows) {
+      if (row.is_enabled !== 1) continue;
+      const current = await fetchCurrentNativeBusinessConnection(env, row.connection_id, deps, nowMs);
+      if (nativeBusinessHasRights(current, "can_read_messages")) {
+        allowed = true;
+        break;
+      }
+    }
+    if (!allowed) {
+      await reply(env, message.chatId, "اتصال فعال با مجوز can_read_messages پیدا نشد؛ پیشنهاد هوشمند روشن نشد.", deps);
+      return { status: "business_assist_read_permission_missing" };
+    }
+  }
+  await saveNativeBusinessPreferences(env, { aiSuggestionsEnabled: action === "on" ? 1 : 0 }, nowMs);
+  await reply(
+    env,
+    message.chatId,
+    action === "on"
+      ? "پیشنهاد هوشمند پاسخ فارسی روشن شد؛ پاسخ‌ها فقط پس از انتخاب تو ارسال می‌شوند."
+      : "پیشنهاد هوشمند پاسخ فارسی خاموش شد.",
+    deps,
+  );
+  return { status: action === "on" ? "business_assist_enabled" : "business_assist_disabled" };
+}
+
+async function handleNativeBusinessOwnerReplyCommand(env, update, deps, nowMs) {
+  const message = update?.business_message;
+  const ownerId = nativeBusinessOwnerId(env);
+  const senderId = Number(message?.from?.id);
+  const chatId = Number(message?.chat?.id);
+  const connectionId = message?.business_connection_id;
+  const target = message?.reply_to_message;
+  const parsed = parseNativeCommand(typeof message?.text === "string" ? message.text : "");
+  if (
+    !ownerId ||
+    senderId !== ownerId ||
+    message?.is_from_business_account !== true ||
+    message.chat?.type !== "private" ||
+    !Number.isSafeInteger(chatId) ||
+    chatId <= 0 ||
+    typeof connectionId !== "string" ||
+    !connectionId ||
+    !target ||
+    !Number.isSafeInteger(target.message_id) ||
+    target.message_id <= 0 ||
+    Number(target.chat?.id) !== chatId ||
+    Number(target.from?.id) === ownerId ||
+    target.is_from_business_account === true ||
+    !parsed.command
+  ) return { status: "business_owner_command_ignored" };
+
+  const current = await fetchCurrentNativeBusinessConnection(env, connectionId, deps, nowMs, update.update_id);
+  if (!current || current.is_enabled !== true) return { status: "business_connection_not_revalidated" };
+
+  if (parsed.command === "/bizread") {
+    if (!nativeBusinessHasRights(current, "can_read_messages")) return { status: "business_read_permission_missing" };
+    await callTelegramLookupApi(env, "readBusinessMessage", {
+      business_connection_id: connectionId,
+      chat_id: chatId,
+      message_id: target.message_id,
+    }, deps);
+    return { status: "business_message_marked_read" };
+  }
+
+  if (parsed.command === "/bizquick") {
+    if (!nativeBusinessHasRights(current, "can_reply")) return { status: "business_reply_permission_missing" };
+    const key = parsed.args[0]?.toLowerCase() || "";
+    if (!/^[a-z0-9_]{1,24}$/.test(key) || parsed.args.length !== 1) return { status: "business_quick_reply_invalid" };
+    const row = await env.NATIVE_DB.prepare(
+      "SELECT text_ciphertext FROM native_business_quick_replies WHERE owner_scope=? AND shortcut_key=? LIMIT 1",
+    ).bind(OWNER_SCOPE, key).first();
+    if (!row?.text_ciphertext) return { status: "business_quick_reply_not_found" };
+    const text = await decryptConversationPayload(row.text_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+    await callTelegramLookupApi(env, "sendMessage", {
+      business_connection_id: connectionId,
+      chat_id: chatId,
+      text,
+      reply_parameters: {
+        message_id: target.message_id,
+        allow_sending_without_reply: true,
+      },
+    }, deps);
+    return { status: "business_quick_reply_sent", key };
+  }
+
+  if (parsed.command === "/bizsticker") {
+    if (!nativeBusinessHasRights(current, "can_reply")) return { status: "business_reply_permission_missing" };
+    const stickerFileId = target.sticker?.file_id;
+    if (typeof stickerFileId !== "string" || stickerFileId.length > 512) {
+      await callTelegramLookupApi(env, "sendMessage", {
+        chat_id: ownerId,
+        text: "این پیام استیکر آماده ندارد. برای ارسال استیکر، روی یک پیام استیکر Reply کن. تبدیل متن به استیکر واقعی به فایل WEBP/TGS نیاز دارد.",
+      }, deps);
+      return { status: "business_sticker_source_missing" };
+    }
+    await callTelegramLookupApi(env, "sendSticker", {
+      business_connection_id: connectionId,
+      chat_id: chatId,
+      sticker: stickerFileId,
+      reply_parameters: {
+        message_id: target.message_id,
+        allow_sending_without_reply: true,
+      },
+    }, deps);
+    return { status: "business_sticker_resent" };
+  }
+
+  if (parsed.command === "/bizsuggest") {
+    if (!nativeBusinessHasRights(current, "can_read_messages")) return { status: "business_read_permission_missing" };
+    return createNativeBusinessReplySuggestions(env, current, target, update.update_id, nowMs, deps);
+  }
+  return { status: "business_owner_command_ignored" };
+}
+
 export async function handleNativeBusinessUpdate(env, update, deps = {}) {
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   const updateId = update?.update_id;
