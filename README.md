@@ -97,6 +97,13 @@ For an Agent-only profile, set `TELEGRAM_TRANSPORT=cloudflare_bridge`, `LOCAL_AG
 
 When the PC is offline, local Hub execution and inference are unavailable. The edge may buffer updates within provider limits, but this is not a 24/7 availability guarantee. Do not expose the local Hub API publicly, configure a paid Render service, or enable a paid model fallback for the zero-cost profile.
 
+## Cloudflare-native Telegram interface and user guide
+
+The operational Cloudflare Worker uses the native EL_AI runtime. Its private-chat dashboard is opened with `/start` or `/menu`; `/guide` and `/help` open the Persian in-chat guide. The Telegram command menu is registered with separate scopes: public commands for all private chats and the expanded owner catalogue only for the configured owner's private chat. The server independently checks authorization; the command list is not an access-control boundary.
+
+- Complete Persian command guide: [docs/telegram/USER_GUIDE_FA.md](docs/telegram/USER_GUIDE_FA.md)
+- Telegram presentation and API compatibility: [docs/telegram/bot-api-10.5-rich-ux.md](docs/telegram/bot-api-10.5-rich-ux.md)
+- Native Worker support matrix: [cloudflare/telegram-edge/NATIVE_RUNTIME.md](cloudflare/telegram-edge/NATIVE_RUNTIME.md)
 ## Owner Telegram commands
 
 - `/pairinfo`: show the numeric Telegram ID and stable EL_AI client UUID needed to create a Hub pairing challenge.

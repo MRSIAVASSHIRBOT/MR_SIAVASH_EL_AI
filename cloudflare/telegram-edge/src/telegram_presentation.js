@@ -11,99 +11,178 @@ function safeNumber(value) {
   return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
 }
 
-export function buildDashboardWidgetHtml() {
-  // Keep this document self-contained: Telegram Widgets have no network access.
-  return String.raw`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-:root{color-scheme:dark;--bg:var(--tg-theme-bg-color,#111820);--card:var(--tg-theme-secondary-bg-color,#1b2630);--text:var(--tg-theme-text-color,#f3f6fa);--muted:var(--tg-theme-hint-color,#9ba9b7);--accent:#69d5d0;--accent2:#70aef7;--line:rgba(255,255,255,.1)}
-*{box-sizing:border-box}body{margin:0;padding:12px;background:radial-gradient(ellipse at 10% 0%,rgba(54,159,153,.22),transparent 42%),radial-gradient(ellipse at 95% 100%,rgba(66,125,190,.18),transparent 45%),var(--bg);color:var(--text);font:14px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
-.shell{border:1px solid var(--line);border-radius:23px;padding:15px;background:linear-gradient(145deg,rgba(40,58,66,.96),rgba(22,31,40,.96));box-shadow:0 12px 32px rgba(0,0,0,.24)}
-.head{display:flex;align-items:center;gap:12px}.logo{width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,#62d4c8,#398b9c 55%,#477fc2);display:grid;place-items:center;color:#07191d;font-size:23px;font-weight:900;box-shadow:0 5px 20px rgba(72,190,183,.22)}
-h1{font-size:17px;margin:0;font-weight:850}small,.muted{color:var(--muted)}.sub{font-size:11px;margin-top:1px}
-.pill{margin-inline-start:auto;border:1px solid rgba(105,213,208,.35);color:var(--accent);border-radius:999px;padding:3px 9px;font-size:10px;white-space:nowrap}
-.welcome{margin:16px 0 12px;padding:12px;border-radius:16px;background:linear-gradient(110deg,rgba(83,190,181,.18),rgba(87,147,211,.13));border:1px solid rgba(105,213,208,.16)}
-.welcome strong{font-size:15px}.welcome p{margin:2px 0 0;color:var(--muted);font-size:11px}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-button{border:1px solid var(--line);border-radius:15px;text-align:right;padding:11px 12px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font:inherit;min-height:75px}
-button:active{transform:scale(.985);border-color:var(--accent)}button b{display:block;font-size:13px}button span{display:block;color:var(--muted);font-size:10px;line-height:1.55;margin-top:3px}.ico{font-size:18px;margin-left:5px}
-.result{display:none;margin-top:12px;padding:12px;border:1px solid rgba(112,174,247,.28);background:rgba(48,85,119,.15);border-radius:15px;overflow-wrap:anywhere}.result.show{display:block}.result h2{font-size:13px;margin:0 0 7px}.result p{margin:4px 0;font-size:12px}.actions{display:flex;gap:8px;margin-top:12px}.actions button{min-height:40px;flex:1;text-align:center;padding:7px;background:rgba(105,213,208,.12);border-color:rgba(105,213,208,.2);font-size:11px}
-.footer{margin:12px 2px 0;display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}.status{color:var(--accent)}
-</style><body><main class="shell">
-<header class="head"><div class="logo">EL</div><div><h1>MR_SIAVASH_EL_AI</h1><div class="sub muted">مرکز هوشمند ابزارها و خدمات تلگرام</div></div><div class="pill">BOT API 10.5</div></header>
-<section class="welcome"><strong>داشبورد تعاملی شما</strong><p>پروفایل، آمار، ابزارها و تنظیمات را بدون خروج از همین پیام مدیریت کن.</p></section>
-<section class="grid">
-<button data-action="profile"><b><span class="ico">👤</span>پروفایل من</b><span>مشخصات حساب و اطلاعات شخصی</span></button>
-<button data-action="stats"><b><span class="ico">▥</span>گزارش فعالیت</b><span>آمار گفت‌وگو و روند استفاده</span></button>
-<button data-action="tools"><b><span class="ico">✦</span>مرکز ابزارها</b><span>جست‌وجو، استیکر، گروه و رسانه</span></button>
-<button data-action="privacy"><b><span class="ico">◈</span>حریم خصوصی</b><span>مدیریت تاریخچه و داده‌های خودت</span></button>
-<button data-action="telegram"><b><span class="ico">⌘</span>قابلیت‌های تلگرام</b><span>Rich Messages، Widget و Inline</span></button>
-<button data-action="help"><b><span class="ico">?</span>راهنما و پشتیبانی</b><span>روش استفاده و فهرست فرمان‌ها</span></button>
-</section>
-<section class="result" id="result" aria-live="polite"><h2 id="title">اطلاعات</h2><div id="body"></div></section>
-<div class="actions"><button id="refresh">↻ بروزرسانی</button><button id="hide">بستن جزئیات</button></div>
-<footer class="footer"><span>طراحی فارسی · راست‌چین · تعاملی</span><span class="status" id="status">آماده</span></footer>
-</main><script>
-(function(){
-"use strict";
-var result=document.getElementById("result"),title=document.getElementById("title"),body=document.getElementById("body"),status=document.getElementById("status");
-function show(data){
- if(!data||typeof data!=="object")return;
- title.textContent=String(data.title||"اطلاعات");
- body.replaceChildren();
- (Array.isArray(data.lines)?data.lines:[]).slice(0,12).forEach(function(line){
-  var p=document.createElement("p");p.textContent=String(line);body.appendChild(p);
- });
- result.classList.add("show");status.textContent="بروزرسانی شد";
+export function buildDashboardWidgetHtml(isOwner = false) {
+  const ownerPanel = isOwner
+    ? '<section class="owner"><div class="section-title"><span>⚙️</span><div><b>فضای اختصاصی مالک</b><small>میانبرهای خصوصی مدیریت دستیار</small></div></div><div class="chips"><span>/task</span><span>/tasks</span><span>/memory</span><span>/remind</span><span>/session</span><span>/model</span><span>/intent</span></div><button class="owner-action" data-action="owner">بازکردن راهنمای فرمان‌های مالک <span>←</span></button></section>'
+    : "";
+  return [
+    '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>',
+    ':root{color-scheme:dark;--bg:var(--tg-theme-bg-color,#0c121b);--text:var(--tg-theme-text-color,#f3f6fb);--muted:var(--tg-theme-hint-color,#9ba9b7);--line:rgba(255,255,255,.1);--a:#65d5ca;--b:#80a9ff;--c:#b69bff}',
+    '*{box-sizing:border-box}body{margin:0;padding:13px;background:radial-gradient(ellipse at 8% 0%,rgba(73,190,183,.2),transparent 40%),radial-gradient(ellipse at 95% 8%,rgba(95,125,220,.2),transparent 43%),var(--bg);color:var(--text);font:14px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.shell{max-width:760px;margin:auto;border:1px solid var(--line);border-radius:24px;padding:15px;background:linear-gradient(145deg,rgba(37,52,66,.96),rgba(17,26,38,.96));box-shadow:0 16px 42px rgba(0,0,0,.27)}',
+    '.head{display:flex;align-items:center;gap:11px}.logo{width:48px;height:48px;display:grid;place-items:center;flex:none;border-radius:17px;background:linear-gradient(135deg,#72e0d1,#6fa4ed 65%,#a991f4);color:#08151e;font-size:19px;font-weight:950;box-shadow:0 7px 22px rgba(85,185,194,.24)}',
+    'h1{font-size:17px;line-height:1.35;margin:0;font-weight:900}.sub{color:var(--muted);font-size:10px;margin-top:3px}.version{margin-inline-start:auto;border:1px solid rgba(112,210,207,.32);color:var(--a);border-radius:999px;padding:4px 8px;font-size:9px;white-space:nowrap}',
+    '.hero{margin:15px 0 12px;padding:13px;border:1px solid rgba(113,190,206,.16);border-radius:18px;background:linear-gradient(110deg,rgba(91,192,185,.16),rgba(112,140,225,.12));position:relative;overflow:hidden}.hero b{font-size:15px}.hero p{margin:3px 0 0;color:var(--muted);font-size:11px}',
+    '.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.quick span{font-size:9px;border:1px solid var(--line);border-radius:999px;padding:3px 8px;color:#cbd6e4;background:rgba(255,255,255,.035)}',
+    '.section-title{display:flex;align-items:center;gap:9px;margin:15px 2px 9px}.section-title>span{font-size:20px}.section-title b{display:block;font-size:12px}.section-title small{display:block;color:var(--muted);font-size:10px;margin-top:1px}',
+    '.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tile{min-height:84px;border:1px solid var(--line);border-radius:16px;padding:10px 11px;text-align:right;background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(255,255,255,.018));color:var(--text);font:inherit;transition:transform .15s,border-color .15s}.tile:active{transform:scale(.985);border-color:var(--a)}.tile b{display:block;font-size:12px}.tile .ico{font-size:19px;vertical-align:-2px;margin-left:4px}.tile small{display:block;color:var(--muted);font-size:9px;line-height:1.5;margin-top:4px}',
+    '.owner{margin-top:13px;border:1px solid rgba(182,155,255,.24);border-radius:17px;padding:11px;background:linear-gradient(115deg,rgba(158,133,236,.12),rgba(90,145,194,.07))}.owner .section-title{margin:0 0 8px}.chips{display:flex;flex-wrap:wrap;gap:6px}.chips span{border:1px solid rgba(182,155,255,.24);border-radius:8px;padding:3px 7px;color:#d7cbff;font-size:10px;background:rgba(0,0,0,.12)}.owner-action{width:100%;margin-top:9px;border:1px solid rgba(182,155,255,.3);border-radius:11px;padding:8px 10px;background:rgba(174,151,248,.12);color:var(--text);font:inherit;font-size:10px;text-align:right}.owner-action span{float:left;color:var(--c)}',
+    '.result{display:none;margin-top:12px;padding:12px;border:1px solid rgba(128,169,255,.28);background:rgba(48,85,119,.18);border-radius:15px;overflow-wrap:anywhere}.result.show{display:block}.result h2{font-size:13px;margin:0 0 7px}.result p{margin:5px 0;font-size:11px}.actions{display:flex;gap:8px;margin-top:10px}.actions button{min-height:36px;flex:1;text-align:center;padding:6px;background:rgba(101,213,202,.1);border:1px solid rgba(101,213,202,.22);color:var(--text);border-radius:11px;font:inherit;font-size:10px}',
+    '.foot{margin:12px 2px 1px;display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:9px}.state{color:var(--a)}@media(prefers-reduced-motion:reduce){*{transition:none!important}}',
+    '</style><body><main class="shell">',
+    '<header class="head"><div class="logo">EL</div><div><h1>MR_SIAVASH_EL_AI</h1><div class="sub">مرکز فرمان و ابزارهای هوشمند تلگرام</div></div><span class="version">BOT API 10.5</span></header>',
+    '<section class="hero"><b>✨ خوش آمدی به مرکز فرمان</b><p>همه‌چیز از یک‌جا؛ گفت‌وگو، ابزارها، گزارش‌ها و کنترل حریم خصوصی.</p><div class="quick"><span>🤖 دستیار هوشمند</span><span>🔒 حریم خصوصی</span><span>⚡ ابزارهای سریع</span></div></section>',
+    '<div class="section-title"><span>🧭</span><div><b>دسترسی سریع</b><small>برای دیدن جزئیات هر بخش روی کارت بزن</small></div></div>',
+    '<section class="grid">',
+    '<button class="tile" data-action="profile"><b><span class="ico">👤</span> حساب من</b><small>پروفایل و اطلاعات قابل مشاهده حساب</small></button>',
+    '<button class="tile" data-action="stats"><b><span class="ico">📊</span> گزارش فعالیت</b><small>آمار گفت‌وگوی ذخیره‌شده همین حساب</small></button>',
+    '<button class="tile" data-action="tools"><b><span class="ico">🧰</span> مرکز ابزارها</b><small>ابزارهای تلگرام و ابزارهای مجاز</small></button>',
+    '<button class="tile" data-action="privacy"><b><span class="ico">🔐</span> حریم خصوصی</b><small>کنترل آرشیو و داده‌های شخصی</small></button>',
+    '<button class="tile" data-action="telegram"><b><span class="ico">📱</span> تجربه تلگرام</b><small>Widget، Rich Messages و Inline</small></button>',
+    '<button class="tile" data-action="help"><b><span class="ico">📚</span> راهنمای کامل</b><small>یادگیری فرمان‌ها با مثال‌های ساده</small></button>',
+    '</section>',
+    ownerPanel,
+    '<section class="result" id="result" aria-live="polite"><h2 id="title">اطلاعات</h2><div id="body"></div></section>',
+    '<div class="actions"><button id="refresh">↻ بروزرسانی آمار</button><button id="hide">بستن جزئیات</button></div>',
+    '<footer class="foot"><span>طراحی فارسی · راست‌چین · تعاملی</span><span class="state" id="status">آماده</span></footer>',
+    '</main><script>(function(){',
+    '"use strict";var result=document.getElementById("result"),title=document.getElementById("title"),body=document.getElementById("body"),status=document.getElementById("status");',
+    'function show(data){if(!data||typeof data!=="object")return;title.textContent=String(data.title||"اطلاعات");body.replaceChildren();(Array.isArray(data.lines)?data.lines:[]).slice(0,12).forEach(function(line){var p=document.createElement("p");p.textContent=String(line);body.appendChild(p);});result.classList.add("show");status.textContent="بروزرسانی شد";}',
+    'function ask(action){if(typeof TelegramWidget==="undefined"||typeof TelegramWidget.request!=="function"){status.textContent="این نسخه از Widget پشتیبانی نمی‌کند";return;}status.textContent="در حال دریافت…";TelegramWidget.request(action).then(function(answer){try{show(JSON.parse(answer.result||"{}"));}catch(_){status.textContent="پاسخ معتبر نبود";}},function(){status.textContent="ارتباط برقرار نشد";});}',
+    'Array.prototype.forEach.call(document.querySelectorAll("[data-action]"),function(button){button.addEventListener("click",function(){ask(button.getAttribute("data-action"));});});',
+    'document.getElementById("refresh").addEventListener("click",function(){ask("stats");});document.getElementById("hide").addEventListener("click",function(){result.classList.remove("show");status.textContent="آماده";});',
+    'if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.onEvent==="function")TelegramWidget.onEvent("themeChanged",function(){status.textContent="پوسته بروزرسانی شد";});if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function")TelegramWidget.ready();',
+    '})();</script></body></html>',
+  ].join("");
 }
-function ask(action){
- status.textContent="در حال دریافت…";
- TelegramWidget.request(action).then(function(answer){
-  try{show(JSON.parse(answer.result||"{}"));}
-  catch(_){status.textContent="پاسخ معتبر نبود";}
- },function(){status.textContent="ارتباط برقرار نشد";});
-}
-Array.prototype.forEach.call(document.querySelectorAll("[data-action]"),function(button){
- button.addEventListener("click",function(){ask(button.getAttribute("data-action"));});
-});
-document.getElementById("refresh").addEventListener("click",function(){ask("stats");});
-document.getElementById("hide").addEventListener("click",function(){result.classList.remove("show");status.textContent="آماده";});
-if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.onEvent==="function"){
- TelegramWidget.onEvent("themeChanged",function(){status.textContent="پوسته بروزرسانی شد";});
-}
-if(typeof TelegramWidget!=="undefined"&&typeof TelegramWidget.ready==="function")TelegramWidget.ready();
-})();
-</script></body></html>`;
-}
-
 export function buildDashboardFallbackHtml(isOwner = false) {
   const sections = [
     "<h1>✨ MR_SIAVASH_EL_AI</h1>",
-    "<p>مرکز ابزارها · خدمات هوشمند تلگرام</p>",
-    "<hr/>",
-    "<h2>👤 حساب کاربری</h2>",
-    "<p>/me — پروفایل شخصی</p><p>/stats — گزارش فعالیت</p>",
-    "<h2>🔎 ابزارهای عمومی</h2>",
-    "<p>/search — جست‌وجوی آرشیو شخصی</p><p>/gpinfo — گزارش گروه با دسترسی مدیر</p><p>/uchk و /namechk — اطلاعات عمومی گروه/کانال</p><p>/number — بررسی قالب شماره</p><p>/sticker — اطلاعات استیکر</p>",
+    "<p><b>مرکز فرمان و ابزارهای هوشمند</b></p>",
+    "<p>به داشبورد خوش آمدی. برای دسترسی سریع از دکمه‌های زیر استفاده کن یا فهرست فرمان‌های تلگرام را باز کن.</p>",
+    "<h2>👤 حساب و گزارش‌ها</h2>",
+    "<p>/me و /user — پروفایل حساب فعلی</p><p>/stats — گزارش گفت‌وگوی خودت</p>",
+    "<h2>🧰 ابزارهای عمومی</h2>",
+    "<p>/search — جست‌وجو در آرشیو شخصی</p><p>/gpinfo — آمار گروه با مجوز مدیریتی</p><p>/uchk و /namechk — اطلاعات عمومی گروه/کانال</p><p>/number — بررسی قالب شماره</p><p>/sticker — مشخصات استیکر</p>",
     "<h2>🔐 حریم خصوصی</h2>",
-    "<p>/history on — فعال‌سازی اختیاری تاریخچه</p><p>/history off — خاموش‌سازی و پاک‌سازی تاریخچه</p>",
-    "<h2>💬 گفت‌وگو و کنترل</h2>",
-    "<p>پیام عادی — گفت‌وگو با دستیار</p><p>/stop — توقف پاسخ در حال تولید</p><p>/status — وضعیت سرویس</p><p>/help — راهنمای کامل فرمان‌ها</p>",
+    "<p>/history on — فعال‌کردن اختیاری آرشیو</p><p>/history off — خاموش‌کردن و حذف آرشیو</p><p>/history clear — پاک‌کردن آرشیو بدون تغییر تنظیم</p>",
+    "<h2>💬 گفت‌وگو</h2>",
+    "<p>پیام عادی — گفت‌وگو با دستیار هوشمند</p><p>/stop — توقف پاسخ فعال</p><p>/status — بررسی وضعیت سرویس</p><p>/guide — راهنمای شروع و استفاده</p>",
   ];
   if (isOwner) {
     sections.push(
-      "<h2>🧭 مدیریت شخصی مالک</h2>",
-      "<p>/task، /tasks و /done — مدیریت وظایف</p><p>/memory، /memories و /forget — یادداشت‌های رمزگذاری‌شده</p><p>/remind، /reminders و /cancelremind — یادآوری‌ها</p>",
+      "<h2>⚙️ فضای اختصاصی مالک</h2>",
+      "<p>/task، /tasks و /done — مدیریت وظایف</p><p>/memory، /memories و /forget ID — یادداشت‌های رمزگذاری‌شده</p><p>/remind، /reminders و /cancelremind — یادآوری‌ها</p>",
       "<p>/model و /session — مدل و نشست گفت‌وگو</p><p>/intent — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
-      "<p>/translate، /summarize و /research — ابزارهای متن و پژوهش</p><p>/calc، /textstats و /jsoncheck — ابزارهای محاسباتی</p><p>/poll و /quiz — نظرسنجی و آزمون</p><p>/clear — پاک‌کردن تاریخچه نشست فعال</p>",
-      "<p><b>این بخش فقط برای مالک و در گفت‌وگوی خصوصی فعال است.</b></p>",
+      "<p>/translate، /summarize و /research — ابزارهای متن و پژوهش</p><p>/tools_local، /calc، /textstats و /jsoncheck — ابزارهای مجاز</p><p>/poll و /quiz — نظرسنجی و آزمون خصوصی</p>",
+      "<p><b>این فرمان‌ها فقط در گفت‌وگوی خصوصی مالک قابل استفاده‌اند.</b></p>",
     );
   }
   sections.push(
-    "<details><summary>قابلیت‌های تعاملی تلگرام</summary><p>داشبورد Widget، Rich Messages، گزارش‌های جدولی و Inline Mode در محدوده پشتیبانی‌شده.</p></details>",
-    "<footer>منوی بروزشده · MR_SIAVASH_EL_AI</footer>",
+    "<details><summary>✨ قابلیت‌های تعاملی</summary><p>داشبورد Widget، گزارش‌های Rich، جدول‌ها، جزئیات بازشونده، پاسخ‌های جریانی و Inline Mode در محدوده پشتیبانی‌شده.</p></details>",
+    "<footer>راهنمای کامل: /help · MR_SIAVASH_EL_AI</footer>",
   );
   return sections.join("");
 }
 
+export function buildGuideRichHtml(page = "start", isOwner = false) {
+  const aliases = { general: "public", account: "public", security: "privacy", owner: "ai", tasks: "work", productivity: "work" };
+  let selected = typeof page === "string" ? page.trim().toLowerCase() : "start";
+  selected = aliases[selected] || selected;
+  if (!["start", "public", "privacy", "ai", "work", "tools"].includes(selected)) selected = "start";
+  if (!isOwner && ["ai", "work", "tools"].includes(selected)) selected = "public";
+  const content = {
+    start: [
+      "<p>این راهنما برای استفاده سریع و درست از ربات نوشته شده است. هر فرمان با علامت <code>/</code> شروع می‌شود.</p>",
+      "<h2>🚀 شروع در سه قدم</h2>",
+      "<table bordered striped><tr><td>۱</td><td><code>/start</code> یا <code>/menu</code></td><td>بازکردن داشبورد</td></tr><tr><td>۲</td><td>یک فرمان از منوی تلگرام انتخاب کن</td><td>دیدن توضیح و قالب ورودی</td></tr><tr><td>۳</td><td>نمونه را با متن خودت جایگزین کن</td><td>ارسال فرمان</td></tr></table>",
+      "<h2>🧭 صفحه‌های راهنما</h2>",
+      "<p><code>/help public</code> — فرمان‌های عمومی</p><p><code>/help privacy</code> — حریم خصوصی</p>",
+      isOwner ? "<p><code>/help ai</code> — دستیار و هوش مصنوعی</p><p><code>/help work</code> — وظایف، حافظه و یادآوری</p><p><code>/help tools</code> — ابزارهای محاسباتی و نظرسنجی</p>" : "",
+      "<h2>🔐 دو سطح دسترسی</h2>",
+      "<p>ابزارهای عمومی فقط اطلاعات خودِ فرستنده یا اطلاعات فعلی و عمومی گروه را نشان می‌دهند. فرمان‌های مدیریتی مالک فقط در گفت‌وگوی خصوصی مالک فعال‌اند.</p>",
+      "<blockquote>نمایش یک فرمان در رابط کاربری جایگزین کنترل دسترسی سمت سرور نیست؛ هر فرمان حساس در خود Worker نیز بررسی می‌شود.</blockquote>",
+    ],
+    public: [
+      "<h2>🏠 شروع و حساب کاربری</h2>",
+      "<details><summary><code>/start</code> و <code>/menu</code> — داشبورد</summary><p>داشبورد تعاملی و میانبرهای اصلی را باز می‌کنند. در صورت ناسازگاری نسخه تلگرام، پیام Rich یا منوی جایگزین نشان داده می‌شود.</p></details>",
+      "<details><summary><code>/me</code> و <code>/user</code> — پروفایل</summary><p>اطلاعات قابل مشاهده حساب فعلی مانند نام، نام کاربری، شناسه عددی و زبان را نمایش می‌دهند. تاریخ ساخت حساب از Bot API در دسترس نیست.</p></details>",
+      "<details><summary><code>/stats</code> — گزارش فعالیت</summary><p>آمار گفت‌وگوی همین حساب با ربات را نشان می‌دهد. برای کاربران عمومی، آرشیو باید قبلاً با رضایت خودشان فعال شده باشد.</p></details>",
+      "<h2>🔎 اطلاعات گروه و ابزارها</h2>",
+      "<details><summary><code>/gpinfo @group</code> — گزارش آماری گروه</summary><p>اطلاعات تجمیعی مانند تعداد اعضا و مدیران را نمایش می‌دهد. هم ربات و هم درخواست‌دهنده باید در همان گروه/کانال مدیر باشند.</p></details>",
+      "<details><summary><code>/uchk @group</code> و <code>/namechk @group</code> — اطلاعات عمومی</summary><p>عنوان، نوع و اطلاعات عمومی فعلی گروه یا کانال را بررسی می‌کنند. تاریخچه نام‌های قبلی افراد یا شناسه‌های خصوصی جست‌وجو نمی‌شوند.</p></details>",
+      "<details><summary><code>/number +4915112345678</code> — بررسی قالب شماره</summary><p>فقط ساختار بین‌المللی E.164 را اعتبارسنجی می‌کند؛ مالک، هویت، موقعیت یا فعال‌بودن شماره را شناسایی نمی‌کند.</p></details>",
+      "<details><summary><code>/sticker</code> — مشخصات استیکر</summary><p>یک استیکر را مستقیماً برای ربات بفرست. مشخصات ایمن و اطلاعات عمومی بسته نمایش داده می‌شود؛ شناسه فایل و اطلاعات سازنده افشا نمی‌شوند.</p></details>",
+      "<h2>💬 گفت‌وگو و وضعیت</h2>",
+      "<p>یک پیام عادی بفرست تا با دستیار گفت‌وگو کنی.</p><p><code>/stop</code> درخواست توقف پاسخ در حال تولید را ثبت می‌کند. <code>/status</code> وضعیت کلی آماده‌بودن سرویس را نمایش می‌دهد.</p>",
+    ],
+    privacy: [
+      "<h2>🔐 وضعیت پیش‌فرض</h2>",
+      "<p>برای کاربران عمومی، ذخیره تاریخچه خاموش است. فعال‌سازی کاملاً اختیاری است و فقط پیام‌های بعد از فعال‌سازی را شامل می‌شود.</p>",
+      "<details><summary><code>/history on</code> — فعال‌کردن آرشیو</summary><p>از آن لحظه، پیام‌ها و پاسخ‌های بعدی همان حساب به‌شکل رمزگذاری‌شده ذخیره می‌شوند. پیام‌های قبل از فعال‌سازی بازیابی نمی‌شوند.</p></details>",
+      "<details><summary><code>/history off</code> — خاموش‌کردن و حذف</summary><p>ذخیره‌سازی را خاموش می‌کند و آرشیو ذخیره‌شده همان حساب و تنظیم فعال‌بودن را حذف می‌کند.</p></details>",
+      "<details><summary><code>/history clear</code> — پاک‌سازی آرشیو فعلی</summary><p>پیام‌های آرشیوی همان حساب را پاک می‌کند، اما اگر تاریخچه فعال بوده باشد تنظیم فعال باقی می‌ماند.</p></details>",
+      "<details><summary><code>/search عبارت</code> — جست‌وجوی آرشیو</summary><p>فقط آرشیو متعلق به همان حساب را جست‌وجو می‌کند. برای کاربران عمومی ابتدا باید <code>/history on</code> اجرا شده باشد. عبارت جست‌وجو حداکثر ۸۰ نویسه است.</p></details>",
+      "<p><code>/clear</code> برای کاربر عمومی همانند <code>/history clear</code> است؛ برای مالک فقط تاریخچه نشست گفت‌وگوی فعال را پاک می‌کند.</p>",
+      "<blockquote>گفت‌وگوهای عمومی حداکثر ۳۰ روز نگهداری می‌شوند. ربات به تاریخچه گروه‌ها یا پیام‌های کاربران دیگر دسترسی آرشیوی ندارد.</blockquote>",
+    ],
+    ai: [
+      "<h2>🧠 مدل هوش مصنوعی</h2>",
+      "<details><summary><code>/model</code> — دیدن مدل‌های مجاز</summary><p>مدل فعال و فهرست مدل‌های مجاز محیط را نشان می‌دهد. هیچ مدل خارج از فهرست مجاز قابل انتخاب نیست.</p></details>",
+      "<details><summary><code>/model MODEL_ID</code> — انتخاب مدل</summary><p>یک شناسه دقیق از فهرست <code>/model</code> را وارد کن. نمونه: <code>/model @cf/meta/llama-3.2-3b-instruct</code></p></details>",
+      "<h2>🗂️ نشست‌های جداگانه</h2>",
+      "<details><summary><code>/session</code> — فهرست نشست‌ها</summary><p>نام و شناسه نشست‌ها را نشان می‌دهد و نشست فعال را مشخص می‌کند.</p></details>",
+      "<p><code>/session new نام</code> ساخت و فعال‌کردن نشست جدید.</p><p><code>/session use ID</code> جابه‌جایی به نشست با شناسه داده‌شده.</p><p><code>/session rename ID نام جدید</code> تغییر نام نشست غیرپیش‌فرض.</p><p><code>/session delete ID</code> حذف نشست و تاریخچه آن؛ نشست پیش‌فرض محافظت می‌شود.</p>",
+      "<h2>🧭 تحلیل هدف</h2>",
+      "<details><summary><code>/intent هدف</code> — پیش‌نمایش برنامه</summary><p>هدف، فرض‌ها، محدودیت‌ها، اطلاعات ناقص، معیارهای پذیرش و مراحل پیشنهادی را تحلیل می‌کند. ورودی حداکثر ۱۰۰۰ نویسه.</p><p>این فرمان فقط پیش‌نمایش می‌سازد؛ Task، ابزار یا عملیات خارجی را اجرا نمی‌کند.</p></details>",
+      "<h2>🌐 ابزارهای متنی</h2>",
+      "<p><code>/translate زبان | متن</code> ترجمه به زبان مقصد. نمونه: <code>/translate English | سلام، امروز حالت چطور است؟</code></p>",
+      "<p><code>/summarize متن</code> خلاصه‌سازی متن حداکثر ۱۸۰۰ نویسه.</p>",
+    ],
+    work: [
+      "<h2>📌 وظایف</h2>",
+      "<p><code>/task عنوان کار</code> — ثبت وظیفه. نمونه: <code>/task مرور درس شبکه</code></p>",
+      "<p><code>/tasks</code> — نمایش حداکثر ۱۰ وظیفه باز.</p>",
+      "<p><code>/done TASK_ID</code> — تکمیل وظیفه با شناسه ۸ رقمی. نمونه: <code>/done a1b2c3d4</code></p>",
+      "<h2>🧠 یادداشت‌های رمزگذاری‌شده</h2>",
+      "<p><code>/memory متن</code> — ذخیره یادداشت خصوصی تا ۱۲۰۰ نویسه.</p>",
+      "<p><code>/memories</code> — نمایش حداکثر ۱۰ یادداشت اخیر.</p>",
+      "<p><code>/forget MEMORY_ID</code> — حذف یک یادداشت با شناسه ۸ رقمی؛ این فرمان همه یادداشت‌ها را پاک نمی‌کند.</p>",
+      "<h2>⏰ یادآوری</h2>",
+      "<p><code>/remind YYYY-MM-DDTHH:MM:SS+01:00 | متن</code></p>",
+      "<p>زمان باید ISO-8601 و دارای اختلاف منطقه زمانی باشد و بین یک دقیقه تا یک سال آینده قرار بگیرد.</p>",
+      "<p>نمونه: <code>/remind 2026-12-10T18:30:00+01:00 | تمرین پایتون</code></p>",
+      "<p><code>/reminders</code> — فهرست یادآوری‌های فعال (زمان‌ها به UTC نمایش داده می‌شوند).</p>",
+      "<p><code>/cancelremind REMINDER_ID</code> — لغو یادآوری فعال با شناسه ۸ رقمی.</p>",
+      "<blockquote>وظایف، حافظه و یادآوری‌های این بخش فقط در فضای خصوصی مالک هستند.</blockquote>",
+    ],
+    tools: [
+      "<h2>🧰 فهرست ابزارها</h2>",
+      "<p><code>/tools_local</code> — فهرست ابزارهای ثبت‌شده، اثر و محدودیت هر کدام را نشان می‌دهد. نام قدیمی <code>/tools-local</code> نیز همچنان پذیرفته می‌شود.</p>",
+      "<h2>🧮 ابزارهای قطعی</h2>",
+      "<p><code>/calc 12 * (3 + 4)</code> — محاسبه قطعی یک عبارت ریاضی؛ کد دلخواه اجرا نمی‌شود.</p>",
+      "<p><code>/textstats متن موردنظر</code> — شمارش و تحلیل ساختاری متن.</p>",
+      "<p><code>/jsoncheck {&quot;ok&quot;:true,&quot;count&quot;:3}</code> — اعتبارسنجی ساختار JSON؛ محتوای دلخواه اجرا نمی‌شود.</p>",
+      "<h2>📖 پژوهش محدود و انتخابی</h2>",
+      "<p><code>/research fa | python</code> — بازیابی مقاله از فهرست موضوع‌های آموزشی منتخب.</p>",
+      "<p>موضوع‌های مجاز: python، software_engineering، artificial_intelligence، machine_learning، computer_networking، linux، mathematics، astronomy، geography، technical_english. جست‌وجوی URL دلخواه پشتیبانی نمی‌شود.</p>",
+      "<h2>📊 نظرسنجی و آزمون</h2>",
+      "<p><code>/poll پرسش | گزینه ۱ ; گزینه ۲</code> — نظرسنجی ناشناس با پاسخ تکی.</p>",
+      "<p><code>/quiz پرسش | پاسخ درست ; گزینه دیگر</code> — آزمون؛ گزینه اول پاسخ درست است.</p>",
+      "<p>۲ تا ۱۲ گزینه لازم است؛ پرسش حداکثر ۳۰۰ و هر گزینه حداکثر ۱۰۰ واحد UTF-16. نتیجه ارسال نامشخص به‌صورت خودکار تکرار نمی‌شود تا نظرسنجی تکراری ساخته نشود.</p>",
+      "<footer>این ابزارها فقط برای مالک و در گفت‌وگوی خصوصی فعال هستند.</footer>",
+    ],
+  };
+  const heading = {
+    start: "🧭 شروع سریع",
+    public: "🌐 فرمان‌های عمومی",
+    privacy: "🔐 حریم خصوصی",
+    ai: "🧠 دستیار و هوش مصنوعی",
+    work: "📋 وظایف، حافظه و یادآوری",
+    tools: "🧮 ابزارها و آزمون",
+  }[selected];
+  return ["<h1>📚 راهنمای MR_SIAVASH_EL_AI</h1>", "<h2>" + heading + "</h2>", ...(content[selected] || content.start)].join("");
+}
 export function buildProfileRichHtml(profile, stats, historyEnabled) {
   const name = escapeTelegramRichHtml([profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || "ثبت نشده");
   const username = profile?.username ? "@" + escapeTelegramRichHtml(profile.username) : "تنظیم نشده";

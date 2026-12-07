@@ -13,7 +13,7 @@ import {
   handleNativeTelegramUpdate,
   parseNativeCommand,
 } from "../src/native.js";
-import { buildDashboardWidgetHtml, buildProfileRichHtml, buildStatsRichHtml } from "../src/telegram_presentation.js";
+import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml } from "../src/telegram_presentation.js";
 
 const OWNER_ID = 123456789;
 const CHAT_ID = 123456789;
@@ -369,18 +369,48 @@ test("widget stats never read owner archive for public user with history disable
   assert.ok(answer.lines.some(line => line.includes("/history on")));
 });
 
-test("dashboard widget HTML fits Telegram's source and compressed size limits", async () => {
-  const html = buildDashboardWidgetHtml();
-  const rawBytes = Buffer.byteLength(html, "utf8");
-  const stream = new Blob([html]).stream().pipeThrough(new CompressionStream("deflate"));
-  const compressedBytes = Buffer.byteLength(await new Response(stream).arrayBuffer());
-  assert.ok(rawBytes > 0 && rawBytes <= 32768, "Widget HTML must be at most 32 KB");
-  assert.ok(compressedBytes <= 4096, "Widget HTML must be at most 4 KB after zlib compression");
-  assert.doesNotMatch(html, /<script[^>]+src=/i);
-  assert.doesNotMatch(html, /fetch\s*\(|XMLHttpRequest|WebSocket/i);
-  assert.match(html, /TelegramWidget\.request/);
-  assert.match(html, /typeof TelegramWidget/);
-  assert.match(html, /MR_SIAVASH_EL_AI/);
+test("public and owner dashboard widgets fit Telegram limits and keep private shortcuts scoped", async () => {
+  for (const isOwner of [false, true]) {
+    const html = buildDashboardWidgetHtml(isOwner);
+    const rawBytes = Buffer.byteLength(html, "utf8");
+    const stream = new Blob([html]).stream().pipeThrough(new CompressionStream("deflate"));
+    const compressedBytes = Buffer.byteLength(await new Response(stream).arrayBuffer());
+    assert.ok(rawBytes > 0 && rawBytes <= 32768, "Widget HTML must be at most 32 KB");
+    assert.ok(compressedBytes <= 4096, "Widget HTML must be at most 4 KB after zlib compression");
+    assert.doesNotMatch(html, /<script[^>]+src=/i);
+    assert.doesNotMatch(html, /fetch\s*\(|XMLHttpRequest|WebSocket/i);
+    assert.match(html, /TelegramWidget\.request/);
+    assert.match(html, /typeof TelegramWidget/);
+    assert.match(html, /MR_SIAVASH_EL_AI/);
+    assert.match(html, /data-action="privacy"/);
+    assert.match(html, /data-action="help"/);
+    assert.equal(html.includes('data-action="owner"'), isOwner);
+    assert.equal(html.includes("فضای اختصاصی مالک"), isOwner);
+  }
+  assert.match(buildDashboardFallbackHtml(false), /ابزارهای عمومی/);
+  assert.doesNotMatch(buildDashboardFallbackHtml(false), /فضای اختصاصی مالک/);
+  assert.match(buildDashboardFallbackHtml(true), /فضای اختصاصی مالک/);
+});
+
+test("Persian guide pages explain public and owner commands without exposing private help", () => {
+  const start = buildGuideRichHtml("start", false);
+  const publicGuide = buildGuideRichHtml("public", false);
+  const privacy = buildGuideRichHtml("privacy", false);
+  const ownerWork = buildGuideRichHtml("work", true);
+  const ownerTools = buildGuideRichHtml("tools", true);
+  const blockedOwnerPage = buildGuideRichHtml("work", false);
+  assert.match(start, /شروع در سه قدم/);
+  assert.match(publicGuide, /\/gpinfo @group/);
+  assert.match(publicGuide, /\/number/);
+  assert.doesNotMatch(publicGuide, /\/task عنوان/);
+  assert.match(privacy, /\/history off/);
+  assert.match(privacy, /\/search عبارت/);
+  assert.match(ownerWork, /\/cancelremind REMINDER_ID/);
+  assert.match(ownerWork, /\/forget MEMORY_ID/);
+  assert.match(ownerTools, /\/tools_local/);
+  assert.match(ownerTools, /\/quiz/);
+  assert.doesNotMatch(blockedOwnerPage, /\/task عنوان/);
+  assert.match(blockedOwnerPage, /فرمان‌های عمومی/);
 });
 
 test("Rich profile and stats renderers use native tables and expandable details", () => {
@@ -914,16 +944,14 @@ test("public menu and sticker tools are available to non-owner private-chat user
   assert.equal(menu.status, "menu_shown");
   assert.equal(sent[0].parseMode, undefined);
   assert.equal(menu.presentation, "rich_message_fallback");
-  assert.match(sent[0].text, /مرکز ابزارها/);
-  const publicCommands = sent[0].markup.keyboard.flat().map(button => button.text);
-  assert.equal(publicCommands.includes("/namechk"), true);
-  assert.equal(publicCommands.includes("/history"), true);
-  assert.equal(publicCommands.includes("/start"), true);
-  assert.equal(publicCommands.includes("/stop"), true);
-  assert.equal(publicCommands.includes("/task"), false);
-  assert.equal(publicCommands.includes("/memory"), false);
+  assert.match(sent[0].text, /مرکز فرمان/);
+  const callbacks = sent[0].markup.inline_keyboard.flat().map(button => button.callback_data);
+  assert.equal(callbacks.includes("elai:profile"), true);
+  assert.equal(callbacks.includes("elai:tools"), true);
+  assert.equal(callbacks.includes("elai:guide:public"), true);
+  assert.equal(callbacks.includes("elai:guide:ai"), false);
   assert.match(sent[0].text, /ابزارهای عمومی/);
-  assert.doesNotMatch(sent[0].text, /مدیریت شخصی مالک/);
+  assert.doesNotMatch(sent[0].text, /فضای اختصاصی مالک/);
 
   const stickerSent = [];
   const sticker = await handleNativeTelegramUpdate(environment(), {
@@ -1120,56 +1148,101 @@ test("public users can trigger sticker inspection without exposing file identifi
   assert.equal(sent.length, 1);
 });
 
-test("owner and public users both receive the persistent dashboard keyboard", async () => {
+test("owner and public fallback dashboards have role-specific inline navigation", async () => {
   const ownerSent = [];
   const owner = await handleNativeTelegramUpdate(environment(), update("/menu"), {
     sendMessage: async (_env, _chatId, text, replyMarkup, parseMode) => ownerSent.push({ text, replyMarkup, parseMode }),
   });
   assert.equal(owner.status, "menu_shown");
-  assert.equal(ownerSent[0].replyMarkup.resize_keyboard, true);
-  const ownerCommands = ownerSent[0].replyMarkup.keyboard.flat().map((button) => button.text);
-  assert.equal(ownerCommands.includes("/me"), true);
-  assert.equal(ownerCommands.includes("/task"), true);
-  assert.equal(ownerCommands.includes("/memory"), true);
-  assert.equal(ownerCommands.includes("/reminders"), true);
-  assert.equal(ownerCommands.includes("/cancelremind"), true);
-  assert.equal(ownerCommands.includes("/tools-local"), true);
-  assert.equal(ownerCommands.includes("/poll"), true);
-  assert.equal(ownerCommands.includes("/intent"), true);
+  const ownerCallbacks = ownerSent[0].replyMarkup.inline_keyboard.flat().map((button) => button.callback_data);
+  assert.equal(ownerCallbacks.includes("elai:guide:ai"), true);
+  assert.equal(ownerCallbacks.includes("elai:guide:work"), true);
   assert.equal(ownerSent[0].parseMode, undefined);
+  assert.match(ownerSent[0].text, /فضای اختصاصی مالک/);
 
   const publicSent = [];
   const publicResult = await handleNativeTelegramUpdate(environment(), {
     update_id: 522, message: { text: "/menu", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
   }, { sendMessage: async (_env, _chatId, text, replyMarkup) => publicSent.push({ text, replyMarkup }) });
   assert.equal(publicResult.status, "menu_shown");
-  assert.equal(publicSent[0].replyMarkup.resize_keyboard, true);
-  const publicCommands = publicSent[0].replyMarkup.keyboard.flat().map((button) => button.text);
-  assert.equal(publicCommands.includes("/task"), false);
-  assert.equal(publicCommands.includes("/poll"), false);
+  const publicCallbacks = publicSent[0].replyMarkup.inline_keyboard.flat().map((button) => button.callback_data);
+  assert.equal(publicCallbacks.includes("elai:guide:public"), true);
+  assert.equal(publicCallbacks.includes("elai:guide:ai"), false);
+  assert.doesNotMatch(publicSent[0].text, /فضای اختصاصی مالک/);
 });
 
-test("owner help lists private native commands while public help stays scoped", async () => {
-  const ownerSent = [];
-  await handleNativeTelegramUpdate(environment(), update("/help"), {
-    sendMessage: async (_env, _chatId, text) => ownerSent.push(text),
+test("dashboard registers public Telegram commands and owner-only commands at narrower scope", async () => {
+  const publicCalls = [];
+  const publicEnv = {
+    ...environment(),
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_WEBHOOK_SECRET: "x".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://example.workers.dev/telegram/webhook",
+  };
+  await handleNativeTelegramUpdate(publicEnv, {
+    update_id: 610,
+    message: { text: "/start", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      publicCalls.push({ method, params });
+      if (method === "setMyCommands" || method === "setMySettings") return true;
+      if (method === "getWebhookInfo") return { url: publicEnv.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
+      if (method === "sendWidget") return { message_id: 1 };
+      throw new Error("unexpected method " + method);
+    },
   });
-  assert.ok(ownerSent[0].includes("/cancelremind ID"));
-  assert.ok(ownerSent[0].includes("/tools-local"));
-  assert.ok(ownerSent[0].includes("/poll"));
+  const publicRegistration = publicCalls.filter((call) => call.method === "setMyCommands");
+  assert.equal(publicRegistration.length, 1);
+  assert.deepEqual(publicRegistration[0].params.scope, { type: "all_private_chats" });
+  assert.ok(publicRegistration[0].params.commands.some((item) => item.command === "history"));
+  assert.equal(publicRegistration[0].params.commands.some((item) => item.command === "task"), false);
+  assert.ok(publicRegistration[0].params.commands.every((item) => /^[a-z0-9_]{1,32}$/.test(item.command) && item.description.length <= 256));
+
+  const ownerCalls = [];
+  const ownerEnv = {
+    ...environment(),
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_WEBHOOK_SECRET: "x".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://example.workers.dev/telegram/webhook",
+  };
+  await handleNativeTelegramUpdate(ownerEnv, update("/menu"), {
+    telegramMethod: async (_env, method, params) => {
+      ownerCalls.push({ method, params });
+      if (method === "setMyCommands" || method === "setMySettings") return true;
+      if (method === "getWebhookInfo") return { url: ownerEnv.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
+      if (method === "sendWidget") return { message_id: 2 };
+      throw new Error("unexpected method " + method);
+    },
+  });
+  const ownerRegistrations = ownerCalls.filter((call) => call.method === "setMyCommands");
+  assert.equal(ownerRegistrations.length, 2);
+  assert.deepEqual(ownerRegistrations[0].params.scope, { type: "all_private_chats" });
+  assert.deepEqual(ownerRegistrations[1].params.scope, { type: "chat", chat_id: OWNER_ID });
+  assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
+  assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "tools_local"));
+});
+
+
+test("owner and public guide commands return role-scoped rich pages", async () => {
+  const ownerSent = [];
+  const ownerResult = await handleNativeTelegramUpdate(environment(), update("/help work"), {
+    sendRichMessage: async (_env, payload) => ownerSent.push(payload.rich_message.html),
+  });
+  assert.equal(ownerResult.status, "guide_shown");
+  assert.match(ownerSent[0], /\/task عنوان کار/);
+  assert.match(ownerSent[0], /\/cancelremind REMINDER_ID/);
 
   const publicSent = [];
-  await handleNativeTelegramUpdate(environment(), {
+  const publicResult = await handleNativeTelegramUpdate(environment(), {
     update_id: 523,
-    message: { text: "/help", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+    message: { text: "/guide work", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
   }, {
-    sendMessage: async (_env, _chatId, text) => publicSent.push(text),
+    sendRichMessage: async (_env, payload) => publicSent.push(payload.rich_message.html),
   });
-  assert.match(publicSent[0], /دستورهای عمومی/);
-  assert.equal(publicSent[0].includes("/task"), false);
-  assert.equal(publicSent[0].includes("/memory"), false);
-  assert.equal(publicSent[0].includes("/poll"), false);
-  assert.equal(publicSent[0].includes("/cancelremind"), false);
+  assert.equal(publicResult.status, "guide_shown");
+  assert.equal(publicResult.page, "public");
+  assert.match(publicSent[0], /فرمان‌های عمومی/);
+  assert.doesNotMatch(publicSent[0], /\/task عنوان کار|\/memory متن|\/poll پرسش/);
 });
 
 test("parses Telegram commands with optional bot suffix", () => {
@@ -1271,17 +1344,22 @@ test("public private-chat users receive AI replies without reading or storing co
   assert.equal(db.rates.get("global").request_count, 1);
 });
 
-test("public users can use public commands but cannot invoke owner data commands or group chats", async () => {
+test("public users can use the public guide but cannot invoke owner data commands or group chats", async () => {
   const db = new MemoryD1();
   const sent = [];
   let modelCalls = 0;
-  const deps = { runAI: async () => { modelCalls += 1; return { response: "ok" }; }, sendMessage: async (_env, _chatId, text) => sent.push(text) };
-  const help = await handleNativeTelegramUpdate(environment(db), { update_id: 510, message: { text: "/help", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
+  const deps = {
+    runAI: async () => { modelCalls += 1; return { response: "ok" }; },
+    sendRichMessage: async (_env, payload) => sent.push(payload.rich_message.html),
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  };
+  const help = await handleNativeTelegramUpdate(environment(db), { update_id: 510, message: { text: "/help public", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
   const ownerCommand = await handleNativeTelegramUpdate(environment(db), { update_id: 511, message: { text: "/tasks", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
   const group = await handleNativeTelegramUpdate(environment(db), { update_id: 512, message: { text: "hello", from: { id: 999 }, chat: { id: -1001, type: "group" } } }, deps);
-  assert.equal(help.status, "replied");
-  assert.match(sent[0], /\/status/);
-  assert.doesNotMatch(sent[0], /\/tasks|\/memory|\/clear/);
+  assert.equal(help.status, "guide_shown");
+  assert.ok(sent[0].includes("/status"));
+  assert.equal(sent[0].includes("/tasks"), false);
+  assert.equal(sent[0].includes("/memory"), false);
   assert.equal(ownerCommand.status, "owner_only");
   assert.equal(group.status, "ignored");
   assert.equal(modelCalls, 0);
@@ -1382,9 +1460,9 @@ test("native Telegram sender uses manual redirects and sends a successful reply"
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(result.status, "replied");
+  assert.equal(result.status, "guide_shown");
   assert.equal(calls.length, 1);
-  assert.ok(calls[0].url.endsWith("/sendMessage"));
+  assert.ok(calls[0].url.endsWith("/sendRichMessage"));
   assert.equal(calls[0].method, "POST");
   assert.equal(calls[0].redirect, "manual");
 });
@@ -1412,9 +1490,12 @@ test("native Telegram sender rejects redirects without following or forwarding c
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].redirect, "manual");
-  assert.ok(calls[0].url.includes("/bot123456:"));
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((call) => call.redirect === "manual"));
+  assert.ok(calls[0].url.endsWith("/sendRichMessage"));
+  assert.ok(calls[1].url.endsWith("/sendMessage"));
+  assert.ok(calls.every((call) => call.url.includes("/bot123456:")));
+  assert.ok(calls.every((call) => !call.url.includes("redirect-target")));
 });
 
 

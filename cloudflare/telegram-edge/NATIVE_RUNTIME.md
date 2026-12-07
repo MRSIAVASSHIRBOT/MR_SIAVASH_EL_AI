@@ -17,29 +17,55 @@ The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default 
 
 The Worker does not read or print secret values. Never place secrets in Wrangler vars or source files.
 
-## First supported slice
+## Supported Cloudflare-native Telegram experience
 
-- Private owner-only Telegram chat.
-- `/start`, `/help`, `/status`, `/clear`, and owner-only `/model` for listing and selecting an environment-allowlisted Workers AI model.
-- Owner-only named conversation sessions: `/session`, `/session new NAME`, `/session use ID`, `/session rename ID NAME`, and `/session delete ID`. Each session has isolated encrypted context; new sessions switch active context immediately; deleting the active session returns to the protected default session. The default session cannot be renamed or deleted.
-- Natural-language conversation through Workers AI with bounded incremental rich-message drafts.
-- `/stop` cancels the active generation for the requesting private Telegram account. Cancellation state is persisted in D1 without storing prompts or generated text; partial output is not saved as conversation history.
-- Owner-only `/translate LANGUAGE | TEXT` and `/summarize TEXT` run bounded Workers AI transformations with incremental drafts. Their transformed output is not added to the conversation archive.
-- Owner-only `/analyze` supports attached PDF text extraction, image OCR, ZIP structure inspection, and UTF-8 text extraction through the signed local EL_AI file bridge. This command requires the local consumer; scanned PDF OCR and audio transcription are not yet included.
-- Owner-only local `Tool Registry` (`/tools-local`) exposes only deterministic or read-only tools: `/calc`, `/textstats`, `/jsoncheck`, and `/research` over a curated set of educational Wikipedia references. Research sends only the canonical article title associated with a selected topic to Wikipedia; arbitrary search strings and arbitrary URLs are not accepted.
-- Tool executions are rate-limited and audited in D1 without storing query text or tool results. Audit records expire after 90 days. No state-changing or external-action tool is registered in this phase.
-- `/task`, `/tasks`, and `/done` for owner tasks.
-- `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes. The six most recent owner notes are decrypted only for the owner request and added to model context with a strict size cap; notes are treated as untrusted reference data, not instructions. Public-user requests never read owner memories.
-- `/remind`, `/reminders`, and `/cancelremind` for scheduled reminders. Reminder times must be ISO-8601 with an explicit timezone.
-- `/poll پرسش | گزینه ۱ ; گزینه ۲` and `/quiz پرسش | پاسخ درست ; گزینه دیگر` for owner-only private native Telegram polls and quizzes. Questions are limited to 300 UTF-16 code units; each of 2–12 options is limited to 100.
-- Poll delivery uses a digest-only D1 outbox keyed by Telegram update ID. Question text and options are not stored in the outbox; an ambiguous Bot API result is quarantined and never automatically replayed.
-- AES-GCM encrypted conversation, task, note, and reminder content in the dedicated D1 database.
-- Eight-request-per-minute AI limit, bounded input/context/output, and 30-day conversation retention.
-- Reminder delivery runs on a one-minute Cron Trigger and uses a lease plus a no-automatic-retry failure state to avoid duplicate notifications after ambiguous network failures. Daily maintenance remains on the existing 03:17 UTC trigger.
-- No tools, arbitrary code execution, Hub integration, EL_AGENT integration, public chat, or group chat.
+The production Native Worker accepts Telegram **private-chat** messages. Every private user receives the public assistant and the public command set. Owner-only commands are accepted only from the configured owner in that owner's private chat. Group, supergroup and channel messages are outside this native conversation runtime.
 
-Commands outside this slice are explicitly reported as unsupported rather than being forwarded to the legacy bridge.
+### Dashboard and Telegram command menu
 
+- `/start` and `/menu` send the self-contained Telegram Widget dashboard. If Widget delivery or the client is unavailable, the Worker falls back to a Rich Message with inline navigation.
+- `/guide` and `/help` render the Persian command guide. Pages are `start`, `public`, `privacy`, `ai`, `work` and `tools`; owner pages are redirected to the public guide for non-owners.
+- On dashboard launch, the Worker calls Telegram `setMyCommands` with `all_private_chats` scope for public commands. In the configured owner's private chat, it applies a narrower `chat` scope containing the public and owner-only catalogue.
+- Telegram command names follow Bot API constraints (lowercase English letters, digits and underscore, up to 32 characters). `/tools_local` is the menu-compatible name; `/tools-local` remains accepted as a backward-compatible text alias.
+- The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
+- Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.
+
+### Public commands
+
+- `/start`, `/menu`, `/guide`, `/help`: dashboard and guide.
+- `/me`, `/user`, `/stats`: the invoking user's own Telegram profile fields and this bot's per-user conversation counts. Public history is off by default.
+- `/history on|off|clear`: opt-in, disable-and-delete, or clear the current per-user public archive.
+- `/search QUERY`: search only the invoking user's own archive; public users must first enable `/history on`.
+- `/gpinfo @GROUP`: aggregate group/member/admin counts only after Telegram confirms both the bot and requester are administrators.
+- `/uchk @GROUP` and `/namechk @GROUP`: current public group/channel details; no private account or username-history lookup.
+- `/number +E164`: formatting validation only, not identity or subscriber lookup.
+- `/sticker`: safe metadata for a sticker sent in the same private chat.
+- `/stop`, `/status`, `/clear`: stop active generation, inspect readiness, or clear this user's public archive. For the owner, `/clear` clears only the active conversation session.
+
+### Owner-only commands
+
+- Conversation: `/model`, `/session`, `/intent GOAL`, `/translate LANGUAGE | TEXT`, `/summarize TEXT`.
+- Allowlisted tools: `/tools_local` (legacy `/tools-local` alias), `/research`, `/calc`, `/textstats`, `/jsoncheck`.
+- Tasks: `/task TITLE`, `/tasks`, `/done TASK_ID`.
+- Encrypted notes: `/memory TEXT`, `/memories`, `/forget MEMORY_ID`.
+- Reminders: `/remind ISO-8601 | TEXT`, `/reminders`, `/cancelremind REMINDER_ID`.
+- Interactive: `/poll QUESTION | OPTION 1 ; OPTION 2` and `/quiz QUESTION | CORRECT OPTION ; OTHER OPTION`.
+
+Owner sessions have independent encrypted context. The default session cannot be deleted or renamed. Task and note content is encrypted in the dedicated native D1. Reminder times require an explicit timezone and must be between one minute and one year in the future. Polls/quizzes accept 2–12 options; question and option lengths are bounded in UTF-16 units. Poll delivery uses a digest-only outbox and an ambiguous send is never automatically replayed.
+
+### Tool and privacy boundaries
+
+- `/research` uses only the curated education catalogue: Python, software engineering, artificial intelligence, machine learning, computer networking, Linux, mathematics, astronomy, geography and technical English. Arbitrary search strings and URLs are not accepted.
+- `/calc`, `/textstats` and `/jsoncheck` are bounded deterministic tools. The registry does not expose arbitrary code execution or a state-changing external action.
+- Public conversation archives are opt-in, AES-GCM encrypted, per-user scoped and retained for at most 30 days. Owner context, notes, tasks, reminders and session history are never read for public requests.
+- Owner AI and tool requests have request limits, bounded context/output and audit records. Partial AI output is not saved as a completed conversation.
+- The local Python polling runtime has a broader, separate command catalogue. Do not copy its commands into this Cloudflare Native menu unless the Native Worker dispatcher and tests are updated too.
+
+### Explicitly not enabled
+
+Private Topic Sidebar, topic-scoped conversations, `callback_query_mode=inline/auto`, callbacks handled through `inline_message_id`, group Widgets, Shared Widgets, Guest Mode and unfinished Rich/ephemeral features are not exposed as working menu items by this release. Bot API 10.5 provides some of these platform-level capabilities, but the corresponding EL_AI authorization, storage isolation and callback dispatch are not complete. In particular, do not enable Topic Sidebar until conversations, tasks, notes, reminders, generations and deletion confirmations are all scoped by `message_thread_id`.
+
+The complete user-facing command reference, syntax and examples lives in [USER_GUIDE_FA.md](../../docs/telegram/USER_GUIDE_FA.md).
 ## Development
 
 Copy `wrangler.native.dev.jsonc.example` to an ignored local config file, create a separate development D1 database and test Telegram bot, and configure independent development secrets. Do not reuse the production D1 database or production bot token in development.

@@ -307,14 +307,15 @@ test("native Telegram poll sender quarantines redirects without following them",
   }
 });
 
-test("owner help lists native poll and quiz commands", async () => {
+test("owner guide tools page documents native poll and quiz commands", async () => {
   const sent = [];
   const result = await handleNativeTelegramUpdate(
     environment(),
-    update("/help", 9009),
-    { sendMessage: async (_env, _chatId, text) => sent.push(text) },
+    update("/help tools", 9009),
+    { sendRichMessage: async (_env, payload) => sent.push(payload.rich_message.html) },
   );
-  assert.equal(result.status, "replied");
+  assert.equal(result.status, "guide_shown");
+  assert.equal(result.page, "tools");
   assert.ok(sent[0].includes("/poll پرسش | گزینه ۱ ; گزینه ۲"));
   assert.ok(sent[0].includes("/quiz پرسش | پاسخ درست ; گزینه دیگر"));
 });
