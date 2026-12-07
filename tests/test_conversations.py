@@ -293,6 +293,8 @@ def test_legacy_mutations_are_blocked_until_migration(tmp_path):
     response = handle_session_command(reopened, 123, "/session pause")
     assert "encrypt-migrate CONFIRM" in response
     assert reopened.get(123).capture_enabled is True
+    status = handle_session_command(reopened, 123, "/session")
+    assert "هنوز متن ساده است" in status
 
 
 def test_encrypted_state_rejects_ciphertext_tampering(tmp_path):
