@@ -732,6 +732,74 @@ async function createNativePoll(env, message, deps, nowMs) {
   }
 }
 
+const DEFAULT_AI_MODEL = "@cf/meta/llama-3.2-3b-instruct";
+const MAX_CONFIGURED_AI_MODELS = 8;
+
+function configuredAiModels(env) {
+  const configured = typeof env.AI_ALLOWED_MODELS === "string"
+    ? env.AI_ALLOWED_MODELS.split(",").map(value => value.trim()).filter(Boolean)
+    : [];
+  const fallback = typeof env.AI_MODEL === "string" && env.AI_MODEL.trim()
+    ? env.AI_MODEL.trim()
+    : DEFAULT_AI_MODEL;
+  const candidates = [fallback, ...configured];
+  const models = [];
+  for (const model of candidates) {
+    if (
+      typeof model === "string" &&
+      model.length <= 120 &&
+      /^[A-Za-z0-9@._/-]+$/.test(model) &&
+      !models.includes(model)
+    ) models.push(model);
+    if (models.length >= MAX_CONFIGURED_AI_MODELS) break;
+  }
+  return models;
+}
+
+async function selectedAiModel(env) {
+  const models = configuredAiModels(env);
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return models[0];
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT model_id FROM native_model_preferences WHERE owner_scope = ?",
+  ).bind(OWNER_SCOPE).first();
+  return typeof row?.model_id === "string" && models.includes(row.model_id)
+    ? row.model_id
+    : models[0];
+}
+
+async function handleModelCommand(env, message, deps, nowSeconds) {
+  const models = configuredAiModels(env);
+  const requested = commandArgumentText(message.text);
+  if (!requested) {
+    const current = await selectedAiModel(env);
+    const lines = [
+      "مدل فعال دستیار:",
+      current,
+      "",
+      "مدل‌های مجاز پیکربندی‌شده:",
+      ...models.map((model, index) => `${index + 1}. ${model}`),
+      "",
+      "برای تغییر مدل: /model MODEL_ID",
+      "فقط مدل‌هایی که در AI_ALLOWED_MODELS تنظیم شده‌اند قابل انتخاب هستند.",
+    ];
+    await reply(env, message.chatId, lines.join("\n"), deps);
+    return { status: "model_listed", model: current, available: models.length };
+  }
+  if (!models.includes(requested)) {
+    await reply(env, message.chatId, "این مدل در فهرست مجاز این محیط نیست. /model را برای دیدن مدل‌های قابل انتخاب بفرست.", deps);
+    return { status: "model_not_allowed" };
+  }
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره تنظیمات مدل در دسترس نیست؛ تغییری اعمال نشد.", deps);
+    return { status: "storage_unavailable" };
+  }
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_model_preferences (owner_scope, model_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(owner_scope) DO UPDATE SET model_id = excluded.model_id, updated_at = excluded.updated_at",
+  ).bind(OWNER_SCOPE, requested, nowSeconds).run();
+  await reply(env, message.chatId, `مدل مکالمه از این پس روی ${requested} تنظیم شد.`, deps);
+  return { status: "model_selected", model: requested };
+}
+
 async function readConversation(env) {
   const result = await env.NATIVE_DB.prepare(
     "SELECT role, payload_ciphertext FROM native_conversation_messages WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?",
@@ -1517,10 +1585,12 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
+
+  if (command === "/model") return handleModelCommand(env, message, deps, Math.floor(nowMs / 1000));
 
   if (command === "/status") {
     const ready = Boolean(env.NATIVE_DB && typeof env.NATIVE_DB.prepare === "function" && env.AI && typeof env.AI.run === "function" && env.QUEUE_ENCRYPTION_KEY);
@@ -1624,9 +1694,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     }
   }
 
-  const model = typeof env.AI_MODEL === "string" && env.AI_MODEL.length <= 120
-    ? env.AI_MODEL
-    : "@cf/meta/llama-3.2-3b-instruct";
+  const model = await selectedAiModel(env);
   let answer;
   try {
     const draftId = Math.max(1, (Number(message.updateId || Date.now()) % 2147483646) + 1);
