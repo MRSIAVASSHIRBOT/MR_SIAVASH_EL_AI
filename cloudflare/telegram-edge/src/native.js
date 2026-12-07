@@ -6,6 +6,7 @@ const MAX_ARCHIVE_SEARCH_ROWS = 500;
 const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
+import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
 const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft"]);
 const PUBLIC_MENU_REPLY_MARKUP = {
   keyboard: [
@@ -2004,6 +2005,148 @@ async function finishNativeGeneration(env, generation, status, nowSeconds) {
   ).bind(status, nowSeconds, generation.scope, generation.updateId).run();
 }
 
+const MAX_TOOL_REQUESTS_PER_MINUTE = 5;
+const MAX_TOOL_OUTPUT_CHARS = 3_500;
+
+async function writeNativeToolAudit(env, message, toolId, status, durationMs, nowMs) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    throw new Error("tool_audit_unavailable");
+  }
+  const scope = generationScope(message);
+  const updateId = Number.isSafeInteger(message.updateId) && message.updateId >= 0
+    ? message.updateId
+    : Date.now();
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_tool_audit (owner_scope, update_id, tool_id, status, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(owner_scope, update_id) DO UPDATE SET tool_id = excluded.tool_id, status = excluded.status, duration_ms = excluded.duration_ms, created_at = excluded.created_at",
+  ).bind(scope, updateId, toolId, status, Math.max(0, Math.floor(durationMs)), Math.floor(nowMs / 1000)).run();
+}
+
+function renderRegisteredToolResult(toolId, result) {
+  let lines;
+  if (toolId === "calculator.evaluate") {
+    lines = ["نتیجهٔ محاسبه", String(result.value)];
+  } else if (toolId === "text.count") {
+    lines = [
+      "گزارش ساختاری متن",
+      `نویسه‌ها: ${result.characters}`,
+      `واژه‌ها: ${result.words}`,
+      `خط‌ها: ${result.lines}`,
+    ];
+  } else if (toolId === "json.validate") {
+    lines = result.valid
+      ? ["JSON معتبر است.", `نوع ریشه: ${result.root_type}`, `کلیدهای سطح اول: ${result.top_level_keys}`]
+      : ["JSON معتبر نیست؛ محتوا اجرا یا ذخیره نشد."];
+  } else if (toolId === "wikipedia.search") {
+    lines = [
+      `پژوهش مقدماتی ویکی‌پدیا (${result.language})`,
+      `عبارت جست‌وجو: ${result.query}`,
+      "این نتایج فقط از ویکی‌پدیا هستند؛ صحت آن‌ها مستقل راستی‌آزمایی نشده است.",
+    ];
+    if (!result.results.length) lines.push("نتیجه‌ای پیدا نشد.");
+    result.results.forEach((item, index) => {
+      lines.push("", `${index + 1}. ${item.title}`);
+      if (item.extract) lines.push(item.extract);
+      lines.push(`منبع: ${item.url}`);
+    });
+  } else {
+    throw new Error("tool_result_renderer_missing");
+  }
+  const output = lines.join("\n");
+  return output.length <= MAX_TOOL_OUTPUT_CHARS
+    ? output
+    : output.slice(0, MAX_TOOL_OUTPUT_CHARS - 35) + "\n(ادامهٔ خروجی محدود شد.)";
+}
+
+async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
+  if (command === "/tools-local") {
+    const lines = [
+      `Tool Registry ${TOOL_REGISTRY_VERSION}`,
+      "فقط ابزارهای ثبت‌شده و allowlist‌شده قابل اجرا هستند.",
+      "هیچ ابزار تغییردهندهٔ وضعیت یا دارای اثر بیرونی در این رجیستری وجود ندارد.",
+      "",
+      ...listRegisteredTools().map(tool => `• ${tool.id} — ${tool.title} [${tool.effects}]`),
+      "",
+      "/research fa | موضوع — جست‌وجوی مقدماتی در ویکی‌پدیای فارسی",
+      "/calc 12 * (3 + 4) — محاسبهٔ قطعی",
+      "/textstats متن — شمارش متن",
+      "/jsoncheck JSON — اعتبارسنجی ساختار JSON",
+    ];
+    await reply(env, message.chatId, lines.join("\n"), deps);
+    return { status: "tool_registry_listed", count: listRegisteredTools().length };
+  }
+
+  const body = commandArgumentText(message.text);
+  let toolId;
+  let input;
+  if (command === "/research") {
+    const separator = body.indexOf("|");
+    const language = separator > 0 ? body.slice(0, separator).trim().toLowerCase() : "fa";
+    const query = separator > 0 ? body.slice(separator + 1).trim() : body;
+    toolId = "wikipedia.search";
+    input = { language, query };
+  } else if (command === "/calc") {
+    toolId = "calculator.evaluate";
+    input = { expression: body };
+  } else if (command === "/textstats") {
+    toolId = "text.count";
+    input = { text: body };
+  } else if (command === "/jsoncheck") {
+    toolId = "json.validate";
+    input = { json: body };
+  } else {
+    return { status: "unsupported_tool_command" };
+  }
+
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ثبت ممیزی ابزارها آماده نیست؛ هیچ ابزاری اجرا نشد.", deps);
+    return { status: "tool_audit_unavailable" };
+  }
+  const scope = generationScope(message);
+  const requestCount = await incrementRateLimit(env, nowMs, scope);
+  if (requestCount > MAX_TOOL_REQUESTS_PER_MINUTE) {
+    await reply(env, message.chatId, "سهمیهٔ ابزارهای این حساب پر شده است؛ کمی بعد دوباره تلاش کن.", deps);
+    return { status: "tool_rate_limited" };
+  }
+  const globalCount = await incrementRateLimit(env, nowMs, "global");
+  if (globalCount > MAX_GLOBAL_AI_REQUESTS_PER_MINUTE) {
+    await reply(env, message.chatId, "محدودیت موقت ظرفیت سرویس فعال شده است.", deps);
+    return { status: "global_rate_limited" };
+  }
+
+  const startedAt = Date.now();
+  let result;
+  try {
+    result = await executeRegisteredTool(toolId, input, { fetchImpl: deps?.fetch });
+  } catch (error) {
+    const duration = Date.now() - startedAt;
+    await writeNativeToolAudit(env, message, toolId, "failed", duration, nowMs);
+    const safeMessages = {
+      calculator_input_invalid: "عبارت محاسباتی خالی یا بیش از حد طولانی است.",
+      calculator_syntax_invalid: "ساختار عبارت ریاضی پشتیبانی نمی‌شود.",
+      calculator_parenthesis_invalid: "پرانتزهای عبارت درست بسته نشده‌اند.",
+      calculator_division_by_zero: "تقسیم بر صفر مجاز نیست.",
+      calculator_complexity_limit: "عبارت بیش از حد پیچیده است.",
+      calculator_result_out_of_range: "نتیجه خارج از محدودهٔ امن است.",
+      text_input_invalid: "متن باید حداکثر ۱۸۰۰ نویسه باشد.",
+      json_input_invalid: "JSON ورودی خالی یا بیش از حد طولانی است.",
+      research_input_invalid: "روش استفاده: /research fa | موضوع (زبان‌های fa، en، de، fr، es)",
+      research_provider_unavailable: "سرویس پژوهش در دسترس نیست؛ بعداً دوباره تلاش کن.",
+      research_response_invalid: "پاسخ سرویس پژوهش معتبر نبود.",
+      tool_input_invalid: "ساختار ورودی ابزار معتبر نیست.",
+      tool_not_registered: "این ابزار در رجیستری مجاز نیست.",
+    };
+    const messageText = error instanceof ToolRegistryError
+      ? (safeMessages[error.code] || "اجرای ابزار با خطای کنترل‌شده متوقف شد.")
+      : "اجرای ابزار ناموفق بود؛ جزئیات فنی ثبت نشد.";
+    await reply(env, message.chatId, messageText, deps);
+    return { status: "tool_failed", tool: toolId };
+  }
+
+  await writeNativeToolAudit(env, message, toolId, "succeeded", Date.now() - startedAt, nowMs);
+  await reply(env, message.chatId, renderRegisteredToolResult(toolId, result), deps);
+  return { status: "tool_completed", tool: toolId };
+}
+
 async function runNativeTextOperation(env, message, deps, nowMs, systemInstruction, userContent) {
   if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function" || !env.QUEUE_ENCRYPTION_KEY) {
     await reply(env, message.chatId, "پردازش متن فعلاً پیکربندی نشده است.", deps);
@@ -2288,7 +2431,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /intent، /translate، /summarize، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/analyze — تحلیل فایل پیوست (نیازمند اتصال محلی EL_AI)\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /intent، /translate، /summarize، /research، /tools-local، /calc، /textstats، /jsoncheck، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/research fa | موضوع — پژوهش مقدماتی ویکی‌پدیا\n/tools-local — فهرست ابزارهای مجاز\n/calc 12 * (3 + 4) — محاسبهٔ قطعی\n/textstats متن — تحلیل ساختاری متن\n/jsoncheck JSON — اعتبارسنجی JSON\n/analyze — تحلیل فایل پیوست (نیازمند اتصال محلی EL_AI)\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
@@ -2322,6 +2465,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/session") return handleSessionCommand(env, message, deps, Math.floor(nowMs / 1000));
   if (command === "/translate") return handleTranslateCommand(env, message, deps, nowMs);
   if (command === "/summarize") return handleSummarizeCommand(env, message, deps, nowMs);
+  if (["/tools-local", "/research", "/calc", "/textstats", "/jsoncheck"].includes(command)) return handleRegisteredToolCommand(env, message, deps, nowMs, command);
   if (command === "/poll" || command === "/quiz") {
     return createNativePoll(env, message, deps, nowMs);
   }
