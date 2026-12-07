@@ -543,3 +543,48 @@ Do not close a superseded PR until its changed-file set has been compared with t
 - No production D1 migration, live webhook ownership change, credential rotation, or live Windows device operation is implied by these source merges or CI results.
 
 **Updated conclusion:** E0 remains the only phase with a complete foundation classification. E1–E6, E9–E11, E14, E16–E20 have materially more implementation than the original 2026-11-29 audit recorded, but no phase is declared fully production-accepted. E7, E15 and E21 remain the largest unimplemented capability areas.
+
+
+## 9. Superseded PR cleanup — 2026-12-07
+
+After comparing the changed-file sets and verifying the successor implementations in current main, the following stale PRs were closed as superseded (not merged):
+
+| Closed PR | Superseded by | Verification basis |
+|---:|---:|---|
+| #165 | #210 | Same 11 changed paths; current main contains the persisted HUB plan, digest-bound task/step binding, evidence reconciliation and regression coverage |
+| #222 | #233 | Same 12 changed paths; current main contains /context, HubClient.assemble_context, trust renderer, contract fixture and tests |
+| #173 | #208 | Wordle module, runtime route, catalogue and tests are included in the merged games suite |
+| #175 | #208 | Trivia module, runtime route, catalogue and tests are included in the merged games suite |
+| #177 | #208 | XP, achievements, streak and anonymized leaderboard store/tests are included in the merged games suite |
+| #178 | #229 | Analytics and personal JSON export modules/tests are included in the merged privacy-safe data tools |
+| #176 | #199 | Secure bounded ZIP core and regression tests are present in current main |
+| #180 | #200 | Bounded PDF core and regression tests are present in current main |
+| #181 | #200 and #203 | GIF conversion, QR/barcode, OCR and image transforms are present in current image_tools module/tests; Telegram file ingress is integrated by #203 |
+
+These PRs were closed with a superseded explanation in their bodies. No code was removed from main and no merged PR was reverted.
+
+### Remaining open PR inventory
+
+The live open-PR list after cleanup contains 11 items:
+
+| PR | Scope | Current disposition |
+|---:|---|---|
+| #238 | HUB model catalogue | Blocked by HUB #711, which is still Draft |
+| #226 | Native usage analytics | Draft, stacked on #225 |
+| #225 | Consent-based group intelligence | Draft, stacked on #223 |
+| #223 | Telegram rich UX / Bot API 10.0–10.5 | Draft; mergeability false; live test-bot acceptance missing |
+| #214 | Native Worker persona preferences | Draft; mergeability false; distinct from local profile preferences in #216 |
+| #197 | Automatic Cloudflare production deployment | Do not merge without a separate production deployment approval |
+| #185 | Owner-confirmed Windows workspace/process controls | Draft, stacked on #183; local-device acceptance pending |
+| #183 | Telegram bridge to local Windows Agent | Draft; mergeability false; device acceptance pending |
+| #182 | Authenticated session TTL metadata | Draft, stacked on #168 |
+| #174 | Legacy Telegram Bridge production-scope guard | Open; current README/runtime architecture has conflicting descriptions, so resolve the active transport decision before applying this guard |
+| #168 | Encrypted SQLite local session-store foundation | Draft; not integrated into current local Python ConversationStore |
+
+### Post-merge verification
+
+- PR #240 was merged as `abc835b068f82d834975fb1b3a9d0e534db6fe75`.
+- Its main-branch CI, Workflow Security Audit and OpenSSF Scorecard all completed successfully.
+- The superseded-PR cleanup changed only PR metadata/body and did not alter source files or production resources.
+
+The remaining open PRs are not automatically merge-ready. Recheck exact head/base SHAs, draft state, mergeability, dependency status and all required checks before each future merge.
