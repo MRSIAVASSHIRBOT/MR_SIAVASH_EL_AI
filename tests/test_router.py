@@ -126,6 +126,7 @@ def test_help_documents_public_site_query_for_owner_and_public_user():
     assert "/profile" in public_help
     assert "/achievements" in public_help
     assert "/leaderboard" in public_help
+    assert "/export" in public_help
     assert "/note TAGS" not in public_help
     assert "/notes" not in public_help
     assert "/todo" not in public_help
@@ -165,8 +166,10 @@ def test_capability_catalogue_is_complete_and_duplicates_are_aliases():
     assert next(item for item in CATALOGUE if item.id == 16).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 18).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 20).status == "partial"
+    assert next(item for item in CATALOGUE if item.id == 51).status == "partial"
+    assert next(item for item in CATALOGUE if item.id == 52).status == "partial"
     assert next(item for item in CATALOGUE if item.id == 60).status == "partial"
-    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48, 59, 60})
+    assert all(item.status == "planned" for item in CATALOGUE if item.id not in {1, 2, 4, 5, 7, 8, 16, 18, 20, 21, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 48, 51, 52, 59, 60})
 
 
 def test_capability_catalogue_is_owner_aware_and_truthful():

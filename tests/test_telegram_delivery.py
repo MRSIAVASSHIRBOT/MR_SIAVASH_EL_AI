@@ -5,7 +5,12 @@ import stat
 import pytest
 
 from el_ai.telegram.api import TelegramAPIError, split_telegram_message
-from el_ai.telegram.delivery import DeliveryStore, DeliveryStoreError, send_update_response
+from el_ai.telegram.delivery import (
+    DeliveryStore,
+    DeliveryStoreError,
+    send_update_document,
+    send_update_response,
+)
 
 
 def _store(tmp_path):
@@ -273,4 +278,77 @@ def test_rate_limited_first_chunk_remains_pending_for_safe_retry(tmp_path):
     assert asyncio.run(send_update_response(
         api, store, update_id=25, chat_id=123, response="hello"
     )) == "delivered"
+    assert api.calls == 2
+
+
+
+def test_send_update_document_is_idempotent_and_stores_only_digest(tmp_path):
+    class FakeAPI:
+        def __init__(self):
+            self.sent = []
+
+        async def send_document(self, chat_id, document, *, filename, caption):
+            self.sent.append((chat_id, document, filename, caption))
+            return {"message_id": 321}
+
+    store, api = _store(tmp_path), FakeAPI()
+    payload = b'{"schema":"example.v1","data":{}}'
+    first = asyncio.run(send_update_document(
+        api, store, update_id=90, chat_id=123, document=payload,
+        filename="export.json", caption="Private export",
+    ))
+    second = asyncio.run(send_update_document(
+        api, store, update_id=90, chat_id=123, document=payload,
+        filename="export.json", caption="Private export",
+    ))
+    assert first == "delivered"
+    assert second == "already_delivered"
+    assert len(api.sent) == 1
+    assert b'"schema"' not in (tmp_path / "telegram-delivery.sqlite3").read_bytes()
+
+
+def test_send_update_document_quarantines_ambiguous_delivery(tmp_path):
+    class FakeAPI:
+        def __init__(self):
+            self.calls = 0
+
+        async def send_document(self, *_args, **_kwargs):
+            self.calls += 1
+            raise TelegramAPIError("ambiguous document delivery")
+
+    store, api = _store(tmp_path), FakeAPI()
+    kwargs = {
+        "update_id": 91, "chat_id": 123, "document": b'{"safe":true}',
+        "filename": "export.json", "caption": "Private export",
+    }
+    assert asyncio.run(send_update_document(api, store, **kwargs)) == "quarantined"
+    assert asyncio.run(send_update_document(api, store, **kwargs)) == "quarantined"
+    assert api.calls == 1
+    assert store.batch_state(91) == "quarantined"
+
+
+def test_send_update_document_retries_only_explicit_rate_limit_rejection(tmp_path):
+    class FakeAPI:
+        def __init__(self):
+            self.calls = 0
+
+        async def send_document(self, *_args, **_kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise TelegramAPIError(
+                    "Telegram API rate limit exceeded",
+                    retry_after_seconds=2,
+                    definitely_not_sent=True,
+                )
+            return {"message_id": 322}
+
+    store, api = _store(tmp_path), FakeAPI()
+    kwargs = {
+        "update_id": 92, "chat_id": 123, "document": b'{"safe":true}',
+        "filename": "export.json", "caption": "Private export",
+    }
+    with pytest.raises(TelegramAPIError):
+        asyncio.run(send_update_document(api, store, **kwargs))
+    assert store.chunk_states(92) == (("pending", None),)
+    assert asyncio.run(send_update_document(api, store, **kwargs)) == "delivered"
     assert api.calls == 2

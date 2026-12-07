@@ -251,3 +251,15 @@ Capabilities #4, #5, #8 and #20 now have bounded local processing primitives:
 - All inputs are bytes-only and bounded by input size and decoded pixel count; no network requests are made.
 - Dependencies include Pillow, zxing-cpp and pytesseract; QR test fixtures use qrcode. Tesseract and Persian `fas` trained data remain host-level prerequisites.
 - Telegram file ingress, user-facing routing, sticker registration, OCR confidence UI and production acceptance remain outstanding; these capabilities remain partial.
+
+
+## Tenth executable slice — private JSON export and aggregate usage analytics
+
+Capabilities #51 and #52 now have a bounded, privacy-minimized implementation in the canonical EL_AI local Python polling runtime. See the [implementation contract](../telegram/private-json-export-and-aggregate-analytics.md).
+
+- /export sends a versioned JSON document only to the requesting user's private chat. It includes that user's local bookmarks, habits/check-ins, reminders, Pomodoro sessions, gamification profile and retained Wordle state. It does not export Hub memory/tasks, conversation archives, local preferences/consent settings, external accounts or credentials.
+- All source stores are filtered by the caller's Telegram ID before serialization. The export payload itself omits the Telegram ID and is bounded to 256 KiB.
+- The file uses Telegram sendDocument and the durable delivery outbox. Only a digest and delivery state are persisted; document contents are never written to the outbox. Explicit rate-limit rejection can be retried, while ambiguous outcomes are quarantined.
+- /analytics is owner-only and reports 30-day UTC totals by broad category. The store persists only day/category/count tuples, retains at most 366 days and contains no user IDs, update IDs or message text. These are operational counters rather than billing or audit evidence.
+- Tests cover owner isolation, data minimization, JSON serialization, upload MIME type, duplicate-send protection, ambiguous outcomes and retry after explicit 429 rejection.
+- This slice is committed to a feature branch only. It is not merged, deployed or live-validated against Telegram. Separate test-bot acceptance remains a release gate.

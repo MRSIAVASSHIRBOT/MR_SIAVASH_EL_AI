@@ -605,9 +605,9 @@ def test_command_menu_registers_public_commands_and_owner_only_commands_per_chat
         "start", "help", "draw", "poll", "quiz", "irnid",
         "zipinfo", "pdfcompress", "ocr", "qr", "gray", "blur",
         "sharpen", "rotate", "webp", "wordle", "trivia",
-        "profile", "achievements", "leaderboard",
+        "profile", "achievements", "leaderboard", "export",
     }
-    assert {"videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
+    assert {"analytics", "export", "videoproviders", "videohistory", "videostatus", "videocancel"} <= owner_names
 
 
 def test_command_menu_registration_continues_after_one_owner_scope_failure():
@@ -2721,8 +2721,8 @@ def test_reminder_scheduler_delivers_once_through_durable_outbox(tmp_path):
 def test_game_commands_are_registered_in_public_and_owner_menus():
     public_names = {item["command"] for item in PUBLIC_BOT_COMMANDS}
     owner_names = {item["command"] for item in OWNER_BOT_COMMANDS}
-    assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= public_names
-    assert {"wordle", "trivia", "profile", "achievements", "leaderboard"} <= owner_names
+    assert {"wordle", "trivia", "profile", "achievements", "leaderboard", "export"} <= public_names
+    assert {"wordle", "trivia", "profile", "achievements", "leaderboard", "export", "analytics"} <= owner_names
 
 
 def test_bridge_audio_and_voice_default_to_spatial_without_overriding_explicit_options():

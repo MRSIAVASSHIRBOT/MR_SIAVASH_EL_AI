@@ -63,7 +63,7 @@ class MessageRouter:
                 else "سلام! به MR_SIAVASH_EL_AI خوش آمدی. برای راهنما /help را بفرست."
             )
         if command == "/help":
-            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\nحالت Inline — @نام_ربات متن موردنظر را برای ارسال در هر گفتگو آماده می‌کند\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial [چرخش] [بازتاب] — افکت فضایی صوت؛ /spatial hrtf [چرخش] [ارتفاع] — HRTF مخصوص مالک\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/trivia — مسابقهٔ دانستنی روزانه\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس"
+            common = "/start — شروع\n/help — راهنما\n/capabilities — فهرست قابلیت‌ها و وضعیت آن‌ها\nحالت Inline — @نام_ربات متن موردنظر را برای ارسال در هر گفتگو آماده می‌کند\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial [چرخش] [بازتاب] — افکت فضایی صوت؛ /spatial hrtf [چرخش] [ارتفاع] — HRTF مخصوص مالک\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/trivia — مسابقهٔ دانستنی روزانه\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس\n/export — خروجی JSON داده‌های محلی حساب شما"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/preferences — پروفایل شخصی، زبان، سبک پاسخ، اهداف و خروجی گرفتن"
@@ -140,12 +140,15 @@ class MessageRouter:
                 "\n/videoscenehistory [CURSOR] — تاریخچه تحلیل صحنه"
                 "\n/videosceneexport JOB_ID — خروجی CSV زمان‌های برش"
                 "\n/health — وضعیت و آمار زنده ربات (فقط مالک)"
+                "\n/analytics — گزارش تجمیعی استفاده (فقط مالک)"
                 "\n/site QUERY — پرسش عمومی از دانش سایت"
             )
             public_help = "\nارسال پرسش متنی — دریافت پاسخ از دانش عمومی سایت"
             return common + (owner_commands if owner else public_help)
         if command == "/capabilities":
             return format_capability_catalogue(include_aliases=owner)
+        if command == "/analytics" and not owner:
+            return None
         if command == "/pairinfo":
             if not owner:
                 return None

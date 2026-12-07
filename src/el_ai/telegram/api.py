@@ -639,7 +639,7 @@ class TelegramBotAPI:
         ):
             raise ValueError("Telegram document must be non-empty and within the upload limit")
         if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:csv|txt|zip|pdf|png|jpe?g|webp|wav)",
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:csv|txt|zip|pdf|png|jpe?g|webp|wav|json)",
             filename,
             re.IGNORECASE,
         ):
@@ -655,6 +655,7 @@ class TelegramBotAPI:
             "jpeg": "image/jpeg",
             "webp": "image/webp",
             "wav": "audio/wav",
+            "json": "application/json; charset=utf-8",
         }
         signatures = {
             "zip": document.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")),

@@ -935,3 +935,33 @@ async def test_send_document_accepts_signature_checked_wav():
     assert b"Content-Type: audio/wav" in body
     assert document in body
     await api.close()
+
+
+
+@pytest.mark.asyncio
+async def test_send_document_accepts_json_export_with_application_json_mime():
+    calls = []
+    document = b'{"schema":"mr-siavash-el-ai.personal-export.v1","data":{}}'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read()
+        calls.append((request, body))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 94}})
+
+    api = TelegramBotAPI(
+        "123:abcdefghijklmnop",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await api.send_document(
+        900,
+        document,
+        filename="mr-siavash-personal-export.json",
+        caption="Private JSON export",
+    )
+    assert result["message_id"] == 94
+    request, body = calls[0]
+    assert request.url.path.endswith("/sendDocument")
+    assert b'filename="mr-siavash-personal-export.json"' in body
+    assert b"Content-Type: application/json" in body
+    assert document in body
+    await api.close()
