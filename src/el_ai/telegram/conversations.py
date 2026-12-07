@@ -41,7 +41,7 @@ class ConversationError(RuntimeError):
 class ConversationKeyProvider(Protocol):
     """Retrieve an installation-specific key from protected operating-system storage."""
 
-    def get_or_create_key(self) -> bytes: ...
+    def get_existing_key(self) -> bytes | None: ...\n\n    def get_or_create_key(self) -> bytes: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,15 +170,23 @@ class ConversationStore:
             users[state.telegram_user_id] = state
         self._users = users
 
-    def _get_encryption_key(self) -> bytes:
+    def _get_encryption_key(self, *, create: bool) -> bytes:
         if self._encryption_key is not None:
             return self._encryption_key
         try:
-            key = self._key_provider.get_or_create_key()
+            key = (
+                self._key_provider.get_or_create_key()
+                if create
+                else self._key_provider.get_existing_key()
+            )
         except Exception as exc:
             raise ConversationError(
                 "Protected conversation-key storage is unavailable"
             ) from exc
+        if key is None and not create:
+            raise ConversationError(
+                "Protected conversation-key storage is unavailable or the existing key is missing"
+            )
         if not isinstance(key, bytes) or len(key) != 32:
             raise ConversationError("Protected conversation key is invalid")
         self._encryption_key = key
@@ -202,7 +210,7 @@ class ConversationStore:
             ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
             if len(nonce) != 12 or not 16 <= len(ciphertext) <= MAX_STATE_BYTES + 16:
                 raise ValueError("encrypted conversation lengths are invalid")
-            plaintext = AESGCM(self._get_encryption_key()).decrypt(
+            plaintext = AESGCM(self._get_encryption_key(create=False)).decrypt(
                 nonce, ciphertext, _ENCRYPTION_AAD
             )
             if len(plaintext) > MAX_STATE_BYTES:
@@ -588,7 +596,7 @@ class ConversationStore:
             if len(raw) > MAX_STATE_BYTES:
                 raise ConversationError("Conversation state exceeds its size limit")
             nonce = os.urandom(12)
-            ciphertext = AESGCM(self._get_encryption_key()).encrypt(
+            ciphertext = AESGCM(self._get_encryption_key(create=True)).encrypt(
                 nonce, raw, _ENCRYPTION_AAD
             )
             envelope = json.dumps(
