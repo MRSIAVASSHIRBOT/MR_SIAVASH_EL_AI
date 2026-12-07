@@ -2928,6 +2928,8 @@ async function handleNativeBusinessStatusCommand(env, message, deps) {
     "دریافت رویدادهای Business: " + (env.TELEGRAM_BUSINESS_UPDATES_ENABLED === "true" ? "فعال" : "غیرفعال (نیازمند تنظیم Worker)"),
     "پاسخ‌گوی غیبت: " + (preferences?.enabled === 1 ? "روشن" : "خاموش"),
     "محدودیت پاسخ به هر مخاطب: ۴ ساعت",
+    "پیشنهاد فارسی: " + (preferences?.ai_suggestions_enabled === 1 ? "روشن" : "خاموش"),
+    "خواندن خودکار: " + (preferences?.auto_read_enabled === 1 ? "روشن" : "خاموش"),
     "برای تنظیم: /bizafk set متن پاسخ",
     "برای فعال‌سازی: /bizafk on",
   );
@@ -3592,6 +3594,13 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
     };
   }
 
+  if (
+    update.business_message?.from?.id === nativeBusinessOwnerId(env) &&
+    update.business_message?.is_from_business_account === true
+  ) {
+    return handleNativeBusinessOwnerReplyCommand(env, update, deps, nowMs);
+  }
+
   if (update.edited_business_message || update.deleted_business_messages) {
     return { status: "business_non_new_event_ignored" };
   }
@@ -3628,8 +3637,8 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
     if (!current) return { status: "business_connection_not_revalidated" };
   }
 
-  if (!nativeBusinessHasRights(current, "can_read_messages", "can_reply")) {
-    return { status: "business_reply_permission_missing" };
+  if (!nativeBusinessHasRights(current, "can_read_messages")) {
+    return { status: "business_read_permission_missing" };
   }
 
   let preferences;
@@ -3638,8 +3647,26 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
   } catch {
     return { status: "business_preferences_unavailable" };
   }
+  if (preferences?.auto_read_enabled === 1) {
+    try {
+      await callTelegramLookupApi(env, "readBusinessMessage", {
+        business_connection_id: connectionId,
+        chat_id: chatId,
+        message_id: message.message_id,
+      }, deps);
+    } catch { /* read synchronization is best-effort */ }
+  }
+
+  let suggestionResult = null;
+  if (preferences?.ai_suggestions_enabled === 1) {
+    suggestionResult = await createNativeBusinessReplySuggestions(env, current, message, updateId, nowMs, deps);
+  }
+
   if (preferences?.enabled !== 1 || !preferences.reply_ciphertext) {
-    return { status: "business_auto_reply_disabled" };
+    return suggestionResult || { status: "business_auto_reply_disabled" };
+  }
+  if (!nativeBusinessHasRights(current, "can_reply")) {
+    return { status: "business_reply_permission_missing" };
   }
 
   let responseText;
@@ -3759,6 +3786,9 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
+  if (command === "/bizassist") return handleNativeBusinessAssistCommand(env, message, deps, nowMs);
+  if (command === "/bizquick") return handleNativeBusinessQuickCommand(env, message, deps, nowMs);
+  if (command === "/bizreadmode") return handleNativeBusinessReadMode(env, message, deps, nowMs);
   if (command === "/bizstatus") return handleNativeBusinessStatusCommand(env, message, deps);
   if (command === "/bizafk") return handleNativeBusinessAutoReplyCommand(env, message, deps, nowMs);
   if (command === "/bizbio") return handleNativeBusinessBioCommand(env, message, deps, nowMs);
