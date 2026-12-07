@@ -21,6 +21,7 @@ from el_ai.capabilities import CAPABILITY_DOMAINS, format_capability_catalogue
 from el_ai.integrations.hub import HubClient, HubClientError
 from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
+from el_ai.integrations.conversation_keys import KeyringConversationKeyProvider
 from el_ai.integrations.pollinations_images import PollinationsImageClient
 from el_ai.integrations.secrets import KeyringCredentialStore, build_credential_store
 from el_ai.integrations.local_agent import (
@@ -2679,7 +2680,10 @@ async def run(settings: Settings) -> None:
     except PersonalProfileError as exc:
         raise SystemExit("Stored personal profile state is invalid or inaccessible") from exc
 
-    conversation_store = ConversationStore(settings.state_dir / "conversation-sessions.json")
+    conversation_store = ConversationStore(
+        settings.state_dir / "conversation-sessions.json",
+        key_provider=KeyringConversationKeyProvider(client_id),
+    )
     try:
         conversation_store.load()
     except ConversationError as exc:
