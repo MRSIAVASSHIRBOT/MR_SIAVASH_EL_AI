@@ -118,3 +118,70 @@ def test_intent_preview_is_bounded_even_for_large_valid_contract_lists():
     rendered = render_intent_preview(response, provider_mode="local")
     assert len(rendered) <= 3800
     assert "ادامهٔ جزئیات" in rendered
+
+
+
+def _goal_preflight_response():
+    return {
+        "contract_version": "telegram_goal_analysis.v1",
+        "analysis": {
+            "complexity": "low",
+            "complexity_score": 18,
+            "research_required": False,
+            "tool_use_required": True,
+            "clarification_recommended": False,
+            "information_gaps": [],
+            "reason_codes": ["action_or_capability_signal"],
+            "model_requirements": {
+                "modalities": ["text"],
+                "tool_catalog_needed": True,
+                "provider_selection_needed": True,
+            },
+            "analysis_source": "deterministic_heuristic",
+            "authorization_checked": False,
+            "execution_started": False,
+        },
+        "planning_only": True,
+        "execution_started": False,
+        "tools_executed": False,
+        "permissions_changed": False,
+    }
+
+
+def test_goal_preflight_renderer_shows_advisory_analysis_and_non_execution():
+    from el_ai.telegram.intent import render_goal_preflight
+
+    rendered = render_goal_preflight(_goal_preflight_response())
+    assert "پیش‌بررسی قطعی هدف" in rendered
+    assert "امتیاز: 18/100" in rendered
+    assert "نشانهٔ اقدام/ابزار: وجود دارد" in rendered
+    assert "مجوز، سیاست یا تأیید اجرا محسوب نمی‌شود" in rendered
+
+
+def test_goal_preflight_renderer_fails_closed_on_authority_or_shape_mismatch():
+    from el_ai.telegram.intent import render_goal_preflight
+
+    result = _goal_preflight_response()
+    result["permissions_changed"] = True
+    with pytest.raises(IntentPreviewError, match="execution boundary"):
+        render_goal_preflight(result)
+
+    result = _goal_preflight_response()
+    result["analysis"]["authorization_checked"] = True
+    with pytest.raises(IntentPreviewError, match="analysis metadata"):
+        render_goal_preflight(result)
+
+    result = _goal_preflight_response()
+    result["analysis"]["model_requirements"]["modalities"] = ["text", "text"]
+    with pytest.raises(IntentPreviewError, match="model requirements"):
+        render_goal_preflight(result)
+
+
+def test_combined_intent_review_preserves_both_stages_and_total_bound():
+    from el_ai.telegram.intent import render_intent_review
+
+    rendered = render_intent_review(_goal_preflight_response(), _response(), provider_mode="local")
+    assert "پیش‌بررسی قطعی هدف" in rendered
+    assert "تحلیل ساختاریافتهٔ هدف" in rendered
+    assert "هیچ Task یا ابزاری اجرا نشده است" in rendered
+    assert len(rendered) <= 3_800

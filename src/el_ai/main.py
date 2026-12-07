@@ -59,7 +59,7 @@ from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfil
 from el_ai.telegram.context import ContextPreviewError, render_context_preview
 from el_ai.telegram.personal_export import PersonalExportError, build_personal_export
 from el_ai.telegram.conversations import ConversationError, ConversationStore, handle_session_command
-from el_ai.telegram.intent import IntentPreviewError, render_intent_preview
+from el_ai.telegram.intent import IntentPreviewError, render_intent_review
 from el_ai.telegram.pomodoro import PomodoroError, PomodoroStore, handle_pomodoro_command
 from el_ai.telegram.reminders import ReminderError, ReminderStore, handle_reminder_command
 from el_ai.telegram.router import MessageRouter
@@ -1010,12 +1010,13 @@ async def _owner_hub_command(
             if len(goal) > 1_000:
                 return "هدف حداکثر ۱۰۰۰ نویسه است؛ متن را کوتاه‌تر کن."
             try:
+                preflight = await hub.analyze_goal(telegram_user_id, goal)
                 result = await hub.preview_agent_plan(
                     telegram_user_id,
                     goal,
                     provider_mode=provider_mode,
                 )
-                return render_intent_preview(result, provider_mode=provider_mode)
+                return render_intent_review(preflight, result, provider_mode=provider_mode)
             except HubClientError as exc:
                 if exc.status_code == 403:
                     return "مجوز tasks:create برای پیش‌نمایش GPI/AWI فعال نیست؛ مالک باید آن را در پنل Hub اعطا کند."
@@ -1028,7 +1029,7 @@ async def _owner_hub_command(
                 if exc.status_code == 502:
                     return "HUB نتوانست قرارداد معتبر GPI/AWI بسازد؛ هدف را دقیق‌تر کن."
                 if exc.status_code in {404, 405}:
-                    return "نسخهٔ HUB از قرارداد پیش‌نمایش ساختاریافته پشتیبانی نمی‌کند؛ هیچ برنامه‌ای ساخته نشد."
+                    return "نسخهٔ HUB از قرارداد پیش‌بررسی قطعی هدف پشتیبانی نمی‌کند؛ ابتدا HUB را به‌روزرسانی کن. هیچ برنامه‌ای ساخته یا اجرا نشد."
                 raise
             except IntentPreviewError:
                 return "پاسخ تحلیل HUB با قرارداد امن GPI/AWI سازگار نبود؛ هیچ برنامه‌ای ذخیره یا اجرا نشد."

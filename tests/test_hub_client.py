@@ -1961,3 +1961,63 @@ async def test_assemble_context_rejects_invalid_filters_before_network():
             await client.assemble_context(123, "valid", memory_types=[[]])
     finally:
         await client.close()
+
+
+
+@pytest.mark.asyncio
+async def test_analyze_goal_uses_the_dedicated_paired_preflight_route():
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-goal-preflight",
+        MemoryStore(),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+    )
+    captured = {}
+
+    async def fake_authorized(method, path, telegram_user_id, payload=None, **kwargs):
+        captured.update({
+            "method": method,
+            "path": path,
+            "telegram_user_id": telegram_user_id,
+            "payload": payload,
+        })
+        return {"contract_version": "telegram_goal_analysis.v1"}
+
+    client._authorized = fake_authorized
+    try:
+        result = await client.analyze_goal(123, "  ساخت یک ابزار کوچک  ")
+    finally:
+        await client.close()
+
+    assert result["contract_version"] == "telegram_goal_analysis.v1"
+    assert captured == {
+        "method": "POST",
+        "path": "/integrations/telegram/agent/work-orders/analyze",
+        "telegram_user_id": 123,
+        "payload": {"goal": "ساخت یک ابزار کوچک"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_analyze_goal_rejects_invalid_input_before_network():
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-goal-preflight-invalid",
+        MemoryStore(),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+    )
+    calls = []
+
+    async def fake_authorized(*_args, **_kwargs):
+        calls.append(True)
+        return {}
+
+    client._authorized = fake_authorized
+    try:
+        for goal in ("", " " * 3, "x" * 1_001, None):
+            with pytest.raises(ValueError):
+                await client.analyze_goal(123, goal)
+    finally:
+        await client.close()
+
+    assert calls == []
