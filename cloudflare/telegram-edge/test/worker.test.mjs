@@ -15,8 +15,11 @@ function createEnv() {
     WEBHOOK_SETUP_SECRET: "setup-secret-for-unit-tests-only-123456",
     ALLOWED_TELEGRAM_USER_ID: "123456789",
     DB: {
-      prepare() {
-        throw new Error("D1 should not be queried by webhook registration");
+      prepare(sql) {
+        if (sql.startsWith("DELETE FROM telegram_audio_transcriptions")) {
+          return { run: async () => ({ meta: { changes: 0 } }) };
+        }
+        throw new Error("Unexpected D1 query in webhook registration test");
       },
     },
   };
