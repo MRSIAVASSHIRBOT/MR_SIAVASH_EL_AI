@@ -37,6 +37,7 @@ class MemoryD1 {
     this.historyPrefs = new Map();
     this.rates = new Map();
     this.conversationReads = 0;
+    this.modelPreferences = new Map();
   }
 
   prepare(sql) {
@@ -72,6 +73,11 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("SELECT model_id FROM native_model_preferences")) {
+          const [scope] = this.values;
+          const model_id = db.modelPreferences.get(scope);
+          return model_id ? { model_id } : null;
+        }
         if (sql.includes("SELECT enabled FROM native_public_history_preferences")) {
           const [scope] = this.values;
           return db.historyPrefs.has(scope) ? { enabled: db.historyPrefs.get(scope).enabled } : null;
@@ -119,6 +125,11 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_model_preferences")) {
+          const [scope, model_id] = this.values;
+          db.modelPreferences.set(scope, model_id);
+          return { meta: { changes: 1 } };
+        }
         if (sql.includes("INSERT INTO native_public_history_preferences")) {
           const [scope, updatedAt] = this.values;
           db.historyPrefs.set(scope, { enabled: 1, updated_at: updatedAt });
@@ -278,6 +289,29 @@ test("Rich profile and stats renderers use native tables and expandable details"
   assert.match(stats, /<table bordered striped>/);
   assert.match(stats, /<details>/);
   assert.match(stats, /12/);
+});
+
+test("/model lists only configured models and persists an owner-selected model", async () => {
+  const db = new MemoryD1();
+  const env = {
+    ...environment(db),
+    AI_MODEL: "@cf/meta/llama-3.1-8b-instruct",
+    AI_ALLOWED_MODELS: "@cf/meta/llama-3.1-8b-instruct,@cf/qwen/qwen2.5-coder-32b-instruct",
+  };
+  const sent = [];
+  const deps = { now: () => 1_800_000_000_000, sendMessage: async (_env, _chatId, text) => sent.push(text) };
+
+  const listed = await handleNativeTelegramUpdate(env, update("/model"), deps);
+  assert.equal(listed.status, "model_listed");
+  assert.match(sent.at(-1), /qwen2\.5-coder-32b-instruct/);
+
+  const changed = await handleNativeTelegramUpdate(env, update("/model @cf/qwen/qwen2.5-coder-32b-instruct", 502), deps);
+  assert.equal(changed.status, "model_selected");
+  assert.equal(db.modelPreferences.get("owner"), "@cf/qwen/qwen2.5-coder-32b-instruct");
+
+  const denied = await handleNativeTelegramUpdate(env, update("/model @cf/not-configured/model", 503), deps);
+  assert.equal(denied.status, "model_not_allowed");
+  assert.equal(db.modelPreferences.get("owner"), "@cf/qwen/qwen2.5-coder-32b-instruct");
 });
 
 test("/start sends a private interactive widget and preserves existing webhook settings", async () => {
