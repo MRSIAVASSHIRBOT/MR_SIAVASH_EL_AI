@@ -181,7 +181,20 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
     work: "📋 وظایف، حافظه و یادآوری",
     tools: "🧮 ابزارها و آزمون",
   }[selected];
-  return ["<h1>📚 راهنمای MR_SIAVASH_EL_AI</h1>", "<h2>" + heading + "</h2>", ...(content[selected] || content.start)].join("");
+  const intro = {
+    start: "🚀 از این صفحه شروع کن؛ مسیر استفاده از ربات در چند قدم ساده توضیح داده شده است.",
+    public: "🌍 فرمان‌هایی که برای استفاده عمومی و اطلاعات حساب خودت در دسترس هستند.",
+    privacy: "🛡️ انتخاب‌های ذخیره‌سازی و کنترل داده‌ها در اختیار خودت است.",
+    ai: "🧠 تنظیمات مدل و ابزارهای گفت‌وگوی هوشمند، فقط در محدوده مجاز مالک.",
+    work: "📌 مدیریت وظایف، یادداشت‌های خصوصی و یادآوری‌های زمان‌دار.",
+    tools: "🧰 ابزارهای قطعی و پژوهش محدود؛ همراه با ورودی نمونه و محدودیت‌ها.",
+  }[selected];
+  return [
+    "<h1>📚 راهنمای MR_SIAVASH_EL_AI</h1>",
+    "<blockquote>" + intro + "</blockquote>",
+    "<h2>" + heading + "</h2>",
+    ...(content[selected] || content.start),
+  ].join("");
 }
 export function buildProfileRichHtml(profile, stats, historyEnabled) {
   const name = escapeTelegramRichHtml([profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || "ثبت نشده");
