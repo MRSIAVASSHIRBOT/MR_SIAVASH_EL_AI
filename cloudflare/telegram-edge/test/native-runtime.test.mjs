@@ -38,6 +38,8 @@ class MemoryD1 {
     this.rates = new Map();
     this.conversationReads = 0;
     this.modelPreferences = new Map();
+    this.sessions = new Map([["default", { session_id: "default", name: "گفت‌وگوی اصلی", created_at: 0, updated_at: 0 }]]);
+    this.activeSessionId = "default";
   }
 
   prepare(sql) {
@@ -49,6 +51,9 @@ class MemoryD1 {
         return this;
       },
       async all() {
+        if (sql.includes("FROM native_conversation_sessions")) {
+          return { results: [...db.sessions.values()].map((item) => ({ ...item })) };
+        }
         if (sql.includes("FROM native_public_conversation_messages")) {
           const [scope, limit] = this.values;
           return {
@@ -61,10 +66,15 @@ class MemoryD1 {
         }
         if (sql.includes("FROM native_conversation_messages")) {
           db.conversationReads += 1;
-          const [scope, limit] = this.values;
+          const hasSessionFilter = sql.includes("session_id = ?");
+          const [scope, sessionOrLimit, maybeLimit] = this.values;
+          const limit = hasSessionFilter ? maybeLimit : sessionOrLimit;
           return {
             results: db.messages
-              .filter((item) => item.owner_scope === scope)
+              .filter((item) =>
+                item.owner_scope === scope &&
+                (!hasSessionFilter || (item.session_id || "default") === sessionOrLimit)
+              )
               .sort((a, b) => b.created_at - a.created_at)
               .slice(0, limit)
               .map(({ role, payload_ciphertext, created_at }) => ({ role, payload_ciphertext, created_at })),
@@ -73,6 +83,14 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("SELECT active_session_id FROM native_owner_session_state")) {
+          return { active_session_id: db.activeSessionId };
+        }
+        if (sql.includes("SELECT session_id, name FROM native_conversation_sessions")) {
+          const [scope, sessionId] = this.values;
+          const item = db.sessions.get(sessionId);
+          return item && scope === "owner" ? { session_id: item.session_id, name: item.name } : null;
+        }
         if (sql.includes("SELECT model_id FROM native_model_preferences")) {
           const [scope] = this.values;
           const model_id = db.modelPreferences.get(scope);
@@ -125,6 +143,39 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_conversation_sessions")) {
+          const [session_id, owner_scope, name, created_at, updated_at] = this.values;
+          if ([...db.sessions.values()].some((item) => item.name.toLowerCase() === name.toLowerCase())) throw new Error("duplicate session name");
+          db.sessions.set(session_id, { session_id, owner_scope, name, created_at, updated_at });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("INSERT INTO native_owner_session_state")) {
+          const [owner_scope, active_session_id, updated_at] = this.values;
+          if (owner_scope !== "owner") throw new Error("invalid scope");
+          db.activeSessionId = active_session_id;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("UPDATE native_conversation_sessions SET name")) {
+          const [name, updated_at, owner_scope, session_id] = this.values;
+          const item = db.sessions.get(session_id);
+          if (!item || owner_scope !== "owner") return { meta: { changes: 0 } };
+          if ([...db.sessions.values()].some((other) => other.session_id !== session_id && other.name.toLowerCase() === name.toLowerCase())) throw new Error("duplicate session name");
+          item.name = name;
+          item.updated_at = updated_at;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_conversation_sessions")) {
+          const [owner_scope, session_id] = this.values;
+          const item = db.sessions.get(session_id);
+          const removed = item && item.owner_scope === owner_scope ? db.sessions.delete(session_id) : false;
+          return { meta: { changes: removed ? 1 : 0 } };
+        }
+        if (sql.includes("DELETE FROM native_conversation_messages") && sql.includes("session_id = ?")) {
+          const [scope, sessionId] = this.values;
+          const before = db.messages.length;
+          db.messages = db.messages.filter((item) => !(item.owner_scope === scope && (item.session_id || "default") === sessionId));
+          return { meta: { changes: before - db.messages.length } };
+        }
         if (sql.includes("INSERT INTO native_model_preferences")) {
           const [scope, model_id] = this.values;
           db.modelPreferences.set(scope, model_id);
@@ -155,10 +206,10 @@ class MemoryD1 {
           return { meta: { changes: before - db.publicMessages.length } };
         }
         if (sql.includes("INSERT INTO native_conversation_messages")) {
-          const [message_id, owner_scope, update_id, payload_ciphertext, created_at] = this.values;
+          const [message_id, owner_scope, update_id, session_id, payload_ciphertext, created_at] = this.values;
           const role = sql.includes("'user'") ? "user" : "assistant";
           if (!db.messages.some((item) => item.update_id === update_id && item.role === role)) {
-            db.messages.push({ message_id, owner_scope, update_id, role, payload_ciphertext, created_at });
+            db.messages.push({ message_id, owner_scope, update_id, session_id, role, payload_ciphertext, created_at });
           }
           return { meta: { changes: 1 } };
         }
@@ -925,19 +976,23 @@ test("public users have isolated request limits and the service has a global saf
 });
 
 
-test("clears only the native owner's encrypted conversation", async () => {
+test("clears only the active owner session and preserves other sessions", async () => {
   const db = new MemoryD1();
+  db.sessions.set("abc123def456", { session_id: "abc123def456", owner_scope: "owner", name: "Research", created_at: 1, updated_at: 1 });
+  db.activeSessionId = "abc123def456";
   db.messages.push(
-    { owner_scope: "owner", update_id: 1, role: "user", payload_ciphertext: "x", created_at: 1 },
-    { owner_scope: "other", update_id: 2, role: "user", payload_ciphertext: "y", created_at: 1 },
+    { owner_scope: "owner", session_id: "default", update_id: 1, role: "user", payload_ciphertext: "x", created_at: 1 },
+    { owner_scope: "owner", session_id: "abc123def456", update_id: 2, role: "user", payload_ciphertext: "z", created_at: 1 },
+    { owner_scope: "other", session_id: "default", update_id: 3, role: "user", payload_ciphertext: "y", created_at: 1 },
   );
   const sent = [];
   const result = await handleNativeTelegramUpdate(environment(db), update("/clear"), {
     sendMessage: async (_env, _chatId, text) => sent.push(text),
   });
   assert.equal(result.status, "cleared");
-  assert.deepEqual(db.messages.map((item) => item.owner_scope), ["other"]);
-  assert.match(sent[0], /پاک شد/);
+  assert.deepEqual(db.messages.map((item) => item.update_id), [1, 3]);
+  assert.equal(db.activeSessionId, "abc123def456");
+  assert.match(sent[0], /جلسه فعال/);
 });
 
 test("replays the saved assistant response for a duplicate update without another AI call", async () => {
@@ -1100,4 +1155,61 @@ test("authorizes audio and voice attachments only in the owner's private chat", 
     audio: { file_id: "one" },
     voice: { file_id: "two" },
   }), String(OWNER_ID)), null);
+});
+
+
+test("owner conversation sessions isolate context and restore the selected session", async () => {
+  const db = new MemoryD1();
+  const inputs = [];
+  const deps = {
+    sendMessage: async () => {},
+    runAI: async (_env, _model, input) => {
+      inputs.push(input);
+      return { response: "پاسخ " + inputs.length };
+    },
+  };
+  const env = environment(db);
+  const created = await handleNativeTelegramUpdate(env, update("/session new Research"), deps);
+  assert.equal(created.status, "session_created");
+  const researchId = created.sessionId;
+  assert.match(researchId, /^[a-f0-9]{12}$/);
+  await handleNativeTelegramUpdate(env, { ...update("یادداشت محرمانه پژوهش"), update_id: 502 }, deps);
+
+  const switchMain = await handleNativeTelegramUpdate(env, { ...update("/session use default"), update_id: 503 }, deps);
+  assert.equal(switchMain.status, "session_selected");
+  await handleNativeTelegramUpdate(env, { ...update("پرسش جلسه اصلی"), update_id: 504 }, deps);
+  assert.equal(inputs[1].messages.some((item) => item.content === "یادداشت محرمانه پژوهش"), false);
+
+  const switchResearch = await handleNativeTelegramUpdate(env, { ...update("/session use " + researchId), update_id: 505 }, deps);
+  assert.equal(switchResearch.status, "session_selected");
+  await handleNativeTelegramUpdate(env, { ...update("ادامه پژوهش"), update_id: 506 }, deps);
+  assert.equal(inputs[2].messages.some((item) => item.content === "یادداشت محرمانه پژوهش"), true);
+});
+
+test("owner can rename and delete a non-default session while default remains protected", async () => {
+  const db = new MemoryD1();
+  const env = environment(db);
+  const deps = { sendMessage: async () => {} };
+  const created = await handleNativeTelegramUpdate(env, update("/session new Draft"), deps);
+  const id = created.sessionId;
+  const renamed = await handleNativeTelegramUpdate(env, { ...update("/session rename " + id + " Final Draft"), update_id: 502 }, deps);
+  assert.equal(renamed.status, "session_renamed");
+  assert.equal(db.sessions.get(id).name, "Final Draft");
+  const deleted = await handleNativeTelegramUpdate(env, { ...update("/session delete " + id), update_id: 503 }, deps);
+  assert.equal(deleted.status, "session_deleted");
+  assert.equal(db.sessions.has(id), false);
+  assert.equal(db.activeSessionId, "default");
+  const protectedDefault = await handleNativeTelegramUpdate(env, { ...update("/session delete default"), update_id: 504 }, deps);
+  assert.equal(protectedDefault.status, "invalid_session_id");
+  assert.equal(db.sessions.has("default"), true);
+});
+
+test("public users cannot inspect or mutate owner conversation sessions", async () => {
+  const db = new MemoryD1();
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 505,
+    message: { text: "/session", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, { sendMessage: async () => {} });
+  assert.equal(result.status, "owner_only");
+  assert.equal(db.sessions.size, 1);
 });

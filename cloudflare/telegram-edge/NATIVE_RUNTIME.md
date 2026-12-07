@@ -21,6 +21,7 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 
 - Private owner-only Telegram chat.
 - `/start`, `/help`, `/status`, `/clear`, and owner-only `/model` for listing and selecting an environment-allowlisted Workers AI model.
+- Owner-only named conversation sessions: `/session`, `/session new NAME`, `/session use ID`, `/session rename ID NAME`, and `/session delete ID`. Each session has isolated encrypted context; new sessions switch active context immediately; deleting the active session returns to the protected default session. The default session cannot be renamed or deleted.
 - Natural-language conversation through Workers AI.
 - `/task`, `/tasks`, and `/done` for owner tasks.
 - `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes.
@@ -50,7 +51,7 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Native migrations `0001_native_runtime.sql`, `0002_public_user_rate_limits.sql`, and `0003_native_poll_deliveries.sql` must be applied in order to that dedicated database only; do not migrate or repurpose the legacy bridge database. Before each subsequent production release:
+The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Apply every SQL file under `native-migrations/` in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. This includes the additive session migration, which preserves existing conversation rows in the default session. Before each subsequent production release:
 
 1. Verify the exact production Worker name and current deployment version.
 2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.

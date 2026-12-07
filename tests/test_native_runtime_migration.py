@@ -33,7 +33,15 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_public_history_preferences",
             "native_public_conversation_messages",
             "native_model_preferences",
+            "native_conversation_sessions",
+            "native_owner_session_state",
         }
+
+        conversation_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_conversation_messages)")
+        }
+        assert "session_id" in conversation_columns
 
         model_columns = {
             row[1]
@@ -64,6 +72,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_reminders_due",
             "idx_native_poll_deliveries_created",
             "idx_native_public_conversation_scope_created",
+            "idx_native_conversation_session_created",
         }
 
         database.execute(
@@ -258,4 +267,70 @@ def test_native_poll_delivery_outbox_is_digest_only_owner_scoped_and_constrained
                 "(update_id, owner_scope, payload_digest, status, created_at, updated_at) "
                 "VALUES (?, ?, ?, 'unknown', ?, ?)",
                 (5, "owner", digest, 100, 100),
+            )
+
+
+def test_owner_session_migration_preserves_existing_history_and_seeds_default_session():
+    migrations = sorted(MIGRATION_DIR.glob("*.sql"))
+    assert migrations[-1].name == "0006_owner_conversation_sessions.sql"
+
+    with sqlite3.connect(":memory:") as database:
+        for migration in migrations[:-1]:
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        database.execute(
+            "INSERT INTO native_conversation_messages "
+            "(message_id, owner_scope, update_id, role, payload_ciphertext, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("existing", "owner", 100, "user", "encrypted-existing", 1000),
+        )
+        database.executescript(migrations[-1].read_text(encoding="utf-8"))
+
+        assert database.execute(
+            "SELECT session_id, payload_ciphertext FROM native_conversation_messages WHERE message_id = ?",
+            ("existing",),
+        ).fetchone() == ("default", "encrypted-existing")
+        assert database.execute(
+            "SELECT session_id, owner_scope, name FROM native_conversation_sessions"
+        ).fetchall() == [("default", "owner", "گفت‌وگوی اصلی")]
+        assert database.execute(
+            "SELECT owner_scope, active_session_id FROM native_owner_session_state"
+        ).fetchall() == [("owner", "default")]
+
+        database.execute(
+            "INSERT INTO native_conversation_sessions VALUES (?, ?, ?, ?, ?)",
+            ("abc123def456", "owner", "Research", 1001, 1001),
+        )
+        database.execute(
+            "UPDATE native_owner_session_state SET active_session_id = ? WHERE owner_scope = ?",
+            ("abc123def456", "owner"),
+        )
+        database.execute(
+            "INSERT INTO native_conversation_messages "
+            "(message_id, owner_scope, update_id, session_id, role, payload_ciphertext, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("new", "owner", 101, "abc123def456", "user", "encrypted-new", 1002),
+        )
+        assert database.execute(
+            "SELECT active_session_id FROM native_owner_session_state WHERE owner_scope = ?",
+            ("owner",),
+        ).fetchone() == ("abc123def456",)
+        assert database.execute(
+            "SELECT COUNT(*) FROM native_conversation_messages WHERE session_id = ?",
+            ("default",),
+        ).fetchone() == (1,)
+        assert database.execute(
+            "SELECT COUNT(*) FROM native_conversation_messages WHERE session_id = ?",
+            ("abc123def456",),
+        ).fetchone() == (1,)
+
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_conversation_sessions VALUES (?, ?, ?, ?, ?)",
+                ("invalid-id", "owner", "Invalid", 1003, 1003),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_conversation_sessions VALUES (?, ?, ?, ?, ?)",
+                ("fedcba987654", "other", "Not owner", 1003, 1003),
             )
