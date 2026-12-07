@@ -179,7 +179,10 @@ async function searchWikipedia(input, fetchImpl) {
   const language = input.language;
   const topic = input.topic;
   const articleTitle = SAFE_RESEARCH_TOPICS[topic];
-  if (!WIKIPEDIA_LANGUAGES.has(language) || typeof topic !== "string" || !articleTitle) {
+  if (!WIKIPEDIA_LANGUAGES.has(language)) {
+    throw new ToolRegistryError("research_input_invalid");
+  }
+  if (typeof topic !== "string" || !articleTitle) {
     throw new ToolRegistryError("research_topic_not_allowed");
   }
   if (typeof fetchImpl !== "function") throw new ToolRegistryError("research_provider_unavailable");
