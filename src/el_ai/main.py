@@ -727,8 +727,8 @@ async def _owner_hub_command(
                 if (
                     not isinstance(name, str)
                     or not 1 <= len(name) <= 64
-                    or any(not (char.islower() or char.isdigit() or char in "_.-") for char in name)
-                    or not name[0].islower()
+                    or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_.-" for char in name)
+                    or name[0] not in "abcdefghijklmnopqrstuvwxyz"
                     or type(version) is not int
                     or version < 1
                     or not isinstance(description, str)
@@ -739,8 +739,8 @@ async def _owner_hub_command(
                     or any(
                         not isinstance(tool, str)
                         or not 1 <= len(tool) <= 64
-                        or any(not (char.islower() or char.isdigit() or char in "_.-") for char in tool)
-                        or not tool[0].islower()
+                        or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_.-" for char in tool)
+                        or tool[0] not in "abcdefghijklmnopqrstuvwxyz"
                         for tool in allowed_tools
                     )
                     or type(max_turns) is not int
@@ -830,10 +830,11 @@ async def _owner_hub_command(
                 or canonical_run_id is None
                 or not isinstance(status, str)
                 or not 1 <= len(status) <= 40
+                or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_-" for char in status)
                 or (answer is not None and (not isinstance(answer, str) or len(answer) > 4_000))
-                or (error_code is not None and (not isinstance(error_code, str) or len(error_code) > 80))
-                or (provider is not None and (not isinstance(provider, str) or len(provider) > 64))
-                or (model is not None and (not isinstance(model, str) or len(model) > 128))
+                or (error_code is not None and (not isinstance(error_code, str) or not 1 <= len(error_code) <= 80 or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_" for char in error_code)))
+                or (provider is not None and (not isinstance(provider, str) or not 1 <= len(provider) <= 64 or any(ord(char) < 32 or ord(char) == 127 for char in provider)))
+                or (model is not None and (not isinstance(model, str) or not 1 <= len(model) <= 128 or any(ord(char) < 32 or ord(char) == 127 for char in model)))
                 or type(turns) is not int
                 or not 0 <= turns <= 3
                 or type(tool_calls) is not int
@@ -844,6 +845,8 @@ async def _owner_hub_command(
                 or not 0 <= context_count <= 8
                 or not isinstance(context_sources, list)
                 or len(context_sources) > 8
+                or any(not isinstance(source, dict) for source in context_sources)
+                or (not include_context and (context_count != 0 or bool(context_sources)))
                 or result.get("permitted_tools") != ["text.echo"]
                 or result.get("external_side_effects_performed") is not False
             ):
@@ -852,7 +855,7 @@ async def _owner_hub_command(
             if status != "completed" or not isinstance(answer, str) or not answer.strip():
                 safe_error = error_code if isinstance(error_code, str) and error_code else "unknown"
                 return (
-                    f"اجرای Agent با وضعیت «{status}» پایان یافت و پاسخ نهایی تولید نشد.\n"
+                    f"اجرای Agent با وضعیت ناموفق پایان یافت و پاسخ نهایی تولید نشد.\n"
                     f"کد وضعیت: {safe_error}\nشناسه اجرا: {canonical_run_id}"
                 )
             lines = [
