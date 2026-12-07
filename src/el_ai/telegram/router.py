@@ -68,6 +68,7 @@ class MessageRouter:
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/preferences — پروفایل شخصی، زبان، سبک پاسخ، اهداف و خروجی گرفتن"
                 "\n/session — نشست‌های خصوصی: enable, list, history, new, pause, resume, delete"
+                "\n/context QUERY — بازیابی شواهد حافظه و دانش خصوصی از HUB"
                 "\n/doctor — بررسی امن تنظیمات و آمادگی اجرا"
                 "\n/pairinfo — شناسه اتصال Hub"
                 "\n/pair CODE — اتصال امن به Hub"
