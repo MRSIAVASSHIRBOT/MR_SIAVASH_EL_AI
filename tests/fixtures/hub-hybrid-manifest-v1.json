@@ -1,6 +1,6 @@
 {
   "contract_id": "mr-siavash-hybrid-integration",
-  "contract_version": "1.1.0",
+  "contract_version": "1.2.0",
   "status": "proposed",
   "owners": {
     "hub": "private-state-policy-and-agent-control-plane",
@@ -17,6 +17,7 @@
       "context:assemble",
       "memory:search",
       "memory:write",
+      "models:read",
       "status:read",
       "tasks:cancel",
       "tasks:create",
@@ -135,6 +136,13 @@
         "auth_mode": "paired_bearer",
         "required_scope": "tools:read",
         "purpose": "Return a bounded, non-secret, versioned tool catalog; does not expose schemas or invoke tools."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/models",
+        "auth_mode": "paired_bearer",
+        "required_scope": "models:read",
+        "purpose": "Return configured model/provider descriptors only; does not probe health, select a model or start inference."
       },
       {
         "method": "GET",
