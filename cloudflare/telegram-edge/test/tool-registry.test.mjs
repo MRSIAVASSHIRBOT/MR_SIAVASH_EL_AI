@@ -61,7 +61,7 @@ test("Wikipedia research uses the language allowlist and returns bounded cited r
   let requested;
   const result = await executeRegisteredTool(
     "wikipedia.search",
-    { language: "fa", query: "هوش مصنوعی" },
+    { language: "fa", topic: "artificial_intelligence" },
     {
       fetchImpl: async (url, options) => {
         requested = { url: new URL(url), options };
@@ -88,22 +88,23 @@ test("Wikipedia research uses the language allowlist and returns bounded cited r
     },
   );
   assert.equal(requested.url.hostname, "fa.wikipedia.org");
-  assert.equal(requested.url.searchParams.get("gsrsearch"), "هوش مصنوعی");
+  assert.equal(requested.url.searchParams.get("titles"), "Artificial intelligence");
   assert.equal(requested.options.redirect, "error");
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].title, "هوش مصنوعی");
+  assert.equal(result.topic, "artificial_intelligence");
   assert.equal(result.results[0].url, "https://fa.wikipedia.org/wiki/هوش_مصنوعی");
 });
 
 test("Wikipedia research rejects unsupported languages and provider failures", async () => {
   await assert.rejects(
-    executeRegisteredTool("wikipedia.search", { language: "xx", query: "query" }, {
+    executeRegisteredTool("wikipedia.search", { language: "xx", topic: "python" }, {
       fetchImpl: async () => ({ ok: true, json: async () => ({ query: { pages: [] } }) }),
     }),
     error => error instanceof ToolRegistryError && error.code === "research_input_invalid",
   );
   await assert.rejects(
-    executeRegisteredTool("wikipedia.search", { language: "en", query: "query" }, {
+    executeRegisteredTool("wikipedia.search", { language: "en", topic: "python" }, {
       fetchImpl: async () => ({ ok: false }),
     }),
     error => error instanceof ToolRegistryError && error.code === "research_provider_unavailable",
@@ -119,4 +120,16 @@ test("unknown tool IDs and extra input fields fail closed", async () => {
     executeRegisteredTool("calculator.evaluate", { expression: "1 + 1", extra: true }),
     error => error instanceof ToolRegistryError && error.code === "tool_input_invalid",
   );
+});
+
+
+test("Wikipedia research rejects topics outside the curated educational allowlist before network access", async () => {
+  let fetchCalls = 0;
+  await assert.rejects(
+    executeRegisteredTool("wikipedia.search", { language: "en", topic: "unlisted-topic" }, {
+      fetchImpl: async () => { fetchCalls += 1; return { ok: true, json: async () => ({}) }; },
+    }),
+    error => error instanceof ToolRegistryError && error.code === "research_topic_not_allowed",
+  );
+  assert.equal(fetchCalls, 0);
 });
