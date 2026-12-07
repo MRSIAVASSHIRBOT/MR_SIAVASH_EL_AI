@@ -1,4 +1,4 @@
-import { authorizeNativeMessage, handleNativeBusinessUpdate, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
+import { authorizeNativeMessage, handleNativeBusinessCallback, handleNativeBusinessUpdate, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
 import { MAX_TRANSCRIPTION_AUDIO_BYTES, transcribeAudioBuffer } from "./speech_transcription.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -1873,7 +1873,8 @@ export default {
           const audioHandled = await handleAudioChoiceCallback(env, update);
           const transcriptionHandled = audioHandled ? false : await handleAudioTranscriptionCallback(env, update);
           if (!audioHandled && !transcriptionHandled && env.TELEGRAM_RUNTIME_MODE === "native") {
-            await handleNativeTelegramCallback(env, update);
+            const businessHandled = await handleNativeBusinessCallback(env, update);
+            if (!businessHandled) await handleNativeTelegramCallback(env, update);
           }
         } else if (env.TELEGRAM_RUNTIME_MODE === "native") {
           const delegated = await handleNativeBridgeCommand(env, update);
