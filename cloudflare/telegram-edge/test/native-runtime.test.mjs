@@ -1834,7 +1834,7 @@ test("rich search, group and sticker reports escape content and distinguish unav
   assert.match(search, /🔎 جست‌وجوی آرشیو/);
   assert.match(search, /&lt;img src=x&gt;/);
   assert.match(search, /&lt;b&gt;hello&lt;\/b&gt;/);
-  assert.doesNotMatch(search, /<img src=x>|<b>hello<\\/b>/);
+  assert.doesNotMatch(search, /<img src=x>|<b>hello<\/b>/);
 
   const group = buildGroupRichHtml({ id: -1001, title: "Test", type: "supergroup" }, null, null);
   assert.match(group, /🏘️ گزارش گروه یا کانال/);
