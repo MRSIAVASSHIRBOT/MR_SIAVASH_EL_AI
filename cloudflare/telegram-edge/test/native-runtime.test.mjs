@@ -915,8 +915,15 @@ test("public menu and sticker tools are available to non-owner private-chat user
   assert.equal(sent[0].parseMode, undefined);
   assert.equal(menu.presentation, "rich_message_fallback");
   assert.match(sent[0].text, /مرکز ابزارها/);
-  assert.equal(sent[0].markup.keyboard.flat().some(button => button.text === "/namechk"), true);
-  assert.equal(sent[0].markup.keyboard.flat().some(button => button.text === "/history"), true);
+  const publicCommands = sent[0].markup.keyboard.flat().map(button => button.text);
+  assert.equal(publicCommands.includes("/namechk"), true);
+  assert.equal(publicCommands.includes("/history"), true);
+  assert.equal(publicCommands.includes("/start"), true);
+  assert.equal(publicCommands.includes("/stop"), true);
+  assert.equal(publicCommands.includes("/task"), false);
+  assert.equal(publicCommands.includes("/memory"), false);
+  assert.match(sent[0].text, /ابزارهای عمومی/);
+  assert.doesNotMatch(sent[0].text, /مدیریت شخصی مالک/);
 
   const stickerSent = [];
   const sticker = await handleNativeTelegramUpdate(environment(), {
@@ -1120,8 +1127,14 @@ test("owner and public users both receive the persistent dashboard keyboard", as
   });
   assert.equal(owner.status, "menu_shown");
   assert.equal(ownerSent[0].replyMarkup.resize_keyboard, true);
-  assert.equal(ownerSent[0].replyMarkup.keyboard.flat().some((button) => button.text === "/me"), true);
+  const ownerCommands = ownerSent[0].replyMarkup.keyboard.flat().map((button) => button.text);
+  assert.equal(ownerCommands.includes("/me"), true);
+  assert.equal(ownerCommands.includes("/task"), true);
+  assert.equal(ownerCommands.includes("/memory"), true);
+  assert.equal(ownerCommands.includes("/poll"), true);
+  assert.equal(ownerCommands.includes("/intent"), true);
   assert.equal(ownerSent[0].parseMode, undefined);
+  assert.match(ownerSent[0].text, /مدیریت شخصی مالک/);
 
   const publicSent = [];
   const publicResult = await handleNativeTelegramUpdate(environment(), {
@@ -1129,6 +1142,9 @@ test("owner and public users both receive the persistent dashboard keyboard", as
   }, { sendMessage: async (_env, _chatId, text, replyMarkup) => publicSent.push({ text, replyMarkup }) });
   assert.equal(publicResult.status, "menu_shown");
   assert.equal(publicSent[0].replyMarkup.resize_keyboard, true);
+  const publicCommands = publicSent[0].replyMarkup.keyboard.flat().map((button) => button.text);
+  assert.equal(publicCommands.includes("/task"), false);
+  assert.equal(publicCommands.includes("/poll"), false);
 });
 
 test("parses Telegram commands with optional bot suffix", () => {
