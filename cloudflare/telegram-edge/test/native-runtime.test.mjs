@@ -672,7 +672,7 @@ test("research command returns source links and audits no search text", async ()
   assert.equal(requested.url.hostname, "fa.wikipedia.org");
   assert.equal(requested.options.redirect, "error");
   assert.ok(sent[0].includes("تعریف و پیشینه"));
-  assert.ok(sent[0].includes("https://fa.wikipedia.org/wiki/هوش_مصنوعی"));
+  assert.ok(sent[0].includes("https://fa.wikipedia.org/wiki/%D9%87%D9%88%D8%B4_%D9%85%D8%B5%D9%86%D9%88%D8%B9%DB%8C"));
   assert.equal(db.toolAudits[0].tool_id, "wikipedia.curated_lookup");
   assert.equal(db.toolAudits[0].status, "succeeded");
   assert.equal(JSON.stringify(db.toolAudits).includes("artificial_intelligence"), false);
