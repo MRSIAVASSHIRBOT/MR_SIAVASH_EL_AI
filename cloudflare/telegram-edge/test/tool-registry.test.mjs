@@ -16,7 +16,7 @@ test("tool registry is versioned, explicit and contains no side-effecting tools"
     "calculator.evaluate",
     "text.count",
     "json.validate",
-    "wikipedia.search",
+    "wikipedia.curated_lookup",
   ]);
   assert.ok(tools.every(item => ["none", "read_only"].includes(item.effects)));
 });
@@ -35,6 +35,7 @@ test("calculator rejects code, malformed syntax, division by zero and excessive 
     "(2 + 3",
     "5 / 0",
     "9".repeat(170),
+    "2 3",
   ]) {
     assert.throws(() => evaluateCalculatorExpression(expression), ToolRegistryError);
   }
@@ -60,7 +61,7 @@ test("JSON validation parses data without executing or returning it", async () =
 test("Wikipedia research uses the language allowlist and returns bounded cited results", async () => {
   let requested;
   const result = await executeRegisteredTool(
-    "wikipedia.search",
+    "wikipedia.curated_lookup",
     { language: "fa", topic: "artificial_intelligence" },
     {
       fetchImpl: async (url, options) => {
@@ -98,13 +99,13 @@ test("Wikipedia research uses the language allowlist and returns bounded cited r
 
 test("Wikipedia research rejects unsupported languages and provider failures", async () => {
   await assert.rejects(
-    executeRegisteredTool("wikipedia.search", { language: "xx", topic: "python" }, {
+    executeRegisteredTool("wikipedia.curated_lookup", { language: "xx", topic: "python" }, {
       fetchImpl: async () => ({ ok: true, json: async () => ({ query: { pages: [] } }) }),
     }),
     error => error instanceof ToolRegistryError && error.code === "research_input_invalid",
   );
   await assert.rejects(
-    executeRegisteredTool("wikipedia.search", { language: "en", topic: "python" }, {
+    executeRegisteredTool("wikipedia.curated_lookup", { language: "en", topic: "python" }, {
       fetchImpl: async () => ({ ok: false }),
     }),
     error => error instanceof ToolRegistryError && error.code === "research_provider_unavailable",
@@ -126,7 +127,22 @@ test("unknown tool IDs and extra input fields fail closed", async () => {
 test("Wikipedia research rejects topics outside the curated educational allowlist before network access", async () => {
   let fetchCalls = 0;
   await assert.rejects(
-    executeRegisteredTool("wikipedia.search", { language: "en", topic: "unlisted-topic" }, {
+    executeRegisteredTool("wikipedia.curated_lookup", { language: "en", topic: "unlisted-topic" }, {
+      fetchImpl: async () => { fetchCalls += 1; return { ok: true, json: async () => ({}) }; },
+    }),
+    error => error instanceof ToolRegistryError && error.code === "research_topic_not_allowed",
+  );
+  assert.equal(fetchCalls, 0);
+});
+
+test("calculator does not merge separate numbers across whitespace", () => {
+  assert.throws(() => evaluateCalculatorExpression("2 3"), ToolRegistryError);
+});
+
+test("research topic identifiers cannot access object prototype properties", async () => {
+  let fetchCalls = 0;
+  await assert.rejects(
+    executeRegisteredTool("wikipedia.curated_lookup", { language: "en", topic: "__proto__" }, {
       fetchImpl: async () => { fetchCalls += 1; return { ok: true, json: async () => ({}) }; },
     }),
     error => error instanceof ToolRegistryError && error.code === "research_topic_not_allowed",
