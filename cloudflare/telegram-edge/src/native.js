@@ -1999,7 +1999,7 @@ async function isNativeGenerationCancelled(env, generation) {
 }
 
 async function finishNativeGeneration(env, generation, status, nowSeconds) {
-  await env.NATIVE_DB.prepare(
+  return env.NATIVE_DB.prepare(
     "UPDATE native_generation_state SET status = ?, updated_at = ? WHERE owner_scope = ? AND active_update_id = ? AND status = 'running'",
   ).bind(status, nowSeconds, generation.scope, generation.updateId).run();
 }
@@ -2037,9 +2037,11 @@ async function waitForStreamOrGenerationPoll(readPromise, deps) {
   const poll = new Promise(resolve => {
     timer = setTimeout(() => resolve({ kind: "poll" }), GENERATION_POLL_INTERVAL_MS);
   });
-  const result = await Promise.race([read, poll]);
-  if (timer !== undefined) clearTimeout(timer);
-  return result;
+  try {
+    return await Promise.race([read, poll]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 function parseAiStreamPayload(line) {
@@ -2064,6 +2066,7 @@ async function consumeAiStream(stream, onPartial, isCancelled, deps) {
   let answer = "";
   let lastDraftAt = 0;
   let pendingRead = reader.read();
+  let readerClosed = false;
   const appendLine = async (line) => {
     if (line.trim() === "data: [DONE]") return false;
     const token = parseAiStreamPayload(line);
@@ -2085,12 +2088,16 @@ async function consumeAiStream(stream, onPartial, isCancelled, deps) {
       if (outcome.kind === "poll") {
         if (await isCancelled()) {
           try { await reader.cancel("generation_cancelled"); } catch { /* stream may already be closed */ }
+          readerClosed = true;
           throw new NativeGenerationCancelledError();
         }
         continue;
       }
       const part = outcome.value;
-      if (part.done) break;
+      if (part.done) {
+        readerClosed = true;
+        break;
+      }
       buffer += decoder.decode(part.value, { stream: true });
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() || "";
@@ -2103,6 +2110,7 @@ async function consumeAiStream(stream, onPartial, isCancelled, deps) {
       }
       if (truncated) {
         try { await reader.cancel("reply_limit"); } catch { /* stream may already be closed */ }
+        readerClosed = true;
         break;
       }
       pendingRead = reader.read();
@@ -2116,6 +2124,9 @@ async function consumeAiStream(stream, onPartial, isCancelled, deps) {
     if (onPartial && answer && lastDraftAt === 0) await onPartial(answer);
     return answer.trim();
   } finally {
+    if (!readerClosed) {
+      try { await reader.cancel("generation_aborted"); } catch { /* stream may already be closed */ }
+    }
     try { reader.releaseLock(); } catch { /* stream already released */ }
   }
 }
@@ -2312,7 +2323,8 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     if (await isCancelled()) throw new NativeGenerationCancelledError();
     answer = String(answer || "").slice(0, MAX_REPLY_CHARS);
     if (!answer) throw new Error("model_response_empty");
-    await finishNativeGeneration(env, generation, "completed", Math.floor(Date.now() / 1000));
+    const completed = await finishNativeGeneration(env, generation, "completed", Math.floor(Date.now() / 1000));
+    if (Number(completed?.meta?.changes || 0) !== 1) throw new NativeGenerationCancelledError();
   } catch (error) {
     if (error instanceof NativeGenerationCancelledError || error?.message === "generation_cancelled") {
       await reply(env, message.chatId, "تولید پاسخ متوقف شد؛ پاسخ ناقص ذخیره نشد.", deps);
