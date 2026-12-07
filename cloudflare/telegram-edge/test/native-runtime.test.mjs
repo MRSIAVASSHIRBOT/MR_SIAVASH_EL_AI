@@ -1988,11 +1988,11 @@ test("owner /botsettings reads bounded BotFullInfo without changing bot permissi
       assert.deepEqual(params, {});
       return {
         id: OWNER_ID,
-        first_name: "EL_AI\\u0000 Bot",
+        first_name: "EL_AI" + String.fromCharCode(0) + " Bot",
         username: "MR_SIAVASH_EL_AI",
         active_usernames: ["MR_SIAVASH_EL_AI", "not a username", "A".repeat(33)],
         supports_inline_queries: true,
-        inline_query_placeholder: "  جست‌وجو\\nدر ابزارها  ",
+        inline_query_placeholder: "  جست‌وجو\nدر ابزارها  ",
         needs_inline_query_location: false,
         inline_feedback_share_denominator: 10,
         supports_guest_queries: true,
@@ -2021,7 +2021,7 @@ test("owner /botsettings reads bounded BotFullInfo without changing bot permissi
   assert.match(sent[0], /Topic Sidebar: غیرفعال/);
   assert.match(sent[0], /Inline placeholder: جست‌وجو در ابزارها/);
   assert.match(sent[0], /نام کاربری اصلی: @MR_SIAVASH_EL_AI/);
-  assert.doesNotMatch(sent[0], /not a username|A{33}|\\u0000|token|secret/i);
+  assert.doesNotMatch(sent[0], /not a username|A{33}|[\u0000-\u001f\u007f]|token|secret/i);
 });
 
 test("non-owner cannot read BotFullInfo settings report", async () => {
