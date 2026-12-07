@@ -26,7 +26,7 @@ const TELEGRAM_WEBHOOK_PATH = "/telegram/webhook";
 const CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const BRIDGE_OWNER_COMMANDS = new Set([
-  "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+  "/doctor", "/hub", "/tools", "/tasks", "/todo", "/context", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
   "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
   "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
   "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -1304,6 +1304,12 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
   return true;
 }
 
+function rewriteHubAliasText(text, canonicalCommand) {
+  const token = text.split(/\\s+/, 1)[0];
+  const botSuffix = token.includes("@") ? token.slice(token.indexOf("@")) : "";
+  return `${canonicalCommand}${botSuffix}${text.slice(token.length)}`;
+}
+
 async function handleNativeBridgeCommand(env, update) {
   const hasAttachment = Boolean(
     update?.message?.document || update?.message?.photo ||
@@ -1326,6 +1332,10 @@ async function handleNativeBridgeCommand(env, update) {
   const message = authorizeNativeMessage(update, env.ALLOWED_TELEGRAM_USER_ID);
   if (!message || !message.isOwner || message.chatId !== message.userId) return false;
   const { command, args } = parseNativeCommand(message.text);
+  const hubAliasTarget = command.startsWith("/hub") && command.length > 4
+    ? `/${command.slice(4)}`
+    : null;
+  const isHubAlias = Boolean(hubAliasTarget && BRIDGE_OWNER_COMMANDS.has(hubAliasTarget));
   if (command === "/queue") {
     try {
       const summary = await readQueueSummary(env);
@@ -1339,7 +1349,7 @@ async function handleNativeBridgeCommand(env, update) {
     }
     return true;
   }
-  if (!NATIVE_BRIDGE_COMMANDS.has(command)) return false;
+  if (!NATIVE_BRIDGE_COMMANDS.has(command) && !isHubAlias) return false;
 
   let payload;
   if (command === "/pair") {
@@ -1360,7 +1370,10 @@ async function handleNativeBridgeCommand(env, update) {
       await sendMessage(env, message.chatId, "متن فرمان معتبر نیست؛ درخواست به صف افزوده نشد.");
       return true;
     }
-    payload = { command: "dispatch", text: message.text };
+    payload = {
+      command: "dispatch",
+      text: isHubAlias ? rewriteHubAliasText(message.text, hubAliasTarget) : message.text,
+    };
   }
 
   if (validateBridgeEnvironment(env) || !env.DB || typeof env.DB.prepare !== "function") {
