@@ -134,6 +134,8 @@ class ConversationStore:
             and type(payload.get("version")) is int
             and payload.get("version") == 1
         )
+        if legacy_plaintext and len(raw) > MAX_STATE_BYTES:
+            raise ConversationError("Legacy conversation state exceeds its size limit")
         if legacy_plaintext:
             self._legacy_pending = True
         else:
