@@ -34,6 +34,8 @@ const MAX_AI_REQUESTS_PER_MINUTE = 8;
 const MAX_GLOBAL_AI_REQUESTS_PER_MINUTE = 60;
 const NATIVE_POLL_DELIVERY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const CONVERSATION_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+const GENERATION_POLL_INTERVAL_MS = 400;
+const GENERATION_STATE_RETENTION_SECONDS = 24 * 60 * 60;
 const OWNER_SCOPE = "owner";
 
 const SYSTEM_PROMPT = [
@@ -1964,6 +1966,82 @@ async function handleStickerInfo(env, message, deps) {
 }
 
 
+class NativeGenerationCancelledError extends Error {
+  constructor() {
+    super("generation_cancelled");
+    this.name = "NativeGenerationCancelledError";
+  }
+}
+
+function generationScope(message) {
+  return message.isOwner ? OWNER_SCOPE : `user:${message.userId}`;
+}
+
+async function startNativeGeneration(env, message, nowSeconds) {
+  const updateId = Number.isSafeInteger(message.updateId) && message.updateId >= 0
+    ? message.updateId
+    : Date.now();
+  const scope = generationScope(message);
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_generation_state (owner_scope, active_update_id, chat_id, status, updated_at) VALUES (?, ?, ?, 'running', ?) ON CONFLICT(owner_scope) DO UPDATE SET active_update_id = excluded.active_update_id, chat_id = excluded.chat_id, status = 'running', updated_at = excluded.updated_at",
+  ).bind(scope, updateId, message.chatId, nowSeconds).run();
+  return { scope, updateId, chatId: message.chatId };
+}
+
+async function isNativeGenerationCancelled(env, generation) {
+  const row = await env.NATIVE_DB.prepare(
+    "SELECT active_update_id, chat_id, status FROM native_generation_state WHERE owner_scope = ?",
+  ).bind(generation.scope).first();
+  return !row ||
+    row.status !== "running" ||
+    Number(row.active_update_id) !== generation.updateId ||
+    Number(row.chat_id) !== generation.chatId;
+}
+
+async function finishNativeGeneration(env, generation, status, nowSeconds) {
+  await env.NATIVE_DB.prepare(
+    "UPDATE native_generation_state SET status = ?, updated_at = ? WHERE owner_scope = ? AND active_update_id = ? AND status = 'running'",
+  ).bind(status, nowSeconds, generation.scope, generation.updateId).run();
+}
+
+async function stopNativeGeneration(env, message, deps, nowMs) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "کنترل تولید پاسخ فعلاً در دسترس نیست.", deps);
+    return { status: "generation_control_unavailable" };
+  }
+  const scope = generationScope(message);
+  const result = await env.NATIVE_DB.prepare(
+    "UPDATE native_generation_state SET status = 'cancelled', updated_at = ? WHERE owner_scope = ? AND chat_id = ? AND status = 'running'",
+  ).bind(Math.floor(nowMs / 1000), scope, message.chatId).run();
+  const stopped = Number(result?.meta?.changes || 0) > 0;
+  await reply(
+    env,
+    message.chatId,
+    stopped
+      ? "درخواست توقف ثبت شد؛ تولید پاسخ جاری در حال متوقف‌شدن است."
+      : "در حال حاضر پاسخ فعالی برای توقف وجود ندارد.",
+    deps,
+  );
+  return { status: stopped ? "generation_stop_requested" : "no_active_generation" };
+}
+
+async function waitForStreamOrGenerationPoll(readPromise, deps) {
+  const read = readPromise.then(value => ({ kind: "read", value }));
+  if (typeof deps?.waitForGenerationPoll === "function") {
+    return Promise.race([
+      read,
+      Promise.resolve().then(() => deps.waitForGenerationPoll()).then(() => ({ kind: "poll" })),
+    ]);
+  }
+  let timer;
+  const poll = new Promise(resolve => {
+    timer = setTimeout(() => resolve({ kind: "poll" }), GENERATION_POLL_INTERVAL_MS);
+  });
+  const result = await Promise.race([read, poll]);
+  if (timer !== undefined) clearTimeout(timer);
+  return result;
+}
+
 function parseAiStreamPayload(line) {
   if (typeof line !== "string" || !line.startsWith("data:")) return null;
   const body = line.slice(5).trim();
@@ -1979,33 +2057,62 @@ function parseAiStreamPayload(line) {
   return null;
 }
 
-async function consumeAiStream(stream, onPartial) {
+async function consumeAiStream(stream, onPartial, isCancelled, deps) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let answer = "";
   let lastDraftAt = 0;
+  let pendingRead = reader.read();
+  const appendLine = async (line) => {
+    if (line.trim() === "data: [DONE]") return false;
+    const token = parseAiStreamPayload(line);
+    if (!token) return false;
+    const remaining = MAX_REPLY_CHARS - answer.length;
+    answer += token.slice(0, Math.max(0, remaining));
+    const now = Date.now();
+    if (onPartial && now - lastDraftAt >= 800 && answer.length <= MAX_REPLY_CHARS) {
+      lastDraftAt = now;
+      await onPartial(answer);
+    }
+    return answer.length >= MAX_REPLY_CHARS;
+  };
   try {
     while (true) {
-      const part = await reader.read();
+      const outcome = isCancelled
+        ? await waitForStreamOrGenerationPoll(pendingRead, deps)
+        : { kind: "read", value: await pendingRead };
+      if (outcome.kind === "poll") {
+        if (await isCancelled()) {
+          try { await reader.cancel("generation_cancelled"); } catch { /* stream may already be closed */ }
+          throw new NativeGenerationCancelledError();
+        }
+        continue;
+      }
+      const part = outcome.value;
       if (part.done) break;
       buffer += decoder.decode(part.value, { stream: true });
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() || "";
+      let truncated = false;
       for (const line of lines) {
-        if (line.trim() === "data: [DONE]") continue;
-        const token = parseAiStreamPayload(line);
-        if (!token) continue;
-        answer += token;
-        const now = Date.now();
-        if (onPartial && now - lastDraftAt >= 800 && answer.length <= MAX_REPLY_CHARS) {
-          lastDraftAt = now;
-          await onPartial(answer);
+        if (await appendLine(line)) {
+          truncated = true;
+          break;
         }
       }
+      if (truncated) {
+        try { await reader.cancel("reply_limit"); } catch { /* stream may already be closed */ }
+        break;
+      }
+      pendingRead = reader.read();
     }
-    const finalToken = parseAiStreamPayload(buffer);
-    if (finalToken) answer += finalToken;
+    buffer += decoder.decode();
+    if (buffer) {
+      const finalToken = parseAiStreamPayload(buffer);
+      if (finalToken) answer += finalToken.slice(0, Math.max(0, MAX_REPLY_CHARS - answer.length));
+    }
+    if (isCancelled && await isCancelled()) throw new NativeGenerationCancelledError();
     if (onPartial && answer && lastDraftAt === 0) await onPartial(answer);
     return answer.trim();
   } finally {
@@ -2013,19 +2120,29 @@ async function consumeAiStream(stream, onPartial) {
   }
 }
 
-async function runModelWithStreaming(env, model, input, onPartial, deps) {
+async function runModelWithStreaming(env, model, input, onPartial, isCancelled, deps) {
   if (typeof deps?.runAIStream === "function") {
     const result = await deps.runAIStream(env, model, input);
-    if (typeof result === "string") return result.trim();
-    if (result && typeof result.getReader === "function") return consumeAiStream(result, onPartial);
-    return extractAiText(result);
+    if (typeof result === "string") {
+      if (isCancelled && await isCancelled()) throw new NativeGenerationCancelledError();
+      return result.slice(0, MAX_REPLY_CHARS).trim();
+    }
+    if (result && typeof result.getReader === "function") return consumeAiStream(result, onPartial, isCancelled, deps);
+    if (isCancelled && await isCancelled()) throw new NativeGenerationCancelledError();
+    return extractAiText(result).slice(0, MAX_REPLY_CHARS);
   }
-  if (typeof deps?.runAI === "function") return extractAiText(await deps.runAI(env, model, input));
+  if (typeof deps?.runAI === "function") {
+    const result = extractAiText(await deps.runAI(env, model, input));
+    if (isCancelled && await isCancelled()) throw new NativeGenerationCancelledError();
+    return result.slice(0, MAX_REPLY_CHARS);
+  }
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("workers_ai_not_configured");
   const stream = await env.AI.run(model, { ...input, stream: true });
-  return stream && typeof stream.getReader === "function"
-    ? consumeAiStream(stream, onPartial)
-    : extractAiText(stream);
+  if (stream && typeof stream.getReader === "function") {
+    return consumeAiStream(stream, onPartial, isCancelled, deps);
+  }
+  if (isCancelled && await isCancelled()) throw new NativeGenerationCancelledError();
+  return extractAiText(stream).slice(0, MAX_REPLY_CHARS);
 }
 
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
@@ -2050,6 +2167,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "/me و /user — کارت پروفایل خودت",
       "/stats — آمار گفت‌وگوی ذخیره‌شده خودت",
       "/history on|off|clear — کنترل آرشیو رمزگذاری‌شده خودت",
+      "/stop — توقف تولید پاسخ فعال",
       "/search QUERY — جست‌وجو در آرشیو شخصی خودت",
       "/gpinfo @GROUP — آمار گروه با مدیر بودن ربات و درخواست‌دهنده",
       "/uchk و /namechk @GROUP — بررسی اطلاعات عمومی گروه/کانال",
@@ -2086,6 +2204,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/clear" && !message.isOwner) {
     return handlePublicHistoryCommand(env, { ...message, text: "/history clear" }, deps, nowMs);
   }
+  if (command === "/stop") return stopNativeGeneration(env, message, deps, nowMs);
   if (command && !message.isOwner) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
@@ -2177,19 +2296,29 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   }
 
   const model = await selectedAiModel(env);
+  const generation = await startNativeGeneration(env, message, Math.floor(nowMs / 1000));
+  const isCancelled = () => isNativeGenerationCancelled(env, generation);
   let answer;
   try {
-    const draftId = Math.max(1, (Number(message.updateId || Date.now()) % 2147483646) + 1);
+    const draftId = Math.max(1, (Number(generation.updateId || Date.now()) % 2147483646) + 1);
     answer = await runModelWithStreaming(
       env,
       model,
       { messages: buildAiMessages(history, message.text, ownerMemoryContext), max_tokens: 700, temperature: 0.6 },
       async (partial) => { await sendRichDraft(env, message.chatId, draftId, partial, deps); },
+      isCancelled,
       deps,
     );
+    if (await isCancelled()) throw new NativeGenerationCancelledError();
     answer = String(answer || "").slice(0, MAX_REPLY_CHARS);
     if (!answer) throw new Error("model_response_empty");
-  } catch {
+    await finishNativeGeneration(env, generation, "completed", Math.floor(Date.now() / 1000));
+  } catch (error) {
+    if (error instanceof NativeGenerationCancelledError || error?.message === "generation_cancelled") {
+      await reply(env, message.chatId, "تولید پاسخ متوقف شد؛ پاسخ ناقص ذخیره نشد.", deps);
+      return { status: "generation_cancelled" };
+    }
+    try { await finishNativeGeneration(env, generation, "failed", Math.floor(Date.now() / 1000)); } catch { /* preserve the original provider failure */ }
     await reply(env, message.chatId, "سرویس هوش مصنوعی فعلاً در دسترس نیست؛ پیام ذخیره نشد و پاسخی هم جعل نمی‌کنم.", deps);
     return { status: "ai_unavailable" };
   }
@@ -2270,6 +2399,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
       db.prepare("DELETE FROM native_public_conversation_messages WHERE created_at < ?").bind(cutoff).run(),
       db.prepare("DELETE FROM native_rate_limits WHERE window_start < ?").bind(oldRateWindow).run(),
+      db.prepare("DELETE FROM native_generation_state WHERE updated_at < ?").bind(nowSeconds - GENERATION_STATE_RETENTION_SECONDS).run(),
       db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_poll_deliveries WHERE created_at < ?").bind(nowSeconds - NATIVE_POLL_DELIVERY_RETENTION_SECONDS).run(),
