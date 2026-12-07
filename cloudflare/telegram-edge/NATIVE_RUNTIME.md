@@ -24,6 +24,8 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 - Owner-only named conversation sessions: `/session`, `/session new NAME`, `/session use ID`, `/session rename ID NAME`, and `/session delete ID`. Each session has isolated encrypted context; new sessions switch active context immediately; deleting the active session returns to the protected default session. The default session cannot be renamed or deleted.
 - Natural-language conversation through Workers AI with bounded incremental rich-message drafts.
 - `/stop` cancels the active generation for the requesting private Telegram account. Cancellation state is persisted in D1 without storing prompts or generated text; partial output is not saved as conversation history.
+- Owner-only `/translate LANGUAGE | TEXT` and `/summarize TEXT` run bounded Workers AI transformations with incremental drafts. Their transformed output is not added to the conversation archive.
+- Owner-only `/analyze` supports attached PDF text extraction, image OCR, ZIP structure inspection, and UTF-8 text extraction through the signed local EL_AI file bridge. This command requires the local consumer; scanned PDF OCR and audio transcription are not yet included.
 - `/task`, `/tasks`, and `/done` for owner tasks.
 - `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes. The six most recent owner notes are decrypted only for the owner request and added to model context with a strict size cap; notes are treated as untrusted reference data, not instructions. Public-user requests never read owner memories.
 - `/remind`, `/reminders`, and `/cancelremind` for scheduled reminders. Reminder times must be ISO-8601 with an explicit timezone.
