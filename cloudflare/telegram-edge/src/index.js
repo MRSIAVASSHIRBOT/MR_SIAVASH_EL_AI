@@ -1,4 +1,5 @@
 import { authorizeNativeMessage, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
+import { MAX_TRANSCRIPTION_AUDIO_BYTES, transcribeAudioBuffer } from "./speech_transcription.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_NETWORK_ERROR_CODES = new Set([
@@ -250,14 +251,17 @@ function safeTelegramFilePath(value) {
   return value.split("/").every(part => part && part !== "." && part !== "..");
 }
 
-async function downloadTelegramFile(env, fileId) {
+async function downloadTelegramFile(env, fileId, maxBytes = MAX_BRIDGE_FILE_BYTES) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_BRIDGE_FILE_BYTES) {
+    throw new Error("telegram_file_size_limit_invalid");
+  }
   const metadata = await telegramCall(env, "getFile", { file_id: fileId });
   if (!metadata || !safeTelegramFilePath(metadata.file_path)) {
     throw new Error("telegram_file_metadata_invalid");
   }
   if (
     metadata.file_size !== undefined &&
-    (!Number.isSafeInteger(metadata.file_size) || metadata.file_size < 0 || metadata.file_size > MAX_BRIDGE_FILE_BYTES)
+    (!Number.isSafeInteger(metadata.file_size) || metadata.file_size < 0 || metadata.file_size > maxBytes)
   ) {
     throw new Error("telegram_file_size_rejected");
   }
@@ -289,7 +293,7 @@ async function downloadTelegramFile(env, fileId) {
   }
   const declaredLength = response.headers.get("content-length");
   if (declaredLength !== null && (
-    !/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_BRIDGE_FILE_BYTES
+    !/^\d+$/.test(declaredLength) || Number(declaredLength) > maxBytes
   )) {
     try { await response.body.cancel(); } catch { /* response is discarded */ }
     throw new Error("telegram_file_size_rejected");
@@ -302,7 +306,7 @@ async function downloadTelegramFile(env, fileId) {
       const part = await reader.read();
       if (part.done) break;
       size += part.value.byteLength;
-      if (size > MAX_BRIDGE_FILE_BYTES) {
+      if (size > maxBytes) {
         await reader.cancel();
         throw new Error("telegram_file_size_rejected");
       }
@@ -800,13 +804,37 @@ async function createAudioChoice(env, update, userId, chatId, attachment) {
   return null;
 }
 
-async function answerAudioChoiceCallback(env, callbackId, text, showAlert = false) {
+const AUDIO_TRANSCRIPTION_TTL_SECONDS = 600;
+
+async function createAudioTranscriptionChoice(env, update, userId, chatId, attachment, requestId) {
+  const encrypted = await encryptPayload({
+    file_id: attachment.file_id,
+    file_size: attachment.file_size,
+    caption: attachment.caption,
+    media_kind: attachment.media_kind,
+  }, env);
+  const now = Math.floor(Date.now() / 1000);
+  const inserted = await env.DB.prepare(
+    "INSERT OR IGNORE INTO telegram_audio_transcriptions " +
+    "(request_id, original_update_id, chat_id, telegram_user_id, payload_ciphertext, state, expires_at, created_at, updated_at) " +
+    "VALUES (?, ?, ?, ?, ?, 'pending', unixepoch()+?, unixepoch(), unixepoch())",
+  ).bind(requestId, update.update_id, chatId, userId, encrypted, AUDIO_TRANSCRIPTION_TTL_SECONDS).run();
+  if (Number(inserted.meta?.changes || 0) > 0) return true;
+  const existing = await env.DB.prepare(
+    "SELECT state, expires_at FROM telegram_audio_transcriptions WHERE original_update_id = ?",
+  ).bind(update.update_id).first();
+  return existing?.state === "pending" && Number(existing.expires_at) > now;
+}
+
+async function answerAudioChoiceCallback(env, callbackId, text, showAlert = false, deps = {}) {
   if (typeof callbackId !== "string" || callbackId.length < 1 || callbackId.length > 256) return;
-  await telegramCall(env, "answerCallbackQuery", {
+  const payload = {
     callback_query_id: callbackId,
     text: String(text).slice(0, 180),
     show_alert: showAlert,
-  });
+  };
+  if (typeof deps.answerCallback === "function") return deps.answerCallback(env, payload);
+  await telegramCall(env, "answerCallbackQuery", payload);
 }
 
 async function handleAudioChoiceCallback(env, update) {
@@ -921,6 +949,137 @@ async function handleAudioChoiceCallback(env, update) {
   return true;
 }
 
+
+export async function handleAudioTranscriptionCallback(env, update, deps = {}) {
+  const callback = update?.callback_query;
+  if (!callback || typeof callback !== "object") return false;
+  const data = typeof callback.data === "string" ? callback.data : "";
+  const match = /^stt1:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(data);
+  if (!match) return false;
+
+  const requestId = match[1];
+  const userId = Number(callback.from?.id);
+  const chat = callback.message?.chat;
+  const chatId = Number(chat?.id);
+  const answerCallback = async (text, showAlert = false) => {
+    if (typeof deps.answerCallback === "function") {
+      await deps.answerCallback(env, { callback_query_id: callback.id, text, show_alert: showAlert });
+      return;
+    }
+    await answerAudioChoiceCallback(env, callback.id, text, showAlert);
+  };
+  const notify = async (text) => {
+    if (typeof deps.sendMessage === "function") return deps.sendMessage(env, chatId, text);
+    return sendMessage(env, chatId, text);
+  };
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId !== Number(env.ALLOWED_TELEGRAM_USER_ID) ||
+    chat?.type !== "private" ||
+    chatId !== userId
+  ) {
+    await answerCallback("این تبدیل فقط برای مالک و در گفت‌وگوی خصوصی مجاز است.", true);
+    return true;
+  }
+  if (!env.DB || typeof env.DB.prepare !== "function") {
+    await answerCallback("ذخیره‌سازی امن انتخاب صوتی در دسترس نیست.", true);
+    return true;
+  }
+  if (typeof deps.runWhisper !== "function" && (!env.AI || typeof env.AI.run !== "function")) {
+    await answerCallback("سرویس تشخیص گفتار پیکربندی نشده است.", true);
+    return true;
+  }
+
+  const nowSeconds = Math.floor((typeof deps.now === "function" ? deps.now() : Date.now()) / 1000);
+  const choice = await env.DB.prepare(
+    "SELECT request_id, chat_id, telegram_user_id, payload_ciphertext, state, expires_at " +
+    "FROM telegram_audio_transcriptions WHERE request_id = ?",
+  ).bind(requestId).first();
+  if (
+    !choice ||
+    Number(choice.chat_id) !== chatId ||
+    Number(choice.telegram_user_id) !== userId
+  ) {
+    await answerCallback("این درخواست صوتی پیدا نشد یا به این حساب تعلق ندارد.", true);
+    return true;
+  }
+  if (choice.state !== "pending" || Number(choice.expires_at) <= nowSeconds) {
+    await answerCallback("این درخواست قبلاً استفاده شده یا منقضی است.", true);
+    return true;
+  }
+
+  let attachment;
+  try {
+    const decrypt = typeof deps.decryptPayload === "function" ? deps.decryptPayload : decryptPayload;
+    attachment = await decrypt(choice.payload_ciphertext, env);
+  } catch {
+    await env.DB.prepare(
+      "UPDATE telegram_audio_transcriptions SET state='expired', updated_at=unixepoch() WHERE request_id=? AND state='pending'",
+    ).bind(requestId).run();
+    await answerCallback("اطلاعات فایل قابل بازیابی نیست؛ فایل را دوباره بفرست.", true);
+    return true;
+  }
+  const validKeys = attachment && typeof attachment === "object" && !Array.isArray(attachment)
+    ? Object.keys(attachment).sort().join(",") === "caption,file_id,file_size,media_kind"
+    : false;
+  if (
+    !validKeys ||
+    !["audio", "voice"].includes(attachment.media_kind) ||
+    typeof attachment.file_id !== "string" ||
+    attachment.file_id.length < 1 ||
+    attachment.file_id.length > 1024 ||
+    attachment.file_id !== attachment.file_id.trim() ||
+    /[\s\x00-\x1f\x7f]/.test(attachment.file_id) ||
+    typeof attachment.caption !== "string" ||
+    attachment.caption.length > 1024 ||
+    (attachment.file_size !== null && (!Number.isSafeInteger(attachment.file_size) || attachment.file_size < 0))
+  ) {
+    await env.DB.prepare(
+      "UPDATE telegram_audio_transcriptions SET state='expired', updated_at=unixepoch() WHERE request_id=? AND state='pending'",
+    ).bind(requestId).run();
+    await answerCallback("اطلاعات فایل صوتی معتبر نیست؛ فایل را دوباره بفرست.", true);
+    return true;
+  }
+  if (attachment.file_size !== null && attachment.file_size > MAX_TRANSCRIPTION_AUDIO_BYTES) {
+    await env.DB.prepare(
+      "UPDATE telegram_audio_transcriptions SET state='expired', updated_at=unixepoch() WHERE request_id=? AND state='pending'",
+    ).bind(requestId).run();
+    await answerCallback("حجم فایل برای تبدیل گفتار به متن بیش از ۲ مگابایت است.", true);
+    return true;
+  }
+
+  const claimed = await env.DB.prepare(
+    "UPDATE telegram_audio_transcriptions SET state='processing', updated_at=unixepoch() " +
+    "WHERE request_id=? AND chat_id=? AND telegram_user_id=? AND state='pending' AND expires_at>?",
+  ).bind(requestId, chatId, userId, nowSeconds).run();
+  if (Number(claimed.meta?.changes || 0) === 0) {
+    await answerCallback("این درخواست هم‌اکنون استفاده شده یا منقضی است.", true);
+    return true;
+  }
+
+  await answerCallback("در حال تبدیل گفتار به متن…");
+  try {
+    const download = typeof deps.downloadTelegramFile === "function"
+      ? deps.downloadTelegramFile
+      : downloadTelegramFile;
+    const audio = await download(env, attachment.file_id, MAX_TRANSCRIPTION_AUDIO_BYTES);
+    if (!(audio instanceof Uint8Array) || audio.byteLength < 1 || audio.byteLength > MAX_TRANSCRIPTION_AUDIO_BYTES) {
+      throw new Error("transcription_audio_invalid");
+    }
+    const transcript = await transcribeAudioBuffer(env, audio, { runWhisper: deps.runWhisper });
+    const completed = await env.DB.prepare(
+      "UPDATE telegram_audio_transcriptions SET state='done', updated_at=unixepoch() WHERE request_id=? AND state='processing'",
+    ).bind(requestId).run();
+    if (Number(completed.meta?.changes || 0) !== 1) throw new Error("transcription_state_lost");
+    await notify("📝 متن تشخیص‌داده‌شده از فایل صوتی:\n\n" + transcript);
+  } catch {
+    await env.DB.prepare(
+      "UPDATE telegram_audio_transcriptions SET state='expired', updated_at=unixepoch() WHERE request_id=? AND state='processing'",
+    ).bind(requestId).run();
+    await notify("تبدیل این فایل انجام نشد. برای جلوگیری از پردازش تکراری، درخواست قبلی دوباره اجرا نمی‌شود؛ فایل را دوباره بفرست.");
+  }
+  return true;
+}
 
 async function verifyTelegramWebAppInitData(initData, env) {
   if (
@@ -1267,16 +1426,26 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
       await sendMessage(env, chatId, "این درخواست صوتی قبلاً استفاده شده یا مهلتش تمام شده است؛ فایل را دوباره بفرست.");
       return true;
     }
+    let transcriptionAvailable = false;
+    try {
+      transcriptionAvailable = await createAudioTranscriptionChoice(env, update, userId, chatId, attachment, requestId);
+    } catch {
+      // Preserve the existing spatial-audio path if the optional STT table is unavailable.
+    }
+    const inlineKeyboard = [
+      [
+        { text: "3D", callback_data: "aud1:" + requestId + ":3d" },
+        { text: "8D", callback_data: "aud1:" + requestId + ":8d" },
+      ],
+    ];
+    if (transcriptionAvailable) inlineKeyboard.push([
+      { text: "📝 تبدیل به متن", callback_data: "stt1:" + requestId },
+    ]);
     await sendMessage(
       env,
       chatId,
-      "فایل صوتی دریافت شد. حالت پردازش را انتخاب کن:",
-      {
-        inline_keyboard: [[
-          { text: "3D", callback_data: "aud1:" + requestId + ":3d" },
-          { text: "8D", callback_data: "aud1:" + requestId + ":8d" },
-        ]],
-      },
+      "فایل صوتی دریافت شد. روش پردازش را انتخاب کن:",
+      { inline_keyboard: inlineKeyboard },
     );
     return true;
   }
@@ -1689,7 +1858,8 @@ export default {
         if (claim === "busy") return json({ error: "update_in_progress" }, 503);
         if (update.callback_query) {
           const audioHandled = await handleAudioChoiceCallback(env, update);
-          if (!audioHandled && env.TELEGRAM_RUNTIME_MODE === "native") {
+          const transcriptionHandled = audioHandled ? false : await handleAudioTranscriptionCallback(env, update);
+          if (!audioHandled && !transcriptionHandled && env.TELEGRAM_RUNTIME_MODE === "native") {
             await handleNativeTelegramCallback(env, update);
           }
         } else if (env.TELEGRAM_RUNTIME_MODE === "native") {
