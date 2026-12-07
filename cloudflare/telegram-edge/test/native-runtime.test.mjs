@@ -66,10 +66,15 @@ class MemoryD1 {
         }
         if (sql.includes("FROM native_conversation_messages")) {
           db.conversationReads += 1;
-          const [scope, sessionId, limit] = this.values;
+          const hasSessionFilter = sql.includes("session_id = ?");
+          const [scope, sessionOrLimit, maybeLimit] = this.values;
+          const limit = hasSessionFilter ? maybeLimit : sessionOrLimit;
           return {
             results: db.messages
-              .filter((item) => item.owner_scope === scope && (item.session_id || "default") === sessionId)
+              .filter((item) =>
+                item.owner_scope === scope &&
+                (!hasSessionFilter || (item.session_id || "default") === sessionOrLimit)
+              )
               .sort((a, b) => b.created_at - a.created_at)
               .slice(0, limit)
               .map(({ role, payload_ciphertext, created_at }) => ({ role, payload_ciphertext, created_at })),
