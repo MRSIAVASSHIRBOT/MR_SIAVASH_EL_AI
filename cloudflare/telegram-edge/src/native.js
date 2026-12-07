@@ -50,6 +50,7 @@ const OWNER_ONLY_BOT_COMMANDS = [
   { command: "reminders", description: "🕒 فهرست یادآوری‌های فعال" },
   { command: "cancelremind", description: "🚫 لغو یادآوری با شناسه" },
   { command: "botsettings", description: "⚙️ گزارش فقط‌خواندنی تنظیمات رسمی ربات" },
+  { command: "botinvite", description: "🔗 نمایش لینک رسمی دعوت خصوصی ربات" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
@@ -2670,6 +2671,30 @@ async function handleNativeBotSettings(env, message, deps = {}) {
   return { status: "bot_settings_reported" };
 }
 
+async function handleNativeBotInviteLink(env, message, deps = {}) {
+  if (!message.isOwner) {
+    await reply(env, message.chatId, "نمایش لینک دعوت خصوصی فقط در اختیار مالک ربات است.", deps);
+    return { status: "owner_only" };
+  }
+
+  const info = await callTelegramLookupApi(env, "getMe", {}, deps);
+  const rawUsername = typeof info?.username === "string" ? info.username.trim() : "";
+  const username = rawUsername.startsWith("@") ? rawUsername.slice(1) : rawUsername;
+  if (!/^[A-Za-z0-9_]{5,32}$/.test(username)) {
+    await reply(env, message.chatId, "نام کاربری اصلی ربات از Bot API دریافت نشد؛ لینک دعوت ساخته نشد.", deps);
+    return { status: "bot_username_unavailable" };
+  }
+
+  const inviteUrl = "https://t.me/botinvite/" + username;
+  await reply(env, message.chatId, [
+    "لینک رسمی دعوت به گفت‌وگوی خصوصی ربات",
+    inviteUrl,
+    "تلگرام اجازه می‌دهد مالک ربات حداکثر ۱۰ نفر را در یک نوبت دعوت کند.",
+    "دعوت فقط وقتی انجام می‌شود که خودت لینک را در تلگرام باز کنی و افراد را انتخاب کنی؛ این فرمان کسی را خودکار اضافه نمی‌کند.",
+  ].join("\n"), deps);
+  return { status: "bot_invite_link_shown", username, url: inviteUrl };
+}
+
 function normalizeGuidePage(value, isOwner) {
   const page = typeof value === "string" ? value.trim().toLowerCase() : "start";
   const aliases = { general: "public", account: "public", security: "privacy", owner: "ai", tasks: "work", productivity: "work" };
@@ -2735,6 +2760,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "owner_only" };
   }
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
+  if (command === "/botinvite") return handleNativeBotInviteLink(env, message, deps);
   if (command === "/persona") return handleOwnerPersonaCommand(env, message, deps, nowMs);
   if (command === "/session") return handleSessionCommand(env, message, deps, Math.floor(nowMs / 1000));
   if (command === "/translate") return handleTranslateCommand(env, message, deps, nowMs);
