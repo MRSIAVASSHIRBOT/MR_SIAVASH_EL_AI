@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import stat
@@ -9,8 +11,10 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 from uuid import UUID, uuid4
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 MAX_STATE_BYTES: Final = 1_048_576
 MAX_USERS: Final = 100
@@ -24,10 +28,21 @@ MAX_CONTEXT_CHARS: Final = 6000
 RETENTION_SECONDS: Final = 30 * 24 * 60 * 60
 MAX_OWNER_ID: Final = 9_223_372_036_854_775_807
 MAX_TIMESTAMP: Final = 253_402_300_799
+MAX_ENVELOPE_BYTES: Final = MAX_STATE_BYTES * 2
+_ENVELOPE_FORMAT: Final = "el-ai-conversation-store"
+_ENVELOPE_VERSION: Final = 2
+_ENVELOPE_ALGORITHM: Final = "AES-256-GCM"
+_ENCRYPTION_AAD: Final = b"MR_SIAVASH_EL_AI:conversation-sessions:v2"
 
 
 class ConversationError(RuntimeError):
     """Raised when conversation state is invalid or cannot be safely persisted."""
+
+
+class ConversationKeyProvider(Protocol):
+    """Retrieve an installation-specific key from protected operating-system storage."""
+
+    def get_or_create_key(self) -> bytes: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,9 +78,19 @@ class ConversationStore:
     send history to the public Site Gateway or any model provider.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, key_provider: ConversationKeyProvider) -> None:
+        if key_provider is None:
+            raise ValueError("A protected conversation-key provider is required")
         self._path = Path(path)
+        self._key_provider = key_provider
+        self._encryption_key: bytes | None = None
         self._users: dict[int, ConversationUserState] | None = None
+        self._legacy_pending = False
+
+    @property
+    def legacy_plaintext_pending(self) -> bool:
+        """Whether an existing v1 plaintext file still needs explicit owner migration."""
+        return self._legacy_pending
 
     def load(self, *, now: int | None = None) -> tuple[ConversationUserState, ...]:
         current_time = int(time.time()) if now is None else now
@@ -75,22 +100,26 @@ class ConversationStore:
             descriptor = os.open(self._path, flags)
         except FileNotFoundError:
             self._users = {}
+            self._legacy_pending = False
             return ()
         except OSError as exc:
             raise ConversationError("Could not safely open conversation state") from exc
 
         try:
             metadata = os.fstat(descriptor)
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_STATE_BYTES:
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_size > MAX_ENVELOPE_BYTES
+            ):
                 raise ConversationError("Conversation state is not a bounded regular file")
             if os.name == "posix" and metadata.st_mode & 0o077:
                 raise ConversationError("Conversation state permissions are too broad")
-            with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+            with os.fdopen(descriptor, "rb") as handle:
                 descriptor = -1
-                raw = handle.read(MAX_STATE_BYTES + 1)
-            if len(raw.encode("utf-8")) > MAX_STATE_BYTES:
+                raw = handle.read(MAX_ENVELOPE_BYTES + 1)
+            if len(raw) > MAX_ENVELOPE_BYTES:
                 raise ConversationError("Conversation state exceeds its size limit")
-            payload = json.loads(raw)
+            payload = json.loads(raw.decode("utf-8"))
         except ConversationError:
             raise
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -99,6 +128,24 @@ class ConversationStore:
             if descriptor >= 0:
                 os.close(descriptor)
 
+        legacy_plaintext = (
+            isinstance(payload, dict)
+            and set(payload) == {"version", "users"}
+            and type(payload.get("version")) is int
+            and payload.get("version") == 1
+        )
+        if legacy_plaintext:
+            self._legacy_pending = True
+        else:
+            payload = self._decrypt_envelope(payload)
+            self._legacy_pending = False
+
+        self._load_users_payload(payload)
+        if not self._legacy_pending:
+            self._prune_expired(current_time)
+        return tuple(self._users[key] for key in sorted(self._users or {}))
+
+    def _load_users_payload(self, payload: object) -> None:
         if (
             not isinstance(payload, dict)
             or set(payload) != {"version", "users"}
@@ -120,10 +167,56 @@ class ConversationStore:
             if state.telegram_user_id in users:
                 raise ConversationError("Stored conversation user is duplicated")
             users[state.telegram_user_id] = state
-
         self._users = users
-        self._prune_expired(current_time)
-        return tuple(self._users[key] for key in sorted(self._users))
+
+    def _get_encryption_key(self) -> bytes:
+        if self._encryption_key is not None:
+            return self._encryption_key
+        try:
+            key = self._key_provider.get_or_create_key()
+        except Exception as exc:
+            raise ConversationError(
+                "Protected conversation-key storage is unavailable"
+            ) from exc
+        if not isinstance(key, bytes) or len(key) != 32:
+            raise ConversationError("Protected conversation key is invalid")
+        self._encryption_key = key
+        return key
+
+    def _decrypt_envelope(self, envelope: object) -> object:
+        required = {"format", "version", "algorithm", "nonce", "ciphertext"}
+        if (
+            not isinstance(envelope, dict)
+            or set(envelope) != required
+            or envelope.get("format") != _ENVELOPE_FORMAT
+            or type(envelope.get("version")) is not int
+            or envelope.get("version") != _ENVELOPE_VERSION
+            or envelope.get("algorithm") != _ENVELOPE_ALGORITHM
+            or not isinstance(envelope.get("nonce"), str)
+            or not isinstance(envelope.get("ciphertext"), str)
+        ):
+            raise ConversationError("Stored encrypted conversation envelope is invalid")
+        try:
+            nonce = base64.b64decode(envelope["nonce"], validate=True)
+            ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
+            if len(nonce) != 12 or not 16 <= len(ciphertext) <= MAX_STATE_BYTES + 16:
+                raise ValueError("encrypted conversation lengths are invalid")
+            plaintext = AESGCM(self._get_encryption_key()).decrypt(
+                nonce, ciphertext, _ENCRYPTION_AAD
+            )
+            if len(plaintext) > MAX_STATE_BYTES:
+                raise ValueError("decrypted conversation state exceeds its limit")
+            return json.loads(plaintext.decode("utf-8"))
+        except ConversationError:
+            raise
+        except (ValueError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ConversationError(
+                "Encrypted conversation state failed authentication or validation"
+            ) from exc
+        except Exception as exc:
+            raise ConversationError(
+                "Encrypted conversation state failed authentication or validation"
+            ) from exc
 
     def get(self, telegram_user_id: int) -> ConversationUserState | None:
         self._validate_owner_id(telegram_user_id)
@@ -392,11 +485,13 @@ class ConversationStore:
     def _ensure_loaded(self) -> dict[int, ConversationUserState]:
         if self._users is None:
             self.load()
-        else:
+        elif not self._legacy_pending:
             self._prune_expired(int(time.time()))
         return self._users if self._users is not None else {}
 
     def _prune_expired(self, current_time: int) -> None:
+        if self._legacy_pending:
+            return
         users = self._users if self._users is not None else {}
         updated_users = dict(users)
         changed = False
@@ -453,6 +548,10 @@ class ConversationStore:
         self._set_user(updated)
 
     def _replace_users(self, users: dict[int, ConversationUserState]) -> None:
+        if self._legacy_pending:
+            raise ConversationError(
+                "Legacy plaintext sessions require explicit /session encrypt-migrate CONFIRM"
+            )
         previous = self._users
         self._users = users
         try:
@@ -461,29 +560,51 @@ class ConversationStore:
             self._users = previous
             raise
 
-    def _save(self) -> None:
+    def _payload(self) -> dict[str, object]:
+        current_users = self._users if self._users is not None else {}
+        return {
+            "version": 1,
+            "users": [
+                self._state_payload(state)
+                for state in sorted(
+                    current_users.values(),
+                    key=lambda item: item.telegram_user_id,
+                )
+            ],
+        }
+
+    def _write_encrypted_payload(self, payload: dict[str, object]) -> None:
         temporary_path: str | None = None
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            current_users = self._users if self._users is not None else {}
-            payload = {
-                "version": 1,
-                "users": [
-                    self._state_payload(state)
-                    for state in sorted(
-                        current_users.values(),
-                        key=lambda item: item.telegram_user_id,
-                    )
-                ],
-            }
-            raw = json.dumps(
-                payload,
-                ensure_ascii=False,
+            raw = (
+                json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ) + "\n"
+            ).encode("utf-8")
+            if len(raw) > MAX_STATE_BYTES:
+                raise ConversationError("Conversation state exceeds its size limit")
+            nonce = os.urandom(12)
+            ciphertext = AESGCM(self._get_encryption_key()).encrypt(
+                nonce, raw, _ENCRYPTION_AAD
+            )
+            envelope = json.dumps(
+                {
+                    "format": _ENVELOPE_FORMAT,
+                    "version": _ENVELOPE_VERSION,
+                    "algorithm": _ENVELOPE_ALGORITHM,
+                    "nonce": base64.b64encode(nonce).decode("ascii"),
+                    "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
+                },
                 sort_keys=True,
                 separators=(",", ":"),
-            ) + "\n"
-            if len(raw.encode("utf-8")) > MAX_STATE_BYTES:
-                raise ConversationError("Conversation state exceeds its size limit")
+            ).encode("ascii") + b"\n"
+            if len(envelope) > MAX_ENVELOPE_BYTES:
+                raise ConversationError("Encrypted conversation state exceeds its size limit")
+
+            self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             descriptor, temporary_path = tempfile.mkstemp(
                 prefix=f".{self._path.name}.",
                 suffix=".tmp",
@@ -493,8 +614,8 @@ class ConversationStore:
                 os.fchmod(descriptor, 0o600)
             else:
                 os.chmod(temporary_path, 0o600)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(raw)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(envelope)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary_path, self._path)
@@ -507,14 +628,29 @@ class ConversationStore:
                     os.close(directory_fd)
         except ConversationError:
             raise
-        except (OSError, UnicodeError, TypeError) as exc:
-            raise ConversationError("Could not persist conversation state") from exc
+        except Exception as exc:
+            raise ConversationError("Could not persist encrypted conversation state") from exc
         finally:
             if temporary_path is not None:
                 try:
                     os.unlink(temporary_path)
                 except FileNotFoundError:
                     pass
+
+    def _save(self) -> None:
+        if self._legacy_pending:
+            raise ConversationError(
+                "Legacy plaintext sessions require explicit /session encrypt-migrate CONFIRM"
+            )
+        self._write_encrypted_payload(self._payload())
+
+    def migrate_legacy(self) -> bool:
+        """Atomically replace a validated v1 plaintext file after explicit owner consent."""
+        if not self._legacy_pending:
+            return False
+        self._write_encrypted_payload(self._payload())
+        self._legacy_pending = False
+        return True
 
     @classmethod
     def _state_from_payload(cls, item: object) -> ConversationUserState:
@@ -686,6 +822,20 @@ def handle_session_command(
     action = parts[1].lower() if len(parts) > 1 else "status"
     argument = parts[2].strip() if len(parts) > 2 else ""
 
+    if action == "encrypt-migrate":
+        if argument != "CONFIRM":
+            return "برای جایگزینی فایل قدیمیِ متن ساده با نسخهٔ رمزگذاری‌شده، دقیقاً /session encrypt-migrate CONFIRM را بفرست. فایل اصلی تا زمان موفقیت جایگزینی حفظ می‌شود."
+        try:
+            migrated = store.migrate_legacy()
+        except ConversationError:
+            return "مهاجرت انجام نشد؛ Keyring امن در دسترس نیست یا دادهٔ ذخیره‌شده معتبر نیست. فایل قبلی دست‌نخورده باقی مانده است."
+        return (
+            "تاریخچهٔ قدیمی با AES-256-GCM رمزگذاری شد و فایل متن ساده با جایگزین اتمی حذف شد."
+            if migrated
+            else "فایل قدیمیِ متن ساده‌ای برای مهاجرت وجود ندارد."
+        )
+    if store.legacy_plaintext_pending and action not in {"status", "list", "history", "encrypt-migrate"}:
+        return "این تاریخچه از نسخهٔ قدیمی و رمزگذاری‌نشده است. ابتدا با /session encrypt-migrate CONFIRM آن را به‌صورت امن مهاجرت بده؛ تا آن زمان تغییری در فایل انجام نمی‌شود."
     if action == "enable":
         if argument:
             return "برای ثبت رضایت، فقط دستور /session enable را بدون متن اضافی بفرست."
@@ -697,7 +847,7 @@ def handle_session_command(
         )
     if action == "status":
         if argument:
-            return "روش استفاده: /session یا /session [enable|list|history|new|title|use|pause|resume|delete]"
+            return "روش استفاده: /session یا /session [enable|list|history|new|title|use|pause|resume|delete|encrypt-migrate CONFIRM]"
         state = store.get(telegram_user_id)
         if state is None:
             return "تاریخچهٔ مکالمه خاموش است. برای فعال‌سازی با رضایت صریح: /session enable"
