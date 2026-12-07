@@ -55,20 +55,6 @@ def identify_attachment(payload: bytes) -> str | None:
         return "zip"
     if payload.startswith(b"%PDF-"):
         return "pdf"
-    if len(payload) <= MAX_TEXT_ATTACHMENT_BYTES:
-        try:
-            decoded = payload.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            decoded = ""
-        if (
-            decoded.strip()
-            and "\\x00" not in decoded
-            and all(
-                character in "\n\r\t" or ord(character) >= 32 and ord(character) != 127
-                for character in decoded
-            )
-        ):
-            return "text"
     if len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WAVE":
         return "wav"
     if payload.startswith(b"fLaC"):
@@ -91,6 +77,20 @@ def identify_attachment(payload: bytes) -> str | None:
         return "gif"
     if len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP":
         return "webp"
+    if len(payload) <= MAX_TEXT_ATTACHMENT_BYTES:
+        try:
+            decoded = payload.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            decoded = ""
+        if (
+            decoded.strip()
+            and "\\x00" not in decoded
+            and all(
+                character in "\n\r\t" or ord(character) >= 32 and ord(character) != 127
+                for character in decoded
+            )
+        ):
+            return "text"
     return None
 
 
