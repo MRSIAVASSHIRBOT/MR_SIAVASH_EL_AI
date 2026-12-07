@@ -27,3 +27,14 @@ The response is private and non-cacheable. It does not include credentials, API 
 A descriptor's `declared_available` field reflects Hub configuration/registration, not a live health check. `/models` is distinct from `/capabilities` (the requested EL_AI capability inventory) and `/tools` (the actual non-secret Hub tool registry, which requires `tools:read`).
 
 The current `/intent [local|remote]` and `/agentplan [local|remote]` arguments remain explicit per-request provider-mode choices. Persistent model selection is a separate workflow requiring its own authorization, storage and tests. The `/models` command is local-runtime-only and is deliberately excluded from the Cloudflare Bridge allowlist.
+
+
+## Agent specialist discovery and execution
+
+The owner-only local Python runtime also exposes two separate commands:
+
+- `/agents` reads the frozen server-defined specialist catalogue through the independent `agents:read` scope. It displays reviewed names, descriptions, tool allow-lists, version and turn limits. It never returns internal prompts or authorizes execution.
+- `/agentrun GOAL` requires `agents:run` and starts one bounded local-only Agent run. It is limited to three turns, 30 seconds, 1,536 total output tokens and the harmless `text.echo` helper only. It cannot submit tasks, invoke other tools, control devices or create external side effects.
+- Private memory and knowledge are disabled by default. The explicit form `/agentrun context GOAL` requests both, and therefore requires the additional `context:assemble` scope. `agents:run` does not imply that permission.
+
+Both commands are local Python polling features and are excluded from the Cloudflare Telegram Bridge allowlist. Neither command changes model preferences or stores a resumable background task. See [the scoped Agent-run contract](agent-run.md).
