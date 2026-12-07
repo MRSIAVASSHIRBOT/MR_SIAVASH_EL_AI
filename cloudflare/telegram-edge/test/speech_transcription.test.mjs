@@ -8,6 +8,7 @@ import {
   transcribeAudioBuffer,
 } from "../src/speech_transcription.js";
 import { handleAudioTranscriptionCallback } from "../src/index.js";
+import worker from "../src/index.js";
 
 test("Whisper receives bounded audio bytes through the configured Workers AI model", async () => {
   const bytes = new Uint8Array([1, 2, 3, 4]);
@@ -187,4 +188,34 @@ test("oversized transcription input is rejected before download or model use", a
   assert.equal(handled, true);
   assert.equal(downloaded, false);
   assert.equal(db.choice.state, "expired");
+});
+
+
+test("minute maintenance removes expired encrypted transcription metadata", async () => {
+  const statements = [];
+  const env = {
+    TELEGRAM_BOT_TOKEN: `123456789:${"A".repeat(35)}`,
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://example.workers.dev/telegram/webhook",
+    DB: {
+      prepare(sql) {
+        statements.push(sql);
+        return { run: async () => ({ meta: { changes: 0 } }) };
+      },
+    },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({
+    ok: true,
+    result: {
+      url: env.TELEGRAM_WEBHOOK_URL,
+      allowed_updates: ["message", "inline_query", "callback_query", "widget_query"],
+    },
+  });
+  try {
+    await worker.scheduled({ cron: "* * * * *" }, env);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.ok(statements.includes("DELETE FROM telegram_audio_transcriptions WHERE expires_at < unixepoch()"));
 });
