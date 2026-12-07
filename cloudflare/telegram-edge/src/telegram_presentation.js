@@ -193,7 +193,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
   const userMessages = safeNumber(stats?.user_messages);
   const aiMessages = safeNumber(stats?.assistant_messages);
   const archiveContent = hasStats
-    ? "<table bordered striped><tr><td>✉️ پیام‌های ثبت‌شده شما: </td><td><b>" + userMessages + "</b></td></tr><tr><td>🤖 پاسخ‌های EL_AI</td><td><b>" + aiMessages + "</b></td></tr><tr><td>📦 مجموع رکوردها</td><td><b>" + count + "</b></td></tr></table>"
+    ? "<table bordered striped><tr><td>✉️ پیام‌های ثبت‌شده شما: </td><td><b>" + userMessages + "</b></td></tr><tr><td>🤖 پاسخ‌های ثبت‌شده EL_AI: </td><td><b>" + aiMessages + "</b></td></tr><tr><td>📦 مجموع رکوردها</td><td><b>" + count + "</b></td></tr></table>"
     : historyEnabled
       ? "<blockquote>⚠️ تاریخچه فعال است، اما آمار در حال حاضر قابل دریافت نیست.</blockquote>"
       : "<blockquote>🔒 آرشیو این حساب خاموش است. برای ذخیره پیام‌های بعدی، با انتخاب خودت <code>/history on</code> را ارسال کن.</blockquote>";
