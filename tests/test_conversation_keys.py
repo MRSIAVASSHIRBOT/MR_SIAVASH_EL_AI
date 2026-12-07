@@ -36,11 +36,13 @@ def test_keyring_provider_creates_and_reuses_a_dedicated_32_byte_key():
     backend = _TrustedBackend()
     provider = KeyringConversationKeyProvider(CLIENT_ID, backend=backend)
 
+    assert provider.get_existing_key() is None
     first = provider.get_or_create_key()
     second = provider.get_or_create_key()
 
     assert len(first) == 32
     assert second == first
+    assert provider.get_existing_key() == first
     assert len(backend.items) == 1
     stored_value = next(iter(backend.items.values()))
     assert stored_value == base64.b64encode(first).decode("ascii")
