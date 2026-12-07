@@ -421,7 +421,7 @@ def test_hrtf_attachment_rejects_missing_preconfigured_sofa(tmp_path):
 
 
 def test_analyze_extracts_bounded_utf8_text_without_executing_or_forwarding():
-    payload = ("عنوان گزارش\\n" + "متن آزمایشی " * 400).encode("utf-8")
+    payload = ("عنوان گزارش\n" + "متن آزمایشی " * 400).encode("utf-8")
     result = process_attachment_bytes(payload, update_id=201, caption="/analyze")
     assert result.document is None
     assert "گزارش فایل متنی" in (result.message or "")
