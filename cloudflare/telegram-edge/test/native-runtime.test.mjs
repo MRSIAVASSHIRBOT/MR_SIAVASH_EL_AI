@@ -205,6 +205,9 @@ class MemoryD1 {
           item.updated_at = updated_at;
           return { meta: { changes: 1 } };
         }
+        if (sql.includes("DELETE FROM native_generation_state")) {
+          return { meta: { changes: 0 } };
+        }
         if (sql.includes("DELETE FROM native_conversation_sessions")) {
           const [owner_scope, session_id] = this.values;
           const item = db.sessions.get(session_id);
