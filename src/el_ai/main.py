@@ -86,7 +86,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/models", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
+    "/pair", "/doctor", "/hub", "/tools", "/models", "/agents", "/agentrun", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -648,7 +648,7 @@ async def _owner_hub_command(
             return "اتصال انجام نشد؛ کد ممکن است نامعتبر یا منقضی شده باشد. هیچ اطلاعات محرمانه‌ای ثبت نشده است."
 
     if command not in {
-        "/hub", "/tools", "/models", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject", "/taskresult", "/taskcancel",
+        "/hub", "/tools", "/models", "/agents", "/agentrun", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject", "/taskresult", "/taskcancel",
         "/taskhistory", "/taskwatch", "/taskunwatch", "/taskwatches",
         "/videoproviders", "/videoroute", "/videohistory", "/videostatus", "/videocancel",
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
@@ -690,6 +690,190 @@ async def _owner_hub_command(
     try:
         if command == "/hub":
             return _format_result(await hub.status(telegram_user_id))
+        if command == "/agents":
+            if argument:
+                return "این دستور بدون آرگومان اجرا می‌شود: /agents"
+            try:
+                catalog = await hub.list_agents(telegram_user_id)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز agents:read برای این اتصال فعال نیست؛ مالک باید آن را جداگانه در پنل HUB اعطا کند."
+                if exc.status_code in {404, 405}:
+                    return "نسخهٔ HUB هنوز کاتالوگ Agentها را ارائه نمی‌کند؛ هیچ اجرایی انجام نشد."
+                raise
+
+            agents = catalog.get("agents")
+            if (
+                catalog.get("contract_version") != "telegram_agent_registry.v1"
+                or not isinstance(agents, list)
+                or len(agents) > 20
+                or type(catalog.get("count")) is not int
+                or catalog.get("count") != len(agents)
+                or catalog.get("instructions_exposed") is not False
+                or catalog.get("execution_authorized") is not False
+            ):
+                return "پاسخ کاتالوگ Agent از HUB معتبر نیست؛ هیچ دستور داخلی یا قابلیت اجرایی نمایش داده نشد."
+
+            validated_agents = []
+            for item in agents:
+                if not isinstance(item, dict) or "instructions" in item:
+                    return "پاسخ کاتالوگ Agent از HUB معتبر نیست؛ هیچ دستور داخلی یا قابلیت اجرایی نمایش داده نشد."
+                name = item.get("name")
+                version = item.get("version")
+                description = item.get("description")
+                allowed_tools = item.get("allowed_tools")
+                max_turns = item.get("max_turns")
+                digest = item.get("profile_digest")
+                if (
+                    not isinstance(name, str)
+                    or not 1 <= len(name) <= 64
+                    or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_.-" for char in name)
+                    or name[0] not in "abcdefghijklmnopqrstuvwxyz"
+                    or type(version) is not int
+                    or version < 1
+                    or not isinstance(description, str)
+                    or not 1 <= len(description.strip()) <= 200
+                    or any(ord(char) < 32 or ord(char) == 127 for char in description)
+                    or not isinstance(allowed_tools, list)
+                    or len(allowed_tools) > 10
+                    or any(
+                        not isinstance(tool, str)
+                        or not 1 <= len(tool) <= 64
+                        or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_.-" for char in tool)
+                        or tool[0] not in "abcdefghijklmnopqrstuvwxyz"
+                        for tool in allowed_tools
+                    )
+                    or type(max_turns) is not int
+                    or not 1 <= max_turns <= 3
+                    or not isinstance(digest, str)
+                    or len(digest) != 64
+                    or any(char not in "0123456789abcdef" for char in digest)
+                ):
+                    return "پاسخ کاتالوگ Agent از HUB معتبر نیست؛ هیچ دستور داخلی یا قابلیت اجرایی نمایش داده نشد."
+                validated_agents.append((name, version, description.strip(), allowed_tools, max_turns))
+
+            lines = [
+                "متخصصان ثبت‌شده در HUB",
+                "فقط فرادادهٔ بازبینی‌شده نمایش داده می‌شود؛ دستورهای داخلی افشا نمی‌شوند و این فهرست مجوز اجرا نمی‌دهد.",
+            ]
+            for name, version, description, allowed_tools, max_turns in validated_agents[:8]:
+                tool_text = ", ".join(allowed_tools) if allowed_tools else "بدون ابزار"
+                lines.append(
+                    f"\n{name} · نسخه {version} · حداکثر {max_turns} نوبت\n"
+                    f"{description}\nابزارهای مجاز: {tool_text}"
+                )
+            if not validated_agents:
+                lines.append("\nمتخصصی در کاتالوگ ثبت نشده است.")
+            elif len(validated_agents) > 8:
+                lines.append(f"\nنمایش ۸ متخصص از {len(validated_agents)} متخصص.")
+            lines.append("\nبرای اجرای محدود محلی از /agentrun GOAL استفاده کن.")
+            return "\n".join(lines)
+
+        if command == "/agentrun":
+            if not argument:
+                return "روش استفاده: /agentrun GOAL یا /agentrun context GOAL — دسترسی خصوصی فقط با context:assemble"
+            include_context = False
+            goal = argument
+            if argument.lower().startswith("context "):
+                include_context = True
+                goal = argument[8:].strip()
+            if not goal:
+                return "هدف خالی است؛ روش استفاده: /agentrun [context] GOAL"
+            if len(goal) > 1_000:
+                return "هدف اجرای Agent حداکثر ۱۰۰۰ نویسه است؛ متن را کوتاه‌تر کن."
+            try:
+                result = await hub.run_agent(
+                    telegram_user_id,
+                    goal,
+                    context_query=goal[:200] if include_context else None,
+                    include_memory=include_context,
+                    include_knowledge=include_context,
+                    knowledge_freshness_policy="owner_reviewed_current_only",
+                    max_turns=3,
+                    max_output_tokens=384,
+                    max_runtime_seconds=20,
+                    max_total_output_tokens=1_024,
+                )
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return (
+                        "مجوز agents:run برای این اتصال فعال نیست."
+                        if not include_context
+                        else "برای اجرای Agent همراه حافظه/دانش خصوصی، هر دو مجوز مستقل agents:run و context:assemble باید توسط مالک اعطا شوند."
+                    )
+                if exc.status_code in {404, 405}:
+                    return "نسخهٔ HUB هنوز اجرای محدود Agent را ارائه نمی‌کند؛ هیچ اجرای دیگری انجام نشد."
+                if exc.status_code == 503:
+                    return "مدل محلی HUB در دسترس یا پیکربندی نشده است؛ هیچ ارائه‌دهندهٔ راه‌دور به‌صورت خودکار انتخاب نشد."
+                if exc.status_code == 422:
+                    return "HUB ورودی یا محدودیت اجرای Agent را نپذیرفت؛ هدف را بررسی کن."
+                raise
+            if not isinstance(result, dict):
+                return "پاسخ اجرای Agent از HUB معتبر نیست؛ نتیجه نمایش داده نشد."
+            run_id = result.get("run_id")
+            try:
+                canonical_run_id = str(UUID(run_id)) if isinstance(run_id, str) else None
+            except ValueError:
+                canonical_run_id = None
+            status = result.get("status")
+            answer = result.get("answer")
+            error_code = result.get("error_code")
+            provider = result.get("provider")
+            model = result.get("model")
+            turns = result.get("turns")
+            tool_calls = result.get("tool_calls")
+            delegations = result.get("delegations")
+            context_count = result.get("context_passage_count")
+            context_sources = result.get("context_sources")
+            if (
+                result.get("contract_version") != "telegram_agent_run.v1"
+                or canonical_run_id is None
+                or not isinstance(status, str)
+                or not 1 <= len(status) <= 40
+                or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_-" for char in status)
+                or (answer is not None and (not isinstance(answer, str) or len(answer) > 4_000))
+                or (error_code is not None and (not isinstance(error_code, str) or not 1 <= len(error_code) <= 80 or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_" for char in error_code)))
+                or (provider is not None and (not isinstance(provider, str) or not 1 <= len(provider) <= 64 or any(ord(char) < 32 or ord(char) == 127 for char in provider)))
+                or (model is not None and (not isinstance(model, str) or not 1 <= len(model) <= 128 or any(ord(char) < 32 or ord(char) == 127 for char in model)))
+                or type(turns) is not int
+                or not 0 <= turns <= 3
+                or type(tool_calls) is not int
+                or not 0 <= tool_calls <= 1
+                or type(delegations) is not int
+                or not 0 <= delegations <= 2
+                or type(context_count) is not int
+                or not 0 <= context_count <= 8
+                or not isinstance(context_sources, list)
+                or len(context_sources) > 8
+                or any(not isinstance(source, dict) for source in context_sources)
+                or (not include_context and (context_count != 0 or bool(context_sources)))
+                or result.get("permitted_tools") != ["text.echo"]
+                or result.get("external_side_effects_performed") is not False
+            ):
+                return "پاسخ اجرای Agent از HUB با قرارداد امن سازگار نبود؛ محتوا نمایش داده نشد."
+
+            if status != "completed" or not isinstance(answer, str) or not answer.strip():
+                safe_error = error_code if isinstance(error_code, str) and error_code else "unknown"
+                return (
+                    f"اجرای Agent با وضعیت ناموفق پایان یافت و پاسخ نهایی تولید نشد.\n"
+                    f"کد وضعیت: {safe_error}\nشناسه اجرا: {canonical_run_id}"
+                )
+            lines = [
+                "پاسخ Agent محلی",
+                answer.strip()[:3_200],
+                (
+                    f"\nمدل: {provider or 'نامشخص'}/{model or 'نامشخص'}"
+                    f" · نوبت‌ها: {turns} · واگذاری تخصصی: {delegations}"
+                ),
+                (
+                    f"شواهد خصوصی بازیابی‌شده: {context_count}"
+                    if include_context
+                    else "زمینهٔ خصوصی استفاده نشد."
+                ),
+                f"شناسه اجرا: {canonical_run_id}",
+                "محدودیت اجرا: فقط ابزار text.echo؛ عملیات خارجی انجام نشد.",
+            ]
+            return "\n".join(lines)
         if command == "/models":
             if argument:
                 return "این دستور بدون آرگومان اجرا می‌شود: /models"
@@ -2376,6 +2560,8 @@ OWNER_BOT_COMMANDS = (
     {"command": "hub", "description": "وضعیت اتصال Hub"},
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
     {"command": "models", "description": "فهرست فقط‌خواندنی مدل‌ها و ارائه‌دهندگان Hub"},
+    {"command": "agents", "description": "فهرست فقط‌خواندنی متخصصان Agent در Hub"},
+    {"command": "agentrun", "description": "اجرای محلی محدود Agent؛ context برای بازیابی خصوصی"},
     {"command": "capabilities", "description": "وضعیت رجیستری قابلیت‌های درخواستی EL_AI"},
     {"command": "tasks", "description": "فهرست وظایف"},
     {"command": "todo", "description": "مدیریت فهرست کارهای شخصی"},
