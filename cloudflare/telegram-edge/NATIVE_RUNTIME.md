@@ -24,7 +24,7 @@ The Worker does not read or print secret values. Never place secrets in Wrangler
 - Owner-only named conversation sessions: `/session`, `/session new NAME`, `/session use ID`, `/session rename ID NAME`, and `/session delete ID`. Each session has isolated encrypted context; new sessions switch active context immediately; deleting the active session returns to the protected default session. The default session cannot be renamed or deleted.
 - Natural-language conversation through Workers AI.
 - `/task`, `/tasks`, and `/done` for owner tasks.
-- `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes.
+- `/memory`, `/memories`, and `/forget` for manually controlled encrypted notes. The six most recent owner notes are decrypted only for the owner request and added to model context with a strict size cap; notes are treated as untrusted reference data, not instructions. Public-user requests never read owner memories.
 - `/remind`, `/reminders`, and `/cancelremind` for scheduled reminders. Reminder times must be ISO-8601 with an explicit timezone.
 - `/poll پرسش | گزینه ۱ ; گزینه ۲` and `/quiz پرسش | پاسخ درست ; گزینه دیگر` for owner-only private native Telegram polls and quizzes. Questions are limited to 300 UTF-16 code units; each of 2–12 options is limited to 100.
 - Poll delivery uses a digest-only D1 outbox keyed by Telegram update ID. Question text and options are not stored in the outbox; an ambiguous Bot API result is quarantined and never automatically replayed.
