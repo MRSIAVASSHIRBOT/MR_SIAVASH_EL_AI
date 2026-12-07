@@ -277,13 +277,16 @@ def test_native_poll_delivery_outbox_is_digest_only_owner_scoped_and_constrained
 
 def test_owner_session_migration_preserves_existing_history_and_seeds_default_session():
     migrations = sorted(MIGRATION_DIR.glob("*.sql"))
-    assert migrations[-3].name == "0006_owner_conversation_sessions.sql"
-    assert migrations[-2].name == "0007_generation_control.sql"
-    assert migrations[-1].name == "0008_tool_audit.sql"
+    by_name = {migration.name: migration for migration in migrations}
+    session_migration = by_name["0006_owner_conversation_sessions.sql"]
+    assert by_name["0007_generation_control.sql"] in migrations
+    assert by_name["0008_tool_audit.sql"] in migrations
+    assert by_name["0009_native_owner_preferences.sql"] in migrations
 
     with sqlite3.connect(":memory:") as database:
-        for migration in migrations[:-3]:
-            database.executescript(migration.read_text(encoding="utf-8"))
+        for migration in migrations:
+            if migration.name < session_migration.name:
+                database.executescript(migration.read_text(encoding="utf-8"))
 
         database.execute(
             "INSERT INTO native_conversation_messages "
@@ -291,7 +294,7 @@ def test_owner_session_migration_preserves_existing_history_and_seeds_default_se
             "VALUES (?, ?, ?, ?, ?, ?)",
             ("existing", "owner", 100, "user", "encrypted-existing", 1000),
         )
-        database.executescript(migrations[-3].read_text(encoding="utf-8"))
+        database.executescript(session_migration.read_text(encoding="utf-8"))
 
         assert database.execute(
             "SELECT session_id, payload_ciphertext FROM native_conversation_messages WHERE message_id = ?",
