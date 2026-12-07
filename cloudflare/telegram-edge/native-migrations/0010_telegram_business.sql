@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS native_business_auto_reply_preferences (
     cooldown_seconds INTEGER NOT NULL DEFAULT 14400 CHECK (
         typeof(cooldown_seconds) = 'integer' AND cooldown_seconds BETWEEN 3600 AND 86400
     ),
+    ai_suggestions_enabled INTEGER NOT NULL DEFAULT 0 CHECK (ai_suggestions_enabled IN (0, 1)),
+    auto_read_enabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_read_enabled IN (0, 1)),
     updated_at INTEGER NOT NULL CHECK (typeof(updated_at) = 'integer' AND updated_at >= 0)
 );
 
@@ -36,3 +38,32 @@ CREATE TABLE IF NOT EXISTS native_business_auto_reply_attempts (
 
 CREATE INDEX IF NOT EXISTS idx_native_business_auto_reply_attempts_expiry
     ON native_business_auto_reply_attempts (attempted_at);
+
+-- Temporary encrypted owner-approved AI reply drafts. Customer identifiers and
+-- message IDs are encrypted together with the draft payload; the raw customer
+-- message is never stored.
+CREATE TABLE IF NOT EXISTS native_business_reply_drafts (
+    draft_id TEXT PRIMARY KEY NOT NULL CHECK (length(draft_id) = 12),
+    owner_scope TEXT NOT NULL CHECK (owner_scope = 'owner'),
+    update_id INTEGER NOT NULL CHECK (typeof(update_id) = 'integer' AND update_id >= 0),
+    payload_ciphertext TEXT NOT NULL CHECK (length(payload_ciphertext) <= 12000),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'sending', 'sent', 'dismissed', 'delivery_unknown')),
+    expires_at INTEGER NOT NULL CHECK (typeof(expires_at) = 'integer' AND expires_at >= 0),
+    created_at INTEGER NOT NULL CHECK (typeof(created_at) = 'integer' AND created_at >= 0),
+    updated_at INTEGER NOT NULL CHECK (typeof(updated_at) = 'integer' AND updated_at >= 0),
+    UNIQUE (owner_scope, update_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_native_business_reply_drafts_expiry
+    ON native_business_reply_drafts (expires_at, status);
+
+-- Owner-scoped, encrypted text snippets that can be sent as replies to an
+-- explicitly selected Business message.
+CREATE TABLE IF NOT EXISTS native_business_quick_replies (
+    owner_scope TEXT NOT NULL CHECK (owner_scope = 'owner'),
+    shortcut_key TEXT NOT NULL CHECK (length(shortcut_key) BETWEEN 1 AND 24),
+    text_ciphertext TEXT NOT NULL CHECK (length(text_ciphertext) <= 12000),
+    created_at INTEGER NOT NULL CHECK (typeof(created_at) = 'integer' AND created_at >= 0),
+    updated_at INTEGER NOT NULL CHECK (typeof(updated_at) = 'integer' AND updated_at >= 0),
+    PRIMARY KEY (owner_scope, shortcut_key)
+);
