@@ -13,4 +13,4 @@ CREATE TABLE telegram_audio_transcriptions (
 );
 
 CREATE INDEX idx_telegram_audio_transcriptions_expiry
-    ON telegram_audio_transcriptions (state, expires_at, updated_at);
+    ON telegram_audio_transcriptions (expires_at);
