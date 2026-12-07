@@ -188,23 +188,27 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
   const username = profile?.username ? "@" + escapeTelegramRichHtml(profile.username) : "تنظیم نشده";
   const userId = escapeTelegramRichHtml(profile?.id ?? "نامشخص");
   const language = escapeTelegramRichHtml(profile?.languageCode || "ارسال نشده");
+  const hasStats = stats && typeof stats === "object";
   const count = safeNumber(stats?.total_messages);
   const userMessages = safeNumber(stats?.user_messages);
   const aiMessages = safeNumber(stats?.assistant_messages);
-  const archiveRows = stats
-    ? "<table bordered striped><tr><td>پیام‌های ثبت‌شده شما:</td><td>" + userMessages + "</td></tr><tr><td>پاسخ‌های ثبت‌شده EL_AI:</td><td>" + aiMessages + "</td></tr><tr><td>مجموع رکوردها:</td><td>" + count + "</td></tr></table>"
-    : "<p>آرشیو این حساب هنوز فعال نشده است. برای فعال‌سازی اختیاری و جست‌وجوی پیام‌های بعدی، /history on را بفرست.</p>";
+  const archiveContent = hasStats
+    ? "<table bordered striped><tr><td>✉️ پیام‌های شما</td><td><b>" + userMessages + "</b></td></tr><tr><td>🤖 پاسخ‌های EL_AI</td><td><b>" + aiMessages + "</b></td></tr><tr><td>📦 مجموع رکوردها</td><td><b>" + count + "</b></td></tr></table>"
+    : historyEnabled
+      ? "<blockquote>⚠️ تاریخچه فعال است، اما آمار در حال حاضر قابل دریافت نیست.</blockquote>"
+      : "<blockquote>🔒 آرشیو این حساب خاموش است. برای ذخیره پیام‌های بعدی، با انتخاب خودت <code>/history on</code> را ارسال کن.</blockquote>";
   const first = stats?.first_message_at ? escapeTelegramRichHtml(formatRichDate(stats.first_message_at)) : "ثبت نشده";
   const last = stats?.last_message_at ? escapeTelegramRichHtml(formatRichDate(stats.last_message_at)) : "ثبت نشده";
   return [
     "<h1>👤 پروفایل کاربری</h1>",
-    "<p><b>" + name + "</b> · " + username + "</p>",
-    "<table bordered striped><tr><td>شناسه عددی خودت:</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام:</td><td>" + language + "</td></tr><tr><td>تاریخ ساخت حساب:</td><td>از Bot API قابل دریافت نیست</td></tr></table>",
-    "<h2>📊 آمار فعالیت در EL_AI</h2>",
-    archiveRows,
-    "<details><summary>جزئیات زمان‌بندی</summary><p>اولین رکورد: " + first + "</p><p>آخرین رکورد: " + last + "</p></details>",
-    "<blockquote>این گزارش فقط پیام‌های گفت‌وگوی همین حساب با EL_AI را پوشش می‌دهد؛ نه پیام‌های کل تلگرام یا گروه‌ها.</blockquote>",
-    "<footer>وضعیت تاریخچه: " + (historyEnabled ? "فعال" : "خاموش") + "</footer>",
+    "<blockquote>✨ نمای کلی حساب تلگرام متصل به دستیار</blockquote>",
+    "<h2>🪪 اطلاعات حساب</h2>",
+    "<table bordered striped><tr><td>نام نمایشی</td><td><b>" + name + "</b></td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه عددی</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام</td><td>" + language + "</td></tr></table>",
+    "<h2>📊 فعالیت در EL_AI</h2>",
+    archiveContent,
+    "<h2>🕒 زمان‌بندی</h2>",
+    "<table bordered striped><tr><td>🌱 اولین رکورد</td><td>" + first + "</td></tr><tr><td>🕘 آخرین رکورد</td><td>" + last + "</td></tr></table>",
+    "<footer>" + (historyEnabled ? "🟢 تاریخچه شخصی فعال است" : "⚪️ تاریخچه شخصی خاموش است") + " · این گزارش فقط اطلاعات حساب فعلی و گفت‌وگوی او با EL_AI را نشان می‌دهد.</footer>",
   ].join("");
 }
 
@@ -214,41 +218,65 @@ export function buildStatsRichHtml(stats, historyEnabled = true) {
   const assistant = safeNumber(stats?.assistant_messages);
   const first = stats?.first_message_at ? escapeTelegramRichHtml(formatRichDate(stats.first_message_at)) : "ثبت نشده";
   const last = stats?.last_message_at ? escapeTelegramRichHtml(formatRichDate(stats.last_message_at)) : "ثبت نشده";
+  const status = historyEnabled
+    ? "<blockquote>🟢 آرشیو شخصی فعال است؛ آمار زیر مربوط به داده‌های ذخیره‌شده همین حساب است.</blockquote>"
+    : "<blockquote>🔒 آرشیو شخصی خاموش است؛ این گزارش ممکن است خالی باشد. برای ذخیره پیام‌های بعدی، <code>/history on</code> را بفرست.</blockquote>";
   return [
-    "<h1>▥ گزارش فعالیت</h1>",
-    "<p>آمار گفت‌وگوی شخصی شما با MR_SIAVASH_EL_AI</p>",
-    "<table bordered striped><tr><td>مجموع پیام‌ها</td><td><b>" + total + "</b></td></tr><tr><td>پیام‌های شما</td><td>" + user + "</td></tr><tr><td>پاسخ‌های دستیار</td><td>" + assistant + "</td></tr></table>",
-    "<details><summary>بازه زمانی فعالیت</summary><p>اولین پیام: " + first + "</p><p>آخرین پیام: " + last + "</p></details>",
-    "<footer>تاریخچه: " + (historyEnabled ? "فعال" : "خاموش") + " · داده‌ها فقط متعلق به حساب فعلی هستند.</footer>",
+    "<h1>📊 گزارش فعالیت</h1>",
+    "<p>نمای کلی گفت‌وگوی شخصی شما با <b>MR_SIAVASH_EL_AI</b></p>",
+    status,
+    "<h2>📈 خلاصه آماری</h2>",
+    "<table bordered striped><tr><td>💬 مجموع پیام‌ها</td><td><b>" + total + "</b></td></tr><tr><td>👤 پیام‌های شما</td><td><b>" + user + "</b></td></tr><tr><td>🤖 پاسخ‌های دستیار</td><td><b>" + assistant + "</b></td></tr></table>",
+    "<h2>🗓️ بازه فعالیت</h2>",
+    "<table bordered striped><tr><td>⏮️ اولین پیام ثبت‌شده</td><td>" + first + "</td></tr><tr><td>⏭️ آخرین پیام ثبت‌شده</td><td>" + last + "</td></tr></table>",
+    "<footer>🛡️ حریم خصوصی: این آمار فقط متعلق به حساب فعلی است و نمایانگر فعالیت شما در کل تلگرام نیست.</footer>",
   ].join("");
 }
 
 export function buildSearchRichHtml(query, matches) {
   const rows = (Array.isArray(matches) ? matches : []).slice(0, 6);
   const body = rows.length
-    ? rows.map((item, index) => "<details><summary>نتیجه " + (index + 1) + " · " + escapeTelegramRichHtml(item.role === "user" ? "پیام شما" : "پاسخ EL_AI") + "</summary><p>" + escapeTelegramRichHtml(item.excerpt) + "</p><footer>" + escapeTelegramRichHtml(item.timestamp) + "</footer></details>").join("")
-    : "<p>در پیام‌های آرشیو شخصی موردی پیدا نشد.</p>";
-  return "<h1>⌕ نتایج جست‌وجو</h1><p>عبارت جست‌وجو: <b>" + escapeTelegramRichHtml(query) + "</b></p>" + body + "<footer>فقط آرشیو خصوصی همین حساب جست‌وجو شده است.</footer>";
+    ? rows.map((item, index) => "<details><summary>🔎 نتیجه " + (index + 1) + " · " + escapeTelegramRichHtml(item.role === "user" ? "پیام شما" : "پاسخ EL_AI") + "</summary><p>" + escapeTelegramRichHtml(item.excerpt) + "</p><footer>🕒 " + escapeTelegramRichHtml(item.timestamp) + "</footer></details>").join("")
+    : "<blockquote>📭 نتیجه‌ای پیدا نشد. عبارت دیگری را امتحان کن یا ابتدا فعال‌بودن آرشیو شخصی را بررسی کن.</blockquote>";
+  return [
+    "<h1>🔎 جست‌وجوی آرشیو</h1>",
+    "<p>عبارت جست‌وجو: <b>" + escapeTelegramRichHtml(query) + "</b></p>",
+    "<blockquote>📌 " + rows.length + " نتیجه از آرشیو خصوصی همین حساب نمایش داده می‌شود.</blockquote>",
+    body,
+    "<footer>🔐 فقط پیام‌های آرشیو شخصی شما جست‌وجو شده‌اند؛ هیچ گروه یا حساب دیگری بررسی نشده است.</footer>",
+  ].join("");
 }
 
 export function buildGroupRichHtml(chat, memberCount, adminCount) {
   const rawUsername = typeof chat?.username === "string" ? chat.username.replace(/^@/, "") : "";
   const username = rawUsername ? "@" + escapeTelegramRichHtml(rawUsername) : "عمومی نیست";
+  const countLabel = (value) => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString("en-US") : "در دسترس نیست";
+  const groupType = escapeTelegramRichHtml(chat?.type || "نامشخص");
+  const title = escapeTelegramRichHtml(chat?.title || "بدون عنوان");
   return [
-    "<h1>▦ گزارش گروه یا کانال</h1>",
-    "<p><b>" + escapeTelegramRichHtml(chat?.title || "بدون عنوان") + "</b></p>",
-    "<table bordered striped><tr><td>نوع</td><td>" + escapeTelegramRichHtml(chat?.type || "نامشخص") + "</td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr><tr><td>تعداد اعضا:</td><td>" + safeNumber(memberCount) + "</td></tr><tr><td>تعداد مدیران:</td><td>" + safeNumber(adminCount) + "</td></tr></table>",
-    chat?.description ? "<details><summary>توضیحات</summary><p>" + escapeTelegramRichHtml(chat.description) + "</p></details>" : "",
-    "<footer>فقط اطلاعات عمومی فعلی گروه/کانال نشان داده می‌شود. حساب‌های شخصی و تاریخچه نام‌های قبلی افراد جست‌وجو نمی‌شوند؛ فهرست اعضا یا اطلاعات خصوصی آن‌ها نمایش داده نمی‌شود.</footer>",
+    "<h1>🏘️ گزارش گروه یا کانال</h1>",
+    "<blockquote>📡 اطلاعات فعلی و مجاز مقصد تلگرامی</blockquote>",
+    "<h2>🪪 مشخصات مقصد</h2>",
+    "<p><b>" + title + "</b></p>",
+    "<table bordered striped><tr><td>🧩 نوع گفتگو</td><td>" + groupType + "</td></tr><tr><td>🔗 نام کاربری</td><td>" + username + "</td></tr><tr><td>🆔 شناسه مقصد</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr></table>",
+    "<h2>👥 آمار اعضا</h2>",
+    "<table bordered striped><tr><td>👤 تعداد اعضا</td><td><b>" + countLabel(memberCount) + "</b></td></tr><tr><td>🛡️ تعداد مدیران</td><td><b>" + countLabel(adminCount) + "</b></td></tr></table>",
+    chat?.description ? "<h2>📝 توضیحات</h2><p>" + escapeTelegramRichHtml(chat.description) + "</p>" : "",
+    "<footer>🔒 فقط اطلاعات عمومی فعلی و آمار مجاز نمایش داده می‌شود. فهرست اعضا، حساب‌های شخصی و تاریخچه نام‌های قبلی افراد بررسی نمی‌شود.</footer>",
   ].join("");
 }
 
 export function buildStickerRichHtml(sticker, stickerSet) {
+  const format = sticker?.isVideo ? "🎬 ویدئویی" : sticker?.isAnimated ? "✨ متحرک" : "🖼️ ثابت";
+  const dimensions = sticker?.width && sticker?.height
+    ? safeNumber(sticker.width) + " × " + safeNumber(sticker.height) + " px"
+    : "نامشخص";
   return [
-    "<h1>✦ مشخصات استیکر</h1>",
-    "<table bordered striped><tr><td>ایموجی</td><td>" + escapeTelegramRichHtml(sticker?.emoji || "ثبت نشده") + "</td></tr><tr><td>ابعاد</td><td>" + (sticker?.width && sticker?.height ? safeNumber(sticker.width) + " × " + safeNumber(sticker.height) : "نامشخص") + "</td></tr><tr><td>قالب</td><td>" + (sticker?.isVideo ? "ویدئویی" : sticker?.isAnimated ? "متحرک" : "ثابت") + "</td></tr><tr><td>بسته</td><td>" + escapeTelegramRichHtml(sticker?.setName || "بدون بسته") + "</td></tr></table>",
-    stickerSet ? "<details><summary>جزئیات بسته</summary><p>عنوان: " + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</p><p>تعداد استیکرهای بسته: " + safeNumber(stickerSet.count) + "</p></details>" : "",
-    "<footer>شناسه فایل و اطلاعات سازنده نمایش داده نمی‌شود.</footer>",
+    "<h1>🎨 مشخصات استیکر</h1>",
+    "<blockquote>✨ جزئیات فایل استیکر ارسالی</blockquote>",
+    "<table bordered striped><tr><td>😀 ایموجی</td><td><b>" + escapeTelegramRichHtml(sticker?.emoji || "ثبت نشده") + "</b></td></tr><tr><td>📐 ابعاد</td><td>" + dimensions + "</td></tr><tr><td>🎞️ قالب</td><td>" + format + "</td></tr><tr><td>📦 بسته</td><td>" + escapeTelegramRichHtml(sticker?.setName || "بدون بسته") + "</td></tr></table>",
+    stickerSet ? "<h2>📚 اطلاعات بسته</h2><table bordered striped><tr><td>عنوان بسته</td><td>" + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</td></tr><tr><td>تعداد استیکرها</td><td><b>" + safeNumber(stickerSet.count) + "</b></td></tr></table>" : "<blockquote>ℹ️ اطلاعات بسته استیکر در دسترس نبود یا این استیکر به بسته عمومی متصل نیست.</blockquote>",
+    "<footer>🛡️ شناسه داخلی فایل و اطلاعات خصوصی سازنده نمایش داده نمی‌شود.</footer>",
   ].join("");
 }
 
