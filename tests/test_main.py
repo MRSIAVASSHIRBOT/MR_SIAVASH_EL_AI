@@ -3319,3 +3319,80 @@ def test_taskplanaccept_does_not_record_acceptance_without_terminal_evidence(tmp
     current = store.get_for_user(plan.plan_id, 123, now=101)
     assert current is not None
     assert current.criterion_reviews == ()
+
+
+
+def test_capability_catalogue_is_bounded_canonical_and_domain_filterable():
+    from el_ai.capabilities import (
+        CAPABILITY_DOMAINS,
+        format_capability_catalogue,
+        list_capabilities,
+    )
+
+    canonical = list_capabilities(include_aliases=False)
+    assert len(canonical) == 59
+    assert all(item.alias_of is None for item in canonical)
+    assert set(item.domain for item in canonical) == set(CAPABILITY_DOMAINS)
+
+    agent = format_capability_catalogue(
+        include_aliases=False,
+        domain="agent",
+        max_chars=3_800,
+    )
+    assert "دامنه: agent" in agent
+    assert "تحلیل ساختاریافتهٔ هدف و قصد" in agent
+    assert "مجوز ابزار یا امکان اجرای عملیات نیست" in agent
+    assert len(agent) <= 3_800
+
+    all_items = format_capability_catalogue(
+        include_aliases=False,
+        max_chars=3_800,
+    )
+    assert "تعداد موارد: 59" in all_items
+    assert "برنامه‌ریزی‌شده" in all_items
+    assert len(all_items) <= 3_800
+
+    with pytest.raises(ValueError, match="Unknown capability domain"):
+        list_capabilities(domain="not-a-domain")
+
+
+def test_capabilities_command_is_local_owner_read_only_and_needs_no_hub():
+    from el_ai.main import BRIDGE_OWNER_COMMANDS, OWNER_HUB_COMMANDS, OWNER_BOT_COMMANDS
+
+    all_items = asyncio.run(_owner_hub_command(
+        "/capabilities",
+        telegram_user_id=123,
+        update_id=950,
+        hub=None,
+        settings=_settings(enabled=False),
+    ))
+    agent_items = asyncio.run(_owner_hub_command(
+        "/capabilities agent",
+        telegram_user_id=123,
+        update_id=951,
+        hub=None,
+        settings=_settings(enabled=False),
+    ))
+    domains = asyncio.run(_owner_hub_command(
+        "/capabilities domains",
+        telegram_user_id=123,
+        update_id=952,
+        hub=None,
+        settings=_settings(enabled=False),
+    ))
+    invalid = asyncio.run(_owner_hub_command(
+        "/capabilities private-secrets",
+        telegram_user_id=123,
+        update_id=953,
+        hub=None,
+        settings=_settings(enabled=False),
+    ))
+
+    assert "تعداد موارد: 59" in all_items
+    assert "دامنه: agent" in agent_items
+    assert "مجوز ابزار یا امکان اجرای عملیات نیست" in agent_items
+    assert "agent" in domains
+    assert "دامنه نامعتبر" in invalid
+    assert "/capabilities" in OWNER_HUB_COMMANDS
+    assert "/capabilities" not in BRIDGE_OWNER_COMMANDS
+    assert "capabilities" in {item["command"] for item in OWNER_BOT_COMMANDS}

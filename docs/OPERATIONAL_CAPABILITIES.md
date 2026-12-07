@@ -20,3 +20,10 @@ EL_AI is the conversation and Telegram transport layer. It should apply the user
 - Telegram transport never bypasses Hub policy for private execution.
 - Completion messages reflect the actual Hub task outcome and evidence.
 - Handle duplicate updates, timeout, lost connection, unavailable Gateway/Hub, revoked grant, malformed result and retry races.
+
+
+## Capability discovery
+
+The owner-only local command `/capabilities [DOMAIN|all|domains]` displays the EL_AI capability registry without contacting HUB. It lists canonical catalogue entries and their declared state (`implemented`, `configured`, `partial`, or `planned`), supports domain filtering, and is bounded to 3,800 characters. Alias entries are omitted from this user-facing view to avoid duplicate capabilities.
+
+This command is informational only. A catalogue status is not a runtime health check, permission grant or executable tool. The separate `/tools` command reads the actual non-secret HUB tool registry through `tools:read`; tool execution remains subject to HUB-side grants, policy, budget, approval and audit. `/capabilities` is local-runtime-only and is deliberately excluded from the Cloudflare Bridge allowlist.
