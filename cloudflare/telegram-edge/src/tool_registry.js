@@ -55,7 +55,7 @@ const TOOLS = Object.freeze([
     effects: "none",
   },
   {
-    id: "wikipedia.search",
+    id: "wikipedia.curated_lookup",
     title: "پژوهش مقدماتی ویکی‌پدیا",
     description: "بازیابی فقط‌خواندنی مقاله از فهرست موضوع‌های آموزشی منتخب و پیوند منبع",
     kind: "external_read",
@@ -83,15 +83,15 @@ function tokenizeExpression(expression) {
   if (typeof expression !== "string" || !expression.trim() || expression.length > MAX_EXPRESSION_CHARS) {
     throw new ToolRegistryError("calculator_input_invalid");
   }
-  const compact = expression.replace(/\s+/g, "");
-  const matcher = /(?:\d+(?:\.\d+)?|\.\d+|[()+\-*/%])/y;
+  const normalized = expression.trim();
+  const matcher = /\s*(\d+(?:\.\d+)?|\.\d+|[()+\-*/%])/y;
   const tokens = [];
   let cursor = 0;
-  while (cursor < compact.length) {
+  while (cursor < normalized.length) {
     matcher.lastIndex = cursor;
-    const match = matcher.exec(compact);
+    const match = matcher.exec(normalized);
     if (!match) throw new ToolRegistryError("calculator_syntax_invalid");
-    tokens.push(match[0]);
+    tokens.push(match[1]);
     cursor = matcher.lastIndex;
     if (tokens.length > MAX_EXPRESSION_TOKENS) {
       throw new ToolRegistryError("calculator_complexity_limit");
@@ -281,7 +281,7 @@ export async function executeRegisteredTool(toolId, input, options = {}) {
         top_level_keys: rootType === "object" ? Object.keys(parsed).length : 0,
       };
     }
-    case "wikipedia.search":
+    case "wikipedia.curated_lookup":
       return searchWikipedia(input, options.fetchImpl || globalThis.fetch);
     default:
       throw new ToolRegistryError("tool_not_registered");
