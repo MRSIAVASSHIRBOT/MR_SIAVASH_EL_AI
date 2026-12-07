@@ -703,6 +703,7 @@ async def _owner_hub_command(
                 catalog.get("contract_version") != "telegram_model_catalog.v1"
                 or not isinstance(models, list)
                 or len(models) > 50
+                or type(catalog.get("count")) is not int
                 or catalog.get("count") != len(models)
                 or catalog.get("health_probes_performed") is not False
                 or catalog.get("inference_started") is not False
@@ -728,6 +729,8 @@ async def _owner_hub_command(
                     not isinstance(provider, str) or not provider or len(provider) > 64
                     or not isinstance(model, str) or not model or len(model) > 128
                     or not isinstance(capabilities, dict)
+                    or set(capabilities) != {"text", "vision", "audio", "tool_calling"}
+                    or not all(type(value) is bool for value in capabilities.values())
                     or not isinstance(local, bool)
                     or isinstance(priority, bool) or not isinstance(priority, int)
                     or not isinstance(available, bool)
@@ -743,11 +746,6 @@ async def _owner_hub_command(
                     label for key, label in capability_labels.items()
                     if capabilities.get(key) is True
                 ]
-                if any(
-                    key in capabilities and not isinstance(capabilities.get(key), bool)
-                    for key in capability_labels
-                ):
-                    continue
                 location = "محلی" if local else "راه‌دور"
                 status = "فعال طبق پیکربندی" if available else "ثبت‌شده، اما غیرفعال"
                 lines.append(
