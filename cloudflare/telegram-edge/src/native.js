@@ -816,9 +816,8 @@ function containsIntentTerm(text, term) {
   if (!/^[\x00-\x7f]+$/.test(normalized) || normalized.includes(" ")) {
     return text.includes(normalized);
   }
-  const escaped = normalized.replace(/[\\^$.*+?()|[\]{}]/g, "\\async function handleModelCommand(env, message, deps, nowSeconds) {
-");
-  return new RegExp("(^|[^a-z0-9_])" + escaped + "([^a-z0-9_]|$)", "i").test(text);
+  // These allowlisted ASCII terms contain only words and spaces, so no regex escaping is needed.
+  return new RegExp("(^|[^a-z0-9_])" + normalized + "([^a-z0-9_]|$)", "i").test(text);
 }
 
 export function analyzeNativeIntent(goal) {
