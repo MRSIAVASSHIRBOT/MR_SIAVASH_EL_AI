@@ -2068,10 +2068,13 @@ async function handleTranslateCommand(env, message, deps, nowMs) {
   const source = body.slice(separator + 1).trim();
   if (
     !target || target.length > 48 ||
-    /[\\u0000-\\u001f\\u007f]/.test(target) ||
-    !source || source.length > MAX_MESSAGE_CHARS
+    [...target].some(character => {
+      const code = character.codePointAt(0);
+      return code < 32 || code === 127;
+    }) ||
+    !source || source.length > 1_800
   ) {
-    await reply(env, message.chatId, "زبان مقصد باید حداکثر ۴۸ نویسه و متن ورودی حداکثر ۲۰۰۰ نویسه باشد.", deps);
+    await reply(env, message.chatId, "زبان مقصد باید حداکثر ۴۸ نویسه و متن ورودی حداکثر ۱۸۰۰ نویسه باشد.", deps);
     return { status: "invalid_translation_request" };
   }
   return runNativeTextOperation(
@@ -2086,8 +2089,8 @@ async function handleTranslateCommand(env, message, deps, nowMs) {
 
 async function handleSummarizeCommand(env, message, deps, nowMs) {
   const source = commandArgumentText(message.text);
-  if (!source || source.length > MAX_MESSAGE_CHARS) {
-    await reply(env, message.chatId, "روش استفاده: /summarize متن برای خلاصه‌سازی (حداکثر ۲۰۰۰ نویسه)", deps);
+  if (!source || source.length > 1_800) {
+    await reply(env, message.chatId, "روش استفاده: /summarize متن برای خلاصه‌سازی (حداکثر ۱۸۰۰ نویسه)", deps);
     return { status: "invalid_summary_request" };
   }
   return runNativeTextOperation(
