@@ -2069,7 +2069,7 @@ async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
       "",
       ...listRegisteredTools().map(tool => `• ${tool.id} — ${tool.title} [${tool.effects}]`),
       "",
-      "/research fa | موضوع — جست‌وجوی مقدماتی در ویکی‌پدیای فارسی",
+      "/research fa | python — بازیابی مقاله از فهرست موضوع‌های منتخب",
       "/calc 12 * (3 + 4) — محاسبهٔ قطعی",
       "/textstats متن — شمارش متن",
       "/jsoncheck JSON — اعتبارسنجی ساختار JSON",
@@ -2441,7 +2441,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /intent، /translate، /summarize، /research، /tools-local، /calc، /textstats، /jsoncheck، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/research fa | موضوع — پژوهش مقدماتی ویکی‌پدیا\n/tools-local — فهرست ابزارهای مجاز\n/calc 12 * (3 + 4) — محاسبهٔ قطعی\n/textstats متن — تحلیل ساختاری متن\n/jsoncheck JSON — اعتبارسنجی JSON\n/analyze — تحلیل فایل پیوست (نیازمند اتصال محلی EL_AI)\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /intent، /translate، /summarize، /research، /tools-local، /calc، /textstats، /jsoncheck، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/research fa | python — پژوهش مقدماتی از موضوع‌های منتخب\n/tools-local — فهرست ابزارهای مجاز\n/calc 12 * (3 + 4) — محاسبهٔ قطعی\n/textstats متن — تحلیل ساختاری متن\n/jsoncheck JSON — اعتبارسنجی JSON\n/analyze — تحلیل فایل پیوست (نیازمند اتصال محلی EL_AI)\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
