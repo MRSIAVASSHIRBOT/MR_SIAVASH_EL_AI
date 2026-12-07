@@ -32,3 +32,12 @@ This command is informational only. A catalogue status is not a runtime health c
 ## Model/provider discovery
 
 The owner-only local `/models` command reads the configured Hub model/provider catalogue through the paired client's independent `models:read` scope. It displays non-secret provider/model identifiers, declared capabilities, local/remote classification, priority and configuration availability. It does not probe health, select or persist a model, start inference, invoke tools or create tasks. The default pairing remains `status:read`; existing paired clients must receive `models:read` through an explicit owner scope update. This command is excluded from the Cloudflare Bridge allowlist. See [the Telegram model catalogue contract](../telegram/model-catalog.md).
+
+
+## Specialist Agent discovery and bounded local execution
+
+The owner-only local `/agents` command reads only the server-reviewed specialist catalogue through the independent `agents:read` scope. It exposes metadata, not internal instructions or execution authority.
+
+The local `/agentrun GOAL` command requires `agents:run` and invokes HUB's bounded local-only orchestrator. It is capped at three turns, 30 seconds, 1,536 aggregate output tokens and the pure `text.echo` tool. No arbitrary tool, task submission, device action, publishing, remote fallback or external side effect is available through this command.
+
+Private memory/knowledge retrieval is disabled by default. The explicit `/agentrun context GOAL` form requires a second, independent `context:assemble` grant. A token with `agents:run` alone cannot read private memory or knowledge. These commands remain local polling only and are excluded from the Cloudflare Bridge allowlist.
