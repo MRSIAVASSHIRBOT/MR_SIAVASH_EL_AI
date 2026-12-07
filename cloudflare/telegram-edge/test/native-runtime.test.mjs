@@ -38,6 +38,8 @@ class MemoryD1 {
     this.historyPrefs = new Map();
     this.rates = new Map();
     this.conversationReads = 0;
+    this.ownerPreferences = new Map();
+    this.preferenceReads = 0;
     this.modelPreferences = new Map();
     this.memoryItems = [];
     this.sessions = new Map([["default", { session_id: "default", name: "گفت‌وگوی اصلی", created_at: 0, updated_at: 0 }]]);
@@ -97,6 +99,12 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("FROM native_owner_preferences")) {
+          db.preferenceReads += 1;
+          const [scope] = this.values;
+          const row = db.ownerPreferences.get(scope);
+          return row ? { response_style: row.response_style } : null;
+        }
         if (sql.includes("FROM native_tool_audit")) {
           return db.toolAudits[0] ? { ...db.toolAudits[0] } : null;
         }
@@ -165,6 +173,11 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_owner_preferences")) {
+          const [owner_scope, response_style, updated_at] = this.values;
+          db.ownerPreferences.set(owner_scope, { owner_scope, response_style, updated_at });
+          return { meta: { changes: 1 } };
+        }
         if (sql.includes("INSERT INTO native_tool_audit")) {
           const [owner_scope, update_id, tool_id, status, duration_ms, created_at] = this.values;
           const existing = db.toolAudits.find(item => item.owner_scope === owner_scope && item.update_id === update_id);
@@ -1854,4 +1867,112 @@ test("rich search, group and sticker reports escape content and distinguish unav
   assert.match(sticker, /🎨 مشخصات استیکر/);
   assert.match(sticker, /✨ متحرک/);
   assert.match(sticker, /📚 اطلاعات بسته/);
+});
+
+test("owner response style uses only fixed instructions and preserves owner memory context", () => {
+  const balanced = buildAiMessages([], "question", "saved facts", "balanced");
+  const concise = buildAiMessages([], "question", "saved facts", "concise");
+  const technical = buildAiMessages([], "question", "saved facts", "technical");
+  const unknown = buildAiMessages([], "question", "saved facts", "free-form prompt");
+  const publicBaseline = buildAiMessages([], "question");
+  assert.match(balanced[2].content, /natural, calm, and helpful tone/);
+  assert.match(concise[2].content, /Prefer concise and direct answers/);
+  assert.match(technical[2].content, /explain unfamiliar technical terms/);
+  assert.equal(unknown[2].content, balanced[2].content);
+  assert.equal(publicBaseline.length, 2);
+  assert.equal(publicBaseline[0].content, balanced[0].content);
+  assert.equal(balanced[1].content.includes("saved facts"), true);
+});
+
+test("owner can inspect, update, and reset the persisted response persona", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  const env = environment(db);
+  const deps = {
+    now: () => 1_800_000_000_000,
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async () => { throw new Error("persona commands must not call AI"); },
+  };
+
+  const initial = await handleNativeTelegramUpdate(env, update("/persona"), deps);
+  assert.equal(initial.status, "persona_shown");
+  assert.match(sent.at(-1), /balanced/);
+
+  const changed = await handleNativeTelegramUpdate(env, update("/persona concise"), deps);
+  assert.equal(changed.status, "persona_updated");
+  assert.deepEqual(db.ownerPreferences.get("owner"), {
+    owner_scope: "owner",
+    response_style: "concise",
+    updated_at: 1_800_000_000,
+  });
+
+  const shown = await handleNativeTelegramUpdate(env, update("/persona"), deps);
+  assert.equal(shown.status, "persona_shown");
+  assert.match(sent.at(-1), /concise/);
+
+  const reset = await handleNativeTelegramUpdate(env, update("/persona reset"), deps);
+  assert.equal(reset.status, "persona_updated");
+  assert.equal(db.ownerPreferences.get("owner").response_style, "balanced");
+
+  const invalid = await handleNativeTelegramUpdate(env, update("/persona concise extra"), deps);
+  assert.equal(invalid.status, "persona_invalid");
+  assert.equal(db.ownerPreferences.get("owner").response_style, "balanced");
+});
+
+test("owner AI requests use the stored persona while public requests keep the baseline prompt", async () => {
+  const db = new MemoryD1();
+  const env = environment(db);
+  const sent = [];
+  let ownerMessages;
+  let publicMessages;
+  const deps = {
+    now: () => 1_800_000_000_000,
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async (_env, _model, input) => {
+      if (!ownerMessages) ownerMessages = input.messages;
+      else publicMessages = input.messages;
+      return { response: "پاسخ آزمایشی" };
+    },
+  };
+
+  await handleNativeTelegramUpdate(env, update("/persona technical"), deps);
+  const ownerResult = await handleNativeTelegramUpdate(env, update("توضیح فنی بده"), deps);
+  assert.equal(ownerResult.status, "replied");
+  assert.ok(ownerMessages.some(item => item.role === "system" && /explain unfamiliar technical terms/.test(item.content)));
+  assert.equal(db.preferenceReads, 1);
+
+  const publicUpdate = {
+    update_id: 902,
+    message: {
+      text: "سلام عمومی",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  };
+  const publicResult = await handleNativeTelegramUpdate(env, publicUpdate, deps);
+  assert.equal(publicResult.status, "replied");
+  assert.equal(publicMessages.length, 2);
+  assert.equal(publicMessages[0].content, ownerMessages[0].content);
+  assert.equal(db.preferenceReads, 1);
+});
+
+test("non-owners cannot inspect or change owner response preferences", async () => {
+  const db = new MemoryD1();
+  const env = environment(db);
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(env, {
+    update_id: 903,
+    message: {
+      text: "/persona concise",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+    },
+  }, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  });
+
+  assert.equal(result.status, "owner_only");
+  assert.equal(db.preferenceReads, 0);
+  assert.equal(db.ownerPreferences.size, 0);
+  assert.match(sent[0], /فقط برای مالک/);
 });
