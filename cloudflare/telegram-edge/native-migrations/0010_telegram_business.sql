@@ -18,7 +18,7 @@ CREATE INDEX IF NOT EXISTS idx_native_business_connections_owner
 CREATE TABLE IF NOT EXISTS native_business_auto_reply_preferences (
     owner_scope TEXT PRIMARY KEY NOT NULL CHECK (owner_scope = 'owner'),
     enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
-    reply_ciphertext TEXT CHECK (reply_ciphertext IS NULL OR length(reply_ciphertext) <= 12000),
+    reply_ciphertext TEXT CHECK (reply_ciphertext IS NULL OR length(reply_ciphertext) <= 24000),
     cooldown_seconds INTEGER NOT NULL DEFAULT 14400 CHECK (
         typeof(cooldown_seconds) = 'integer' AND cooldown_seconds BETWEEN 3600 AND 86400
     ),
