@@ -13,7 +13,7 @@ import {
   handleNativeTelegramUpdate,
   parseNativeCommand,
 } from "../src/native.js";
-import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml } from "../src/telegram_presentation.js";
+import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml } from "../src/telegram_presentation.js";
 
 const OWNER_ID = 123456789;
 const CHAT_ID = 123456789;
@@ -1803,4 +1803,46 @@ test("public users cannot invoke the owner's native intent preview", async () =>
   assert.equal(result.status, "owner_only");
   assert.match(sent[0], /فقط برای مالک/);
   assert.equal(db.rates.size, 0);
+});
+
+
+test("rich profile and stats reports use clear visual hierarchy and preserve privacy state", () => {
+  const profile = buildProfileRichHtml(
+    { firstName: "<script>alert(1)</script>", username: "safe_user", id: 42, languageCode: "fa" },
+    { total_messages: 8, user_messages: 4, assistant_messages: 4, first_message_at: 1, last_message_at: 2 },
+    true,
+  );
+  assert.match(profile, /👤 پروفایل کاربری/);
+  assert.match(profile, /&lt;script&gt;/);
+  assert.match(profile, /🟢 تاریخچه شخصی فعال است/);
+  assert.doesNotMatch(profile, /<script>/);
+
+  const disabled = buildProfileRichHtml({ id: 42 }, null, false);
+  assert.match(disabled, /🔒 آرشیو این حساب خاموش است/);
+  assert.match(disabled, /\/history on/);
+
+  const stats = buildStatsRichHtml({ total_messages: 8, user_messages: 4, assistant_messages: 4 }, true);
+  assert.match(stats, /📊 گزارش فعالیت/);
+  assert.match(stats, /💬 مجموع پیام‌ها/);
+  assert.match(stats, /🛡️ حریم خصوصی/);
+});
+
+test("rich search, group and sticker reports escape content and distinguish unavailable data", () => {
+  const search = buildSearchRichHtml("<img src=x>", [
+    { role: "user", excerpt: "<b>hello</b>", timestamp: "2026-12-07" },
+  ]);
+  assert.match(search, /🔎 جست‌وجوی آرشیو/);
+  assert.match(search, /&lt;img src=x&gt;/);
+  assert.match(search, /&lt;b&gt;hello&lt;\/b&gt;/);
+  assert.doesNotMatch(search, /<img|<b>/);
+
+  const group = buildGroupRichHtml({ id: -1001, title: "Test", type: "supergroup" }, null, null);
+  assert.match(group, /🏘️ گزارش گروه یا کانال/);
+  assert.match(group, /در دسترس نیست/);
+  assert.doesNotMatch(group, /تعداد اعضا<\/td><td><b>0/);
+
+  const sticker = buildStickerRichHtml({ emoji: "✨", width: 512, height: 512, isAnimated: true, setName: "sample" }, { title: "Pack", count: 12 });
+  assert.match(sticker, /🎨 مشخصات استیکر/);
+  assert.match(sticker, /✨ متحرک/);
+  assert.match(sticker, /📚 اطلاعات بسته/);
 });
