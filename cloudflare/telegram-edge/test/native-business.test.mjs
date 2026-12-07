@@ -279,6 +279,7 @@ function dependencies(currentConnection, calls = [], ownerReplies = [], runAI = 
       calls.push({ method, params });
       if (method === "getBusinessConnection") return currentConnection;
       if (method === "sendMessage") return { message_id: 900 };
+      if (method === "readBusinessMessage" || method === "sendSticker") return true;
       if (method === "setBusinessAccountBio" || method === "setBusinessAccountName") return true;
       throw new Error("unexpected Telegram method: " + method);
     },
