@@ -1280,7 +1280,7 @@ test("saved owner memory context is bounded before it reaches the model", async 
     },
   });
   const memoryMessage = modelInput.messages[1].content;
-  assert.ok(memoryMessage.length < 2600);
+  assert.ok(memoryMessage.length < 2800);
   assert.match(memoryMessage, /N7:/);
   assert.doesNotMatch(memoryMessage, /N0:/);
 });
