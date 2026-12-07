@@ -74,6 +74,7 @@ class MessageRouter:
                 "\n/pair CODE — اتصال امن به Hub"
                 "\n/hub — وضعیت اتصال"
                 "\n/tools — کاتالوگ فقط‌خواندنی ابزارهای ثبت‌شده در Hub"
+                "\n/models — فهرست فقط‌خواندنی مدل‌ها و ارائه‌دهندگان پیکربندی‌شده در Hub"
                 "\n/tasks [STATUS] [CURSOR] — فهرست صفحه‌بندی‌شده وظایف این ربات"
                 "\n/note TAGS | CONTENT — ذخیره یادداشت خصوصی در Hub"
                 "\n/notes [LIMIT] — فهرست یادداشت‌های خصوصی"
