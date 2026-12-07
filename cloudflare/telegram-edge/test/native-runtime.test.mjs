@@ -392,9 +392,14 @@ test("public and owner dashboard widgets fit Telegram limits and keep private sh
     assert.equal(html.includes('data-action="owner"'), isOwner);
     assert.equal(html.includes("فضای اختصاصی مالک"), isOwner);
   }
-  assert.match(buildDashboardFallbackHtml(false), /ابزارهای عمومی/);
-  assert.doesNotMatch(buildDashboardFallbackHtml(false), /فضای اختصاصی مالک/);
-  assert.match(buildDashboardFallbackHtml(true), /فضای اختصاصی مالک/);
+  const publicFallback = buildDashboardFallbackHtml(false);
+  const ownerFallback = buildDashboardFallbackHtml(true);
+  assert.match(publicFallback, /ابزارهای عمومی/);
+  assert.match(publicFallback, /🚀 مرکز فرمان هوشمند/);
+  assert.match(publicFallback, /<code>\/history on<\/code>/);
+  assert.doesNotMatch(publicFallback, /فضای اختصاصی مالک|<code>\/task<\/code>/);
+  assert.match(ownerFallback, /⚙️ فضای اختصاصی مالک/);
+  assert.match(ownerFallback, /<code>\/task<\/code>/);
 });
 
 test("Persian guide pages explain public and owner commands without exposing private help", () => {
@@ -405,6 +410,10 @@ test("Persian guide pages explain public and owner commands without exposing pri
   const ownerTools = buildGuideRichHtml("tools", true);
   const blockedOwnerPage = buildGuideRichHtml("work", false);
   assert.match(start, /شروع در سه قدم/);
+  assert.match(start, /🚀 از این صفحه شروع کن/);
+  assert.match(publicGuide, /🌍 فرمان‌هایی که برای استفاده عمومی/);
+  assert.match(privacy, /🛡️ انتخاب‌های ذخیره‌سازی/);
+  assert.match(ownerWork, /📌 مدیریت وظایف/);
   assert.match(publicGuide, /\/gpinfo @group/);
   assert.match(publicGuide, /\/number/);
   assert.doesNotMatch(publicGuide, /\/task عنوان/);
