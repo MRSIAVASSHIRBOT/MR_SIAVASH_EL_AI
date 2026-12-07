@@ -314,7 +314,7 @@ def test_encrypted_state_rejects_wrong_installation_key(tmp_path):
     _conversation_store(path).enable(123)
 
     with pytest.raises(ConversationError, match="authentication"):
-        _conversation_store(path, key=b"wrong-conversation-key-32-bytes!!").load()
+        _conversation_store(path, key=b"x" * 32).load()
 
 
 def test_keyring_failure_never_falls_back_to_plaintext(tmp_path):
