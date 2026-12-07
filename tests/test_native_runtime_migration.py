@@ -401,7 +401,7 @@ def test_tool_audit_is_scoped_and_never_stores_queries_or_results():
 
         database.execute(
             "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
-            ("owner", 601, "wikipedia.search", "succeeded", 42, 100),
+            ("owner", 601, "wikipedia.curated_lookup", "succeeded", 42, 100),
         )
         database.execute(
             "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
@@ -409,12 +409,12 @@ def test_tool_audit_is_scoped_and_never_stores_queries_or_results():
         )
         assert database.execute(
             "SELECT tool_id, status FROM native_tool_audit WHERE owner_scope = 'owner'"
-        ).fetchone() == ("wikipedia.search", "succeeded")
+        ).fetchone() == ("wikipedia.curated_lookup", "succeeded")
 
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
                 "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
-                ("other", 603, "wikipedia.search", "succeeded", 1, 102),
+                ("other", 603, "wikipedia.curated_lookup", "succeeded", 1, 102),
             )
         with pytest.raises(sqlite3.IntegrityError):
             database.execute(
