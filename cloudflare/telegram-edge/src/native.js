@@ -2285,7 +2285,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /intent، /translate، /summarize، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /intent، /translate، /summarize، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/analyze — تحلیل فایل پیوست (نیازمند اتصال محلی EL_AI)\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
