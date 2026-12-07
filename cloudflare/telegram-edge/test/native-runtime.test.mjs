@@ -631,7 +631,7 @@ test("local tool registry exposes only allowlisted tools and deterministic calcu
   });
   assert.equal(listed.status, "tool_registry_listed");
   assert.match(sent[0], /telegram_tools.v1/);
-  assert.match(sent[0], /wikipedia.search/);
+  assert.match(sent[0], /wikipedia.curated_lookup/);
   assert.match(sent[0], /هیچ ابزار تغییردهندهٔ وضعیت/);
 
   const calculated = await handleNativeTelegramUpdate(environment(db), update("/calc 12 * (3 + 4)"), {
@@ -673,7 +673,7 @@ test("research command returns source links and audits no search text", async ()
   assert.equal(requested.options.redirect, "error");
   assert.ok(sent[0].includes("تعریف و پیشینه"));
   assert.ok(sent[0].includes("https://fa.wikipedia.org/wiki/هوش_مصنوعی"));
-  assert.equal(db.toolAudits[0].tool_id, "wikipedia.search");
+  assert.equal(db.toolAudits[0].tool_id, "wikipedia.curated_lookup");
   assert.equal(db.toolAudits[0].status, "succeeded");
   assert.equal(JSON.stringify(db.toolAudits).includes("artificial_intelligence"), false);
 });
