@@ -27,3 +27,8 @@ EL_AI is the conversation and Telegram transport layer. It should apply the user
 The owner-only local command `/capabilities [DOMAIN|all|domains]` displays the EL_AI capability registry without contacting HUB. It lists canonical catalogue entries and their declared state (`implemented`, `configured`, `partial`, or `planned`), supports domain filtering, and is bounded to 3,800 characters. Alias entries are omitted from this user-facing view to avoid duplicate capabilities.
 
 This command is informational only. A catalogue status is not a runtime health check, permission grant or executable tool. The separate `/tools` command reads the actual non-secret HUB tool registry through `tools:read`; tool execution remains subject to HUB-side grants, policy, budget, approval and audit. `/capabilities` is local-runtime-only and is deliberately excluded from the Cloudflare Bridge allowlist.
+
+
+## Model/provider discovery
+
+The owner-only local `/models` command reads the configured Hub model/provider catalogue through the paired client's independent `models:read` scope. It displays non-secret provider/model identifiers, declared capabilities, local/remote classification, priority and configuration availability. It does not probe health, select or persist a model, start inference, invoke tools or create tasks. The default pairing remains `status:read`; existing paired clients must receive `models:read` through an explicit owner scope update. This command is excluded from the Cloudflare Bridge allowlist. See [the Telegram model catalogue contract](../telegram/model-catalog.md).
