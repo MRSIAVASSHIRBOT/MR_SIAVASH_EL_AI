@@ -225,8 +225,8 @@ def extract_pdf_text(
         )
         if not cleaned.strip():
             continue
-        chunk = f"[صفحهٔ {page_number}]\\n{cleaned.strip()}"
+        chunk = f"[صفحهٔ {page_number}]\n{cleaned.strip()}"
         chunk = chunk[:remaining]
         chunks.append(chunk)
         remaining -= len(chunk) + 2
-    return "\\n\\n".join(chunks), page_count
+    return "\n\n".join(chunks), page_count
