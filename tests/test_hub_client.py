@@ -1891,3 +1891,73 @@ async def test_todo_client_rejects_invalid_input_before_network_io():
         await client.complete_todo(123, "not-a-uuid")
     assert calls == []
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_assemble_context_uses_dedicated_paired_route_and_bounded_payload():
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-test",
+        MemoryStore(),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+    )
+    captured = {}
+
+    async def fake_authorized(method, path, telegram_user_id, payload=None, **kwargs):
+        captured.update({
+            "method": method,
+            "path": path,
+            "telegram_user_id": telegram_user_id,
+            "payload": payload,
+        })
+        return {"passages": [], "passage_count": 0}
+
+    client._authorized = fake_authorized
+    try:
+        result = await client.assemble_context(
+            123,
+            "  پروژه شخصی  ",
+            include_memory=True,
+            include_knowledge=False,
+            knowledge_freshness_policy="owner_reviewed_current_only",
+            memory_types=["semantic"],
+        )
+    finally:
+        await client.close()
+
+    assert result["passage_count"] == 0
+    assert captured == {
+        "method": "POST",
+        "path": "/integrations/telegram/context/assemble",
+        "telegram_user_id": 123,
+        "payload": {
+            "query": "پروژه شخصی",
+            "include_memory": True,
+            "include_knowledge": False,
+            "knowledge_freshness_policy": "owner_reviewed_current_only",
+            "memory_types": ["semantic"],
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_assemble_context_rejects_invalid_filters_before_network():
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-test",
+        MemoryStore(),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+    )
+    try:
+        with pytest.raises(ValueError):
+            await client.assemble_context(123, "valid", memory_types=["semantic", "semantic"])
+        with pytest.raises(ValueError):
+            await client.assemble_context(123, "valid", include_memory=1)
+        with pytest.raises(ValueError):
+            await client.assemble_context(123, " " * 201)
+        with pytest.raises(ValueError):
+            await client.assemble_context(123, "valid", knowledge_freshness_policy=[])
+        with pytest.raises(ValueError):
+            await client.assemble_context(123, "valid", memory_types=[[]])
+    finally:
+        await client.close()
