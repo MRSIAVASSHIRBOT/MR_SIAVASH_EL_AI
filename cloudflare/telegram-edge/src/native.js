@@ -2037,7 +2037,7 @@ function renderRegisteredToolResult(toolId, result) {
     lines = result.valid
       ? ["JSON معتبر است.", `نوع ریشه: ${result.root_type}`, `کلیدهای سطح اول: ${result.top_level_keys}`]
       : ["JSON معتبر نیست؛ محتوا اجرا یا ذخیره نشد."];
-  } else if (toolId === "wikipedia.search") {
+  } else if (toolId === "wikipedia.curated_lookup") {
     lines = [
       `پژوهش مقدماتی ویکی‌پدیا (${result.language})`,
       `موضوع آموزشی: ${result.topic}`,
@@ -2085,7 +2085,7 @@ async function handleRegisteredToolCommand(env, message, deps, nowMs, command) {
     const separator = body.indexOf("|");
     const language = separator > 0 ? body.slice(0, separator).trim().toLowerCase() : "fa";
     const topic = separator > 0 ? body.slice(separator + 1).trim() : body;
-    toolId = "wikipedia.search";
+    toolId = "wikipedia.curated_lookup";
     input = { language, topic };
   } else if (command === "/calc") {
     toolId = "calculator.evaluate";
