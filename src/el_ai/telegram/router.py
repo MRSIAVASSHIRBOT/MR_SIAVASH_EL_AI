@@ -63,7 +63,7 @@ class MessageRouter:
                 else "سلام! به MR_SIAVASH_EL_AI خوش آمدی. برای راهنما /help را بفرست."
             )
         if command == "/help":
-            common = "/start — شروع\n/help — راهنما\n/capabilities [DOMAIN|all|domains] — فهرست قابلیت‌ها و وضعیت آن‌ها\n/models — مدل‌ها و ارائه‌دهندگان پیکربندی‌شدهٔ Hub\nحالت Inline — @نام_ربات متن موردنظر را برای ارسال در هر گفتگو آماده می‌کند\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial [چرخش] [بازتاب] — افکت فضایی صوت؛ /spatial hrtf [چرخش] [ارتفاع] — HRTF مخصوص مالک\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/trivia — مسابقهٔ دانستنی روزانه\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس\n/export — خروجی JSON داده‌های محلی حساب شما"
+            common = "/start — شروع\n/help — راهنما\n/capabilities [DOMAIN|all|domains] — فهرست قابلیت‌ها و وضعیت آن‌ها\nحالت Inline — @نام_ربات متن موردنظر را برای ارسال در هر گفتگو آماده می‌کند\n/draw توضیح تصویر — تولید تصویر با هوش مصنوعی\n/zipinfo — گزارش امن محتوای ZIP\n/pdfcompress — فشرده‌سازی PDF با کپشن فایل\n/ocr و /qr — خواندن متن و QR از تصویر\n/gray /blur /sharpen /rotate — ویرایش محدود تصویر\n/webp — تبدیل GIF متحرک به WebP\n/spatial [چرخش] [بازتاب] — افکت فضایی صوت؛ /spatial hrtf [چرخش] [ارتفاع] — HRTF مخصوص مالک\n/poll پرسش | گزینه ۱ ; گزینه ۲ — نظرسنجی\n/quiz پرسش | پاسخ درست ; گزینه دیگر — آزمون\n/irnid کد ملی — بررسی رقم کنترلی\n/wordle — بازی روزانهٔ کلمهٔ فارسی\n/trivia — مسابقهٔ دانستنی روزانه\n/profile — پروفایل و سطح کاربری\n/achievements — دستاوردها\n/leaderboard — رتبه‌بندی ناشناس\n/export — خروجی JSON داده‌های محلی حساب شما"
             owner_commands = (
                 "\n/owner — وضعیت دسترسی مالک"
                 "\n/preferences — پروفایل شخصی، زبان، سبک پاسخ، اهداف و خروجی گرفتن"
@@ -74,6 +74,7 @@ class MessageRouter:
                 "\n/pair CODE — اتصال امن به Hub"
                 "\n/hub — وضعیت اتصال"
                 "\n/tools — کاتالوگ فقط‌خواندنی ابزارهای ثبت‌شده در Hub"
+                "\n/models — فهرست فقط‌خواندنی مدل‌ها و ارائه‌دهندگان پیکربندی‌شده در Hub"
                 "\n/tasks [STATUS] [CURSOR] — فهرست صفحه‌بندی‌شده وظایف این ربات"
                 "\n/note TAGS | CONTENT — ذخیره یادداشت خصوصی در Hub"
                 "\n/notes [LIMIT] — فهرست یادداشت‌های خصوصی"
