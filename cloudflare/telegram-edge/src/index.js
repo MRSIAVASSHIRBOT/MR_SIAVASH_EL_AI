@@ -1305,7 +1305,7 @@ async function queueTelegramAttachment(env, update, userId, chatId) {
 }
 
 function rewriteHubAliasText(text, canonicalCommand) {
-  const token = text.split(/\\s+/, 1)[0];
+  const token = text.trimStart().split(/\s+/, 1)[0];
   const botSuffix = token.includes("@") ? token.slice(token.indexOf("@")) : "";
   return `${canonicalCommand}${botSuffix}${text.slice(token.length)}`;
 }
