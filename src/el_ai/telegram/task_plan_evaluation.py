@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from el_ai.integrations.hub import HubClient, HubClientError
-from el_ai.telegram.task_plan import TaskPlan
+from el_ai.telegram.task_plan import TaskPlan, TaskPlanCriterionReview
 
 _TASK_STATUSES = frozenset({
     "queued", "running", "waiting_approval", "succeeded",
@@ -72,6 +72,7 @@ class PlanEvidenceReport:
     blocked_steps: int
     steps: tuple[StepEvidence, ...]
     acceptance_criteria: tuple[AcceptanceCriterionEvidence, ...] = ()
+    criterion_reviews: tuple[TaskPlanCriterionReview, ...] = ()
 
     def as_dict(self) -> dict[str, object]:
         """Serialize a bounded report without including task results or criterion text."""
@@ -99,6 +100,26 @@ class PlanEvidenceReport:
         else:
             criteria_coverage_status = "insufficient_evidence"
 
+        latest_reviews: dict[str, TaskPlanCriterionReview] = {}
+        for review in self.criterion_reviews:
+            latest_reviews[review.criterion_id] = review
+        criterion_ids = [item.criterion_id for item in self.acceptance_criteria]
+        if not criterion_ids:
+            owner_acceptance_status = "not_applicable"
+        elif any(
+            latest_reviews.get(item) is not None
+            and latest_reviews[item].decision == "rejected"
+            for item in criterion_ids
+        ):
+            owner_acceptance_status = "rejected_by_owner"
+        elif all(
+            latest_reviews.get(item) is not None
+            and latest_reviews[item].decision == "accepted"
+            for item in criterion_ids
+        ):
+            owner_acceptance_status = "all_accepted_by_owner"
+        else:
+            owner_acceptance_status = "pending_owner_review"
         return {
             "engine": "deterministic_task_plan_evidence_v1",
             "evaluation_scope": "tool_execution_only",
@@ -115,6 +136,16 @@ class PlanEvidenceReport:
             ),
             "acceptance_criteria": [
                 item.as_dict() for item in self.acceptance_criteria
+            ],
+            "owner_acceptance_status": owner_acceptance_status,
+            "owner_acceptance": [
+                {
+                    "criterion_id": criterion_id,
+                    "decision": latest_reviews[criterion_id].decision if criterion_id in latest_reviews else "not_reviewed",
+                    "reviewed_at": latest_reviews[criterion_id].reviewed_at if criterion_id in latest_reviews else None,
+                    "revision": latest_reviews[criterion_id].revision if criterion_id in latest_reviews else 0,
+                }
+                for criterion_id in criterion_ids
             ],
             "status": self.status,
             "read_only": True,
@@ -385,4 +416,5 @@ async def evaluate_task_plan_evidence(
         blocked_steps=blocked,
         steps=steps,
         acceptance_criteria=_evaluate_acceptance_criteria(plan, steps),
+        criterion_reviews=plan.criterion_reviews,
     )

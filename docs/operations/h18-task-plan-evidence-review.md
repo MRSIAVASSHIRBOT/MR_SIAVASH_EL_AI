@@ -58,3 +58,12 @@ This is still planning evidence only. The presence of criteria and verification 
 A versioned preview with `planning_status=needs_clarification` or `needs_research` is stored for owner review but is **not dispatchable**. The owner-facing preview shows the missing information or research questions and does not offer the run command. The explicit `/taskplanrun` handler rejects unresolved contract states; `TaskPlanStore.mark_submitted` independently rejects new task checkpoints for those states; and the background dependency scheduler re-checks readiness before querying task status or dispatching another step. Pausing/resuming cannot override this gate.
 
 Only a versioned plan marked `ready_for_review` may be started through the owner's separate explicit `/taskplanrun PLAN_ID` command. This label means ready for owner review/start, not that any acceptance criterion has passed. Every result remains `goal_satisfaction=not_evaluated` until a separately designed, evidence-backed evaluator exists. Legacy description-only plans retain their historical manual-start behavior for backward compatibility.
+
+
+## Owner criterion attestation — local Python runtime
+
+The owner-only commands `/taskplanaccept PLAN_ID ac_001 NOTE` and `/taskplanreject PLAN_ID ac_001 NOTE` record explicit human review for one versioned acceptance criterion. They are available only in the local Python owner command path; they are not in the Cloudflare Bridge allowlist. A decision requires a bounded 5–240 character note. Acceptance is permitted only after HUB evidence shows a valid terminal result envelope for every step mapped to that criterion. Rejection is permitted only after the criterion's evidence state is terminal enough to review; pending, unknown or unmapped states are not accepted as a basis for a decision.
+
+Each owner decision is stored in the private local TaskPlan file as an append-only, per-criterion revision (maximum ten revisions). The v7 store migrates existing v1–v6 plans without changing submitted task IDs, dependencies, pause state, retry checkpoints, HUB plan links or binding checkpoints. Downgrades that would discard owner review history are rejected.
+
+This is a human attestation, not an AI verdict or independent semantic verifier. The existing `acceptance_criteria_evaluation=execution_coverage_only` and `goal_satisfaction=not_evaluated` fields remain unchanged, even after every criterion has been accepted by the owner. The review commands do not submit, retry, cancel or mutate HUB tasks. They do not unlock any further dispatch.

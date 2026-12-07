@@ -7,6 +7,7 @@ from el_ai.integrations.hub import HubClientError
 from el_ai.telegram.task_plan import (
     TaskPlan,
     TaskPlanAcceptanceCriterion,
+    TaskPlanCriterionReview,
     TaskPlanStep,
     TaskPlanStore,
 )
@@ -464,3 +465,43 @@ async def test_success_with_malformed_result_envelope_is_not_verified(tmp_path):
 
     assert report.status == "insufficient_evidence"
     assert report.missing_evidence == 1
+
+
+
+@pytest.mark.asyncio
+async def test_evidence_report_separates_owner_attestation_from_goal_satisfaction():
+    plan = replace(
+        _contract_plan(),
+        criterion_reviews=(
+            TaskPlanCriterionReview(
+                criterion_id="ac_001",
+                decision="accepted",
+                note="I reviewed the first criterion.",
+                reviewed_at=101,
+                revision=1,
+            ),
+        ),
+    )
+    hub = FakeHub(
+        tasks={TASK_A: {"status": "succeeded"}, TASK_B: {"status": "succeeded"}},
+        results={TASK_A: _result_payload(), TASK_B: _result_payload()},
+    )
+    rendered = (await evaluate_task_plan_evidence(hub, OWNER_ID, plan)).as_dict()
+
+    assert rendered["owner_acceptance_status"] == "pending_owner_review"
+    assert rendered["owner_acceptance"] == [
+        {
+            "criterion_id": "ac_001",
+            "decision": "accepted",
+            "reviewed_at": 101,
+            "revision": 1,
+        },
+        {
+            "criterion_id": "ac_002",
+            "decision": "not_reviewed",
+            "reviewed_at": None,
+            "revision": 0,
+        },
+    ]
+    assert rendered["goal_satisfaction"] == "not_evaluated"
+    assert rendered["acceptance_criteria_evaluation"] == "execution_coverage_only"

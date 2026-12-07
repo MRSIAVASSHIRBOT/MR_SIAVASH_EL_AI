@@ -173,7 +173,7 @@ def test_task_plan_store_defaults_to_sequential_dependencies_and_persists_dag(tm
     assert loaded.steps[2].blocked_reason == "dependency_failed"
     assert loaded.steps[2].task_id is None
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 6
+    assert payload["version"] == 7
     assert payload["plans"][1]["steps"][2]["depends_on"] == [0, 1]
 
 
@@ -442,7 +442,7 @@ def test_task_plan_store_persists_and_reloads_versioned_acceptance_contract(tmp_
     assert restored.goal_satisfaction == "not_evaluated"
     assert "Prepare a reviewable proposal" not in path.read_text(encoding="utf-8")
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 6
+    assert payload["version"] == 7
     assert payload["plans"][0]["contract_version"] == "telegram_agent_plan.v1"
 
 
@@ -724,7 +724,7 @@ def test_task_plan_v6_persists_durable_hub_plan_identity_and_digest(tmp_path):
     assert plan.hub_plan_id == "11111111-1111-4111-8111-111111111111"
     assert plan.hub_plan_digest == "a" * 64
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["version"] == 6
+    assert raw["version"] == 7
     assert raw["plans"][0]["hub_plan_id"] == plan.hub_plan_id
     assert raw["plans"][0]["hub_plan_digest"] == plan.hub_plan_digest
 
@@ -791,7 +791,117 @@ def test_task_plan_v5_store_migrates_to_v6_without_losing_dispatch_state(tmp_pat
     loaded = restored.load()
     raw_after = json.loads(path.read_text(encoding="utf-8"))
 
-    assert raw_after["version"] == 6
+    assert raw_after["version"] == 7
     assert raw_after["plans"][0]["hub_plan_id"] is None
     assert raw_after["plans"][0]["hub_plan_digest"] is None
     assert loaded[0].steps[0].dispatch_attempts == 2
+
+
+
+def test_task_plan_v7_records_owner_criterion_review_history_and_latest_decision(tmp_path):
+    path = tmp_path / "task-plan-owner-review.json"
+    store = TaskPlanStore(path)
+    plan = store.create_from_contract(123, "demo.echo", _telegram_agent_plan_contract(), now=100)
+
+    assert store.review_criterion(
+        plan.plan_id, 123, "ac_001", "accepted", "I checked the required output.", now=101
+    ) is True
+    assert store.review_criterion(
+        plan.plan_id, 123, "ac_001", "accepted", "I checked the required output.", now=101
+    ) is False
+    assert store.review_criterion(
+        plan.plan_id, 123, "ac_001", "rejected", "A later review found a missing item.", now=102
+    ) is True
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["version"] == 7
+    assert raw["plans"][0]["criterion_reviews"] == [
+        {
+            "criterion_id": "ac_001",
+            "decision": "accepted",
+            "note": "I checked the required output.",
+            "reviewed_at": 101,
+            "revision": 1,
+        },
+        {
+            "criterion_id": "ac_001",
+            "decision": "rejected",
+            "note": "A later review found a missing item.",
+            "reviewed_at": 102,
+            "revision": 2,
+        },
+    ]
+
+    loaded = TaskPlanStore(path).get_for_user(plan.plan_id, 123, now=103)
+    assert loaded is not None
+    assert loaded.criterion_reviews[-1].decision == "rejected"
+    assert loaded.goal_satisfaction == "not_evaluated"
+
+
+def test_task_plan_review_is_owner_and_criterion_scoped_and_rejects_bad_records(tmp_path):
+    path = tmp_path / "task-plan-review-scope.json"
+    store = TaskPlanStore(path)
+    plan = store.create_from_contract(123, "demo.echo", _telegram_agent_plan_contract(), now=100)
+
+    with pytest.raises(TaskPlanError, match="unavailable"):
+        store.review_criterion(plan.plan_id, 456, "ac_001", "accepted", "Checked all output.", now=101)
+    with pytest.raises(TaskPlanError, match="not part"):
+        store.review_criterion(plan.plan_id, 123, "ac_999", "accepted", "Checked all output.", now=101)
+    with pytest.raises(TaskPlanError, match="5 to 240"):
+        store.review_criterion(plan.plan_id, 123, "ac_001", "accepted", "no", now=101)
+    with pytest.raises(ValueError, match="decision"):
+        store.review_criterion(plan.plan_id, 123, "ac_001", "maybe", "Checked all output.", now=101)
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["plans"][0]["criterion_reviews"] = [{
+        "criterion_id": "ac_999",
+        "decision": "accepted",
+        "note": "Checked all output.",
+        "reviewed_at": 101,
+        "revision": 1,
+    }]
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(TaskPlanError, match="unknown criterion"):
+        TaskPlanStore(path).load()
+
+
+def test_task_plan_v6_store_migrates_to_v7_without_losing_hub_binding_state(tmp_path):
+    path = tmp_path / "task-plan-v6-migration.json"
+    store = TaskPlanStore(path)
+    plan = store.create_from_contract(
+        123,
+        "demo.echo",
+        _telegram_agent_plan_contract(),
+        now=100,
+        hub_plan_id="11111111-1111-4111-8111-111111111111",
+        hub_plan_digest="a" * 64,
+    )
+    store.mark_submitted(plan.plan_id, 123, 0, TASK_A)
+    store.mark_binding_synced(plan.plan_id, 123, 0, TASK_A)
+    store.downgrade_to_v6()
+
+    before = json.loads(path.read_text(encoding="utf-8"))
+    assert before["version"] == 6
+    assert "criterion_reviews" not in before["plans"][0]
+
+    loaded = TaskPlanStore(path).get_for_user(plan.plan_id, 123, now=101)
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert after["version"] == 7
+    assert after["plans"][0]["criterion_reviews"] == []
+    assert loaded is not None
+    assert loaded.steps[0].task_id == TASK_A
+    assert loaded.steps[0].binding_synced is True
+    assert loaded.hub_plan_id == "11111111-1111-4111-8111-111111111111"
+
+
+def test_task_plan_cannot_downgrade_while_owner_review_history_would_be_lost(tmp_path):
+    store = TaskPlanStore(tmp_path / "task-plan-no-downgrade.json")
+    plan = store.create_from_contract(123, "demo.echo", _telegram_agent_plan_contract(), now=100)
+    store.review_criterion(plan.plan_id, 123, "ac_001", "accepted", "Checked all output.", now=101)
+
+    with pytest.raises(TaskPlanError, match="owner criterion reviews"):
+        store.downgrade_to_v6()
+    with pytest.raises(TaskPlanError, match="owner criterion reviews"):
+        store.downgrade_to_v5()
+    with pytest.raises(TaskPlanError, match="owner criterion reviews"):
+        store.downgrade_to_v4()

@@ -3221,3 +3221,101 @@ def test_owner_context_command_rejects_oversized_query_before_hub_call():
         settings=_settings(enabled=True),
     ))
     assert "حداکثر ۲۰۰ نویسه" in rendered
+
+
+
+def test_owner_criterion_review_commands_are_local_owner_only_and_not_bridge_commands():
+    from el_ai.main import BRIDGE_OWNER_COMMANDS, OWNER_HUB_COMMANDS, OWNER_BOT_COMMANDS
+
+    assert {"/taskplanaccept", "/taskplanreject"} <= OWNER_HUB_COMMANDS
+    assert {"/taskplanaccept", "/taskplanreject"}.isdisjoint(BRIDGE_OWNER_COMMANDS)
+    assert {"taskplanaccept", "taskplanreject"} <= {
+        item["command"] for item in OWNER_BOT_COMMANDS
+    }
+
+
+def test_taskplanaccept_requires_criterion_execution_evidence_and_keeps_goal_unevaluated(tmp_path):
+    store = TaskPlanStore(tmp_path / "owner-criterion-review.json")
+    plan = store.create_from_contract(
+        123, "demo.build", _agent_plan_contract_v1(), now=100
+    )
+    store.mark_submitted(plan.plan_id, 123, 0, "12345678-1234-4234-8234-123456789abc")
+    store.mark_submitted(plan.plan_id, 123, 1, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+
+    class FakeHub:
+        async def get_task(self, _owner, task_id):
+            if task_id == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa":
+                return {"status": "failed"}
+            return {"status": "succeeded"}
+
+        async def get_task_result(self, _owner, task_id):
+            if task_id == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa":
+                raise AssertionError("Failed task must not be queried for a success result")
+            return {
+                "result": {"ok": True},
+                "error_code": None,
+                "attempt_count": 1,
+                "finished_at": "2026-12-07T10:00:00+00:00",
+            }
+
+    hub = FakeHub()
+    accepted = asyncio.run(_owner_hub_command(
+        f"/taskplanaccept {plan.plan_id} ac_001 I reviewed the completed output.",
+        telegram_user_id=123,
+        update_id=920,
+        hub=hub,
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+    assert "پذیرفته شد" in accepted
+
+    rejected = asyncio.run(_owner_hub_command(
+        f"/taskplanreject {plan.plan_id} ac_002 The required step failed.",
+        telegram_user_id=123,
+        update_id=921,
+        hub=hub,
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+    assert "رد شد" in rejected
+
+    current = store.get_for_user(plan.plan_id, 123, now=102)
+    assert current is not None
+    assert [item.decision for item in current.criterion_reviews] == ["accepted", "rejected"]
+
+    evaluation = asyncio.run(_owner_hub_command(
+        f"/taskplanevaluate {plan.plan_id}",
+        telegram_user_id=123,
+        update_id=922,
+        hub=hub,
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+    report = json.loads(evaluation)
+    assert report["owner_acceptance_status"] == "rejected_by_owner"
+    assert report["goal_satisfaction"] == "not_evaluated"
+    assert report["acceptance_criteria_evaluation"] == "execution_coverage_only"
+
+
+def test_taskplanaccept_does_not_record_acceptance_without_terminal_evidence(tmp_path):
+    store = TaskPlanStore(tmp_path / "owner-criterion-no-evidence.json")
+    plan = store.create_from_contract(
+        123, "demo.build", _agent_plan_contract_v1(), now=100
+    )
+
+    class FakeHub:
+        async def get_task(self, *_args):
+            raise AssertionError("Unsubmitted criteria must not cause Hub reads")
+
+    result = asyncio.run(_owner_hub_command(
+        f"/taskplanaccept {plan.plan_id} ac_001 I reviewed the output.",
+        telegram_user_id=123,
+        update_id=923,
+        hub=FakeHub(),
+        settings=_settings(enabled=True),
+        task_plans=store,
+    ))
+    assert "پذیرش ممکن نیست" in result
+    current = store.get_for_user(plan.plan_id, 123, now=101)
+    assert current is not None
+    assert current.criterion_reviews == ()

@@ -84,7 +84,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate",
+    "/pair", "/doctor", "/hub", "/tools", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -1379,6 +1379,60 @@ async def _owner_hub_command(
                 )
                 lines.append(f"{index + 1}. {status_label} — {step.task_id}{dependencies_label}")
             return "\n".join(lines)
+        if command in {"/taskplanaccept", "/taskplanreject"}:
+            parts = argument.split(maxsplit=2)
+            if len(parts) != 3:
+                return (
+                    "روش استفاده: "
+                    f"{command} PLAN_ID ac_001 توضیح کوتاهِ بررسی مالک"
+                )
+            if task_plans is None:
+                return "ذخیره‌سازی طرح وظایف در دسترس نیست."
+            if hub is None:
+                return "اتصال Hub برای بررسی شواهد اجرای معیار در دسترس نیست."
+            try:
+                plan_id = str(UUID(parts[0]))
+                plan = task_plans.get_for_user(plan_id, telegram_user_id)
+            except (TaskPlanError, ValueError):
+                return "شناسه طرح نامعتبر است."
+            if plan is None:
+                return "طرح پیدا نشد، منقضی شده یا متعلق به این اتصال ربات نیست."
+            criterion_id = parts[1]
+            if not any(item.criterion_id == criterion_id for item in plan.acceptance_criteria):
+                return "شناسه معیار در این طرح وجود ندارد."
+            decision = "accepted" if command == "/taskplanaccept" else "rejected"
+            try:
+                report = await evaluate_task_plan_evidence(hub, telegram_user_id, plan)
+                criterion_report = next(
+                    item for item in report.acceptance_criteria
+                    if item.criterion_id == criterion_id
+                )
+                evidence_status = criterion_report.evidence_status
+                if decision == "accepted" and evidence_status != "execution_evidence_available":
+                    return (
+                        "پذیرش ممکن نیست: شواهد اجرای معتبر برای همه مراحل مرتبط با این معیار "
+                        "در دسترس نیست. ابتدا /taskplanevaluate را بررسی کن."
+                    )
+                if decision == "rejected" and evidence_status not in {
+                    "execution_evidence_available", "needs_attention", "insufficient_evidence"
+                }:
+                    return (
+                        "رد معیار در این وضعیت ممکن نیست؛ ابتدا وضعیت اجرا و شواهد را "
+                        "با /taskplanevaluate بررسی کن."
+                    )
+                changed = task_plans.review_criterion(
+                    plan_id, telegram_user_id, criterion_id, decision, parts[2]
+                )
+            except (TaskPlanError, ValueError):
+                return "بازبینی مالک ذخیره نشد؛ متن دلیل باید ۵ تا ۲۴۰ نویسه باشد."
+            if not changed:
+                return "همین تصمیم مالک با همین توضیح قبلاً ثبت شده است."
+            label = "پذیرفته شد" if decision == "accepted" else "رد شد"
+            return (
+                f"تصمیم مالک برای {criterion_id} ثبت شد: {label}.\n"
+                "این یک تأیید انسانیِ ثبت‌شده است، نه ارزیابی خودکار یا اثبات معنایی موفقیت هدف. "
+                "فیلد goal_satisfaction همچنان not_evaluated باقی می‌ماند."
+            )
         if command == "/taskplanevaluate":
             if task_plans is None:
                 return "ذخیره‌سازی طرح وظایف در دسترس نیست."
@@ -2251,6 +2305,8 @@ OWNER_BOT_COMMANDS = (
     {"command": "taskplanspauseall", "description": "توقف ارسال مرحله‌های همه طرح‌های مالک"},
     {"command": "taskplansresumeall", "description": "ادامه ارسال مرحله‌های طرح‌های مالک"},
     {"command": "taskplanevaluate", "description": "ارزیابی فقط‌خواندنی شواهد نتایج طرح"},
+    {"command": "taskplanaccept", "description": "پذیرش صریح یک معیار پس از بررسی شواهد"},
+    {"command": "taskplanreject", "description": "رد صریح یک معیار همراه با دلیل"},
     {"command": "taskhistory", "description": "تاریخچه صفحه‌بندی‌شده یک وظیفه"},
     {"command": "taskwatch", "description": "اعلان تغییر وضعیت وظیفه"},
     {"command": "taskunwatch", "description": "توقف اعلان‌های وظیفه"},

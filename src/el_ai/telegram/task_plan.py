@@ -19,6 +19,7 @@ MAX_TASK_PLAN_STEPS = 8
 MAX_TASK_PLAN_BYTES = 256 * 1024
 MAX_TASK_PLAN_AGE_SECONDS = 7 * 24 * 60 * 60
 MAX_TASK_PLAN_STEP_DISPATCH_ATTEMPTS = 5
+MAX_TASK_PLAN_CRITERION_REVIEW_REVISIONS = 10
 MAX_TASK_PLAN_DISPATCH_RETRY_SECONDS = 60
 MAX_TASK_TYPE_LENGTH = 80
 MAX_TASK_STEP_LENGTH = 400
@@ -41,6 +42,15 @@ class TaskPlanDispatchDeferred(TaskPlanError):
 class TaskPlanAcceptanceCriterion:
     criterion_id: str
     statement: str
+
+
+@dataclass(frozen=True)
+class TaskPlanCriterionReview:
+    criterion_id: str
+    decision: str
+    note: str
+    reviewed_at: int
+    revision: int
 
 
 @dataclass(frozen=True)
@@ -70,6 +80,7 @@ class TaskPlan:
     evaluation_scope: str | None = None
     planning_status: str | None = None
     acceptance_criteria: tuple[TaskPlanAcceptanceCriterion, ...] = ()
+    criterion_reviews: tuple[TaskPlanCriterionReview, ...] = ()
     verification_steps: tuple[str, ...] = ()
     goal_satisfaction: str = "not_evaluated"
     capability_availability: str = "not_assessed"
@@ -122,7 +133,7 @@ class TaskPlanStore:
             or set(payload) != {"version", "plans"}
             or isinstance(payload.get("version"), bool)
             or not isinstance(payload.get("version"), int)
-            or payload.get("version") not in {1, 2, 3, 4, 5, 6}
+            or payload.get("version") not in {1, 2, 3, 4, 5, 6, 7}
             or not isinstance(payload.get("plans"), list)
         ):
             raise TaskPlanError("Stored Telegram task-plan state is unsupported")
@@ -143,6 +154,8 @@ class TaskPlanStore:
                 })
             if payload["version"] >= 6:
                 expected_plan_keys.update({"hub_plan_id", "hub_plan_digest"})
+            if payload["version"] >= 7:
+                expected_plan_keys.add("criterion_reviews")
             if not isinstance(item, dict) or set(item) != expected_plan_keys:
                 raise TaskPlanError("Stored Telegram task-plan entry is invalid")
             try:
@@ -162,6 +175,7 @@ class TaskPlanStore:
                 authorization_checked = item.get("authorization_checked", False)
                 hub_plan_id = item.get("hub_plan_id")
                 hub_plan_digest = item.get("hub_plan_digest")
+                raw_criterion_reviews = item.get("criterion_reviews", [])
                 self._validate_hub_plan_link(hub_plan_id, hub_plan_digest)
                 if hub_plan_id is not None and contract_version is None:
                     raise TaskPlanError("A HUB plan link requires a versioned planning contract")
@@ -248,6 +262,9 @@ class TaskPlanStore:
             except ValueError as exc:
                 raise TaskPlanError("Stored Telegram task-plan entry is invalid") from exc
             acceptance_criteria = self._validate_acceptance_criteria(raw_criteria)
+            criterion_reviews = self._validate_criterion_reviews(
+                raw_criterion_reviews, acceptance_criteria
+            )
             verification_steps = self._validate_verification_steps(
                 raw_verification_steps, allow_empty=True
             )
@@ -256,6 +273,7 @@ class TaskPlanStore:
                 evaluation_scope=evaluation_scope,
                 planning_status=planning_status,
                 acceptance_criteria=acceptance_criteria,
+                criterion_reviews=criterion_reviews,
                 verification_steps=verification_steps,
                 goal_satisfaction=goal_satisfaction,
                 capability_availability=capability_availability,
@@ -287,8 +305,8 @@ class TaskPlanStore:
         if len(plans) > MAX_TASK_PLANS:
             raise TaskPlanError("Stored Telegram task-plan collection exceeds its limit")
         self._plans = plans
-        if payload["version"] < 6:
-            # Additive migration preserves existing local TaskPlan and dispatch state.
+        if payload["version"] < 7:
+            # Additive migration preserves task state and starts owner review as unreviewed.
             self._replace(plans)
         return tuple(plans)
 
@@ -694,6 +712,63 @@ class TaskPlanStore:
             self._replace(updated)
         return changed
 
+    def review_criterion(
+        self,
+        plan_id: str,
+        telegram_user_id: int,
+        criterion_id: str,
+        decision: str,
+        note: str,
+        *,
+        now: int | None = None,
+    ) -> bool:
+        """Append one explicit owner-attested acceptance/rejection revision."""
+        canonical_plan_id = self._canonical_uuid(plan_id, "plan ID")
+        self._validate_user_id(telegram_user_id)
+        if not isinstance(criterion_id, str) or not re.fullmatch(r"ac_[0-9]{3}", criterion_id):
+            raise ValueError("Acceptance criterion ID is invalid")
+        if not isinstance(decision, str) or decision not in {"accepted", "rejected"}:
+            raise ValueError("Owner review decision must be accepted or rejected")
+        normalized_note = self._validate_criterion_review_note(note)
+        current_time = int(time.time()) if now is None else now
+        self._validate_timestamp(current_time)
+
+        plans = self._ensure_loaded()
+        updated: list[TaskPlan] = []
+        changed = False
+        found = False
+        for plan in plans:
+            if plan.plan_id != canonical_plan_id or plan.telegram_user_id != telegram_user_id:
+                updated.append(plan)
+                continue
+            found = True
+            if not any(item.criterion_id == criterion_id for item in plan.acceptance_criteria):
+                raise TaskPlanError("Acceptance criterion is not part of this owner plan")
+            history = [
+                item for item in plan.criterion_reviews
+                if item.criterion_id == criterion_id
+            ]
+            latest = history[-1] if history else None
+            if latest is not None and latest.decision == decision and latest.note == normalized_note:
+                updated.append(plan)
+                continue
+            if len(history) >= MAX_TASK_PLAN_CRITERION_REVIEW_REVISIONS:
+                raise TaskPlanError("Owner review revision limit has been reached")
+            review = TaskPlanCriterionReview(
+                criterion_id=criterion_id,
+                decision=decision,
+                note=normalized_note,
+                reviewed_at=current_time,
+                revision=len(history) + 1,
+            )
+            updated.append(replace(plan, criterion_reviews=plan.criterion_reviews + (review,)))
+            changed = True
+        if not found:
+            raise TaskPlanError("Task plan is unavailable")
+        if changed:
+            self._replace(updated)
+        return changed
+
     def set_paused(
         self,
         plan_id: str,
@@ -765,22 +840,33 @@ class TaskPlanStore:
             self._plans = previous
             raise
 
+    def downgrade_to_v6(self) -> None:
+        """Write a v6-compatible store only when no owner review history would be lost."""
+        plans = self._ensure_loaded()
+        if any(plan.criterion_reviews for plan in plans):
+            raise TaskPlanError("Cannot downgrade while owner criterion reviews exist")
+        self._save(schema_version=6)
+
     def downgrade_to_v5(self) -> None:
-        """Write a v5-compatible store only when no durable HUB links would be lost."""
+        """Write a v5-compatible store only when no Hub identity or review history is lost."""
         plans = self._ensure_loaded()
         if any(plan.hub_plan_id is not None for plan in plans):
             raise TaskPlanError("Cannot downgrade while durable HUB plan links exist")
+        if any(plan.criterion_reviews for plan in plans):
+            raise TaskPlanError("Cannot downgrade while owner criterion reviews exist")
         self._save(schema_version=5)
 
     def downgrade_to_v4(self) -> None:
-        """Write a v4-compatible store only when no durable HUB links would be lost."""
+        """Write a v4-compatible store only when no Hub identity or review history is lost."""
         plans = self._ensure_loaded()
         if any(plan.hub_plan_id is not None for plan in plans):
             raise TaskPlanError("Cannot downgrade while durable HUB plan links exist")
+        if any(plan.criterion_reviews for plan in plans):
+            raise TaskPlanError("Cannot downgrade while owner criterion reviews exist")
         self._save(schema_version=4)
 
-    def _save(self, *, schema_version: int = 6) -> None:
-        if schema_version not in {4, 5, 6}:
+    def _save(self, *, schema_version: int = 7) -> None:
+        if schema_version not in {4, 5, 6, 7}:
             raise ValueError("Task-plan schema version is unsupported")
         temporary_path: str | None = None
         try:
@@ -805,6 +891,21 @@ class TaskPlanStore:
                         "goal_satisfaction": plan.goal_satisfaction,
                         "capability_availability": plan.capability_availability,
                         "authorization_checked": plan.authorization_checked,
+                        **(
+                            {
+                                "criterion_reviews": [
+                                    {
+                                        "criterion_id": item.criterion_id,
+                                        "decision": item.decision,
+                                        "note": item.note,
+                                        "reviewed_at": item.reviewed_at,
+                                        "revision": item.revision,
+                                    }
+                                    for item in plan.criterion_reviews
+                                ],
+                            }
+                            if schema_version >= 7 else {}
+                        ),
                         **(
                             {
                                 "hub_plan_id": plan.hub_plan_id,
@@ -898,6 +999,62 @@ class TaskPlanStore:
                 raise TaskPlanError("Acceptance criterion statement is invalid")
             seen.add(criterion_id)
             normalized.append(TaskPlanAcceptanceCriterion(criterion_id, statement.strip()))
+        return tuple(normalized)
+
+    @staticmethod
+    def _validate_criterion_review_note(value: object) -> str:
+        if not isinstance(value, str):
+            raise TaskPlanError("Owner review note must be text")
+        normalized = " ".join(value.split())
+        if not 5 <= len(normalized) <= 240:
+            raise TaskPlanError("Owner review note must contain 5 to 240 characters")
+        return normalized
+
+    @classmethod
+    def _validate_criterion_reviews(
+        cls,
+        value: object,
+        acceptance_criteria: tuple[TaskPlanAcceptanceCriterion, ...],
+    ) -> tuple[TaskPlanCriterionReview, ...]:
+        if not isinstance(value, (list, tuple)) or len(value) > 120:
+            raise TaskPlanError("Owner criterion review history is invalid")
+        criterion_ids = {item.criterion_id for item in acceptance_criteria}
+        revisions: dict[str, int] = {}
+        normalized: list[TaskPlanCriterionReview] = []
+        for item in value:
+            if isinstance(item, TaskPlanCriterionReview):
+                criterion_id = item.criterion_id
+                decision = item.decision
+                note = item.note
+                reviewed_at = item.reviewed_at
+                revision = item.revision
+            elif isinstance(item, dict) and set(item) == {
+                "criterion_id", "decision", "note", "reviewed_at", "revision"
+            }:
+                criterion_id = item.get("criterion_id")
+                decision = item.get("decision")
+                note = item.get("note")
+                reviewed_at = item.get("reviewed_at")
+                revision = item.get("revision")
+            else:
+                raise TaskPlanError("Owner criterion review entry is invalid")
+            if not isinstance(criterion_id, str) or criterion_id not in criterion_ids:
+                raise TaskPlanError("Owner criterion review references an unknown criterion")
+            if not isinstance(decision, str) or decision not in {"accepted", "rejected"}:
+                raise TaskPlanError("Owner criterion review decision is invalid")
+            normalized_note = cls._validate_criterion_review_note(note)
+            cls._validate_timestamp(reviewed_at)
+            previous_revision = revisions.get(criterion_id, 0)
+            if (
+                type(revision) is not int
+                or revision != previous_revision + 1
+                or revision > MAX_TASK_PLAN_CRITERION_REVIEW_REVISIONS
+            ):
+                raise TaskPlanError("Owner criterion review revision is invalid")
+            revisions[criterion_id] = revision
+            normalized.append(TaskPlanCriterionReview(
+                criterion_id, decision, normalized_note, reviewed_at, revision
+            ))
         return tuple(normalized)
 
     @staticmethod
