@@ -782,7 +782,7 @@ async function handleModelCommand(env, message, deps, nowSeconds) {
       "برای تغییر مدل: /model MODEL_ID",
       "فقط مدل‌هایی که در AI_ALLOWED_MODELS تنظیم شده‌اند قابل انتخاب هستند.",
     ];
-    await reply(env, message.chatId, lines.join("\\n"), deps);
+    await reply(env, message.chatId, lines.join("\n"), deps);
     return { status: "model_listed", model: current, available: models.length };
   }
   if (!models.includes(requested)) {
