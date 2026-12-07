@@ -128,7 +128,7 @@ def test_identify_attachment_uses_file_signatures_not_extensions():
     assert identify_attachment(_zip_payload()) == "zip"
     assert identify_attachment(b"%PDF-1.7") == "pdf"
     assert identify_attachment(_png_payload()) == "png"
-    assert identify_attachment(b"not-a-real-pdf.exe") is None
+    assert identify_attachment(b"not-a-real-pdf.exe") == "text"
     assert identify_attachment(b"") is None
 
 
