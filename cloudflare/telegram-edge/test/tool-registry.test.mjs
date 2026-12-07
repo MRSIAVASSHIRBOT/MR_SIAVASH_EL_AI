@@ -74,7 +74,7 @@ test("Wikipedia research uses the language allowlist and returns bounded cited r
                 {
                   title: "هوش مصنوعی",
                   extract: "متن معرفی",
-                  fullurl: "https://fa.wikipedia.org/wiki/هوش_مصنوعی",
+                  fullurl: "https://fa.wikipedia.org/wiki/%D9%87%D9%88%D8%B4_%D9%85%D8%B5%D9%86%D9%88%D8%B9%DB%8C",
                 },
                 {
                   title: "نتیجهٔ نامعتبر",
