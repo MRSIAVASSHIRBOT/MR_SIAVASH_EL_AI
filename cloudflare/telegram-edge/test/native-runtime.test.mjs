@@ -1150,6 +1150,26 @@ test("owner and public users both receive the persistent dashboard keyboard", as
   assert.equal(publicCommands.includes("/poll"), false);
 });
 
+test("owner help lists private native commands while public help stays scoped", async () => {
+  const ownerSent = [];
+  await handleNativeTelegramUpdate(environment(), update("/help"), {
+    sendMessage: async (_env, _chatId, text) => ownerSent.push(text),
+  });
+  assert.match(ownerSent[0], /\\/cancelremind ID/);
+  assert.match(ownerSent[0], /\\/tools-local/);
+  assert.match(ownerSent[0], /\\/poll/);
+
+  const publicSent = [];
+  await handleNativeTelegramUpdate(environment(), {
+    update_id: 523,
+    message: { text: "/help", from: { id: 987654321 }, chat: { id: 987654321, type: "private" } },
+  }, {
+    sendMessage: async (_env, _chatId, text) => publicSent.push(text),
+  });
+  assert.match(publicSent[0], /دستورهای عمومی/);
+  assert.doesNotMatch(publicSent[0], /\\/task|\\/memory|\\/poll|\\/cancelremind/);
+});
+
 test("parses Telegram commands with optional bot suffix", () => {
   assert.deepEqual(parseNativeCommand("/help@sample_bot now"), {
     command: "/help",
