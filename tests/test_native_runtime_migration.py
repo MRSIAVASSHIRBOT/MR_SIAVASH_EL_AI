@@ -278,7 +278,7 @@ def test_owner_session_migration_preserves_existing_history_and_seeds_default_se
     assert migrations[-1].name == "0007_generation_control.sql"
 
     with sqlite3.connect(":memory:") as database:
-        for migration in migrations[:-1]:
+        for migration in migrations[:-2]:
             database.executescript(migration.read_text(encoding="utf-8"))
 
         database.execute(
@@ -287,7 +287,7 @@ def test_owner_session_migration_preserves_existing_history_and_seeds_default_se
             "VALUES (?, ?, ?, ?, ?, ?)",
             ("existing", "owner", 100, "user", "encrypted-existing", 1000),
         )
-        database.executescript(migrations[-1].read_text(encoding="utf-8"))
+        database.executescript(migrations[-2].read_text(encoding="utf-8"))
 
         assert database.execute(
             "SELECT session_id, payload_ciphertext FROM native_conversation_messages WHERE message_id = ?",
@@ -337,6 +337,7 @@ def test_owner_session_migration_preserves_existing_history_and_seeds_default_se
                 "INSERT INTO native_conversation_sessions VALUES (?, ?, ?, ?, ?)",
                 ("fedcba987654", "other", "Not owner", 1003, 1003),
             )
+        database.executescript(migrations[-1].read_text(encoding="utf-8"))
 
 
 def test_generation_control_migration_is_account_scoped_and_contains_no_prompt_data():
