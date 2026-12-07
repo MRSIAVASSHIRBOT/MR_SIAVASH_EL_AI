@@ -418,3 +418,48 @@ def test_hrtf_attachment_rejects_missing_preconfigured_sofa(tmp_path):
     )
     assert result.document is None
     assert "EL_AI_HRTF_SOFA_PATH" in (result.message or "")
+
+
+def test_analyze_extracts_bounded_utf8_text_without_executing_or_forwarding():
+    payload = ("عنوان گزارش\\n" + "متن آزمایشی " * 400).encode("utf-8")
+    result = process_attachment_bytes(payload, update_id=201, caption="/analyze")
+    assert result.document is None
+    assert "گزارش فایل متنی" in (result.message or "")
+    assert "عنوان گزارش" in (result.message or "")
+    assert "محدودیت طول" in (result.message or "")
+
+
+def test_analyze_pdf_uses_validated_extractor_and_bounds_output(monkeypatch):
+    from el_ai.telegram import file_processing
+
+    calls = []
+
+    def fake_extract(payload, *, max_chars):
+        calls.append((payload, max_chars))
+        return "متن صفحهٔ اول", 4
+
+    monkeypatch.setattr(file_processing, "extract_pdf_text", fake_extract)
+    result = process_attachment_bytes(b"%PDF-1.7 synthetic", update_id=202, caption="/analyze")
+    assert calls == [(b"%PDF-1.7 synthetic", file_processing.MAX_ANALYSIS_TEXT_CHARS)]
+    assert "تعداد صفحات: 4" in (result.message or "")
+    assert "متن صفحهٔ اول" in (result.message or "")
+
+
+def test_analyze_image_uses_persian_and_english_ocr(monkeypatch):
+    from el_ai.telegram import file_processing
+
+    calls = []
+    monkeypatch.setattr(
+        file_processing,
+        "extract_text_ocr",
+        lambda payload, *, languages: calls.append((payload, languages)) or "متن OCR",
+    )
+    result = process_attachment_bytes(_png_payload(), update_id=203, caption="/analyze")
+    assert calls == [(_png_payload(), "fas+eng")]
+    assert "گزارش استخراج تصویر" in (result.message or "")
+    assert "متن OCR" in (result.message or "")
+
+
+def test_analyze_rejects_unknown_binary_payload():
+    result = process_attachment_bytes(b"MZ" + b"\\x00" * 64, update_id=204, caption="/analyze")
+    assert "پشتیبانی نمی‌شود" in (result.message or "")
