@@ -94,7 +94,7 @@ test("Wikipedia research uses the language allowlist and returns bounded cited r
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].title, "هوش مصنوعی");
   assert.equal(result.topic, "artificial_intelligence");
-  assert.equal(result.results[0].url, "https://fa.wikipedia.org/wiki/هوش_مصنوعی");
+  assert.equal(result.results[0].url, "https://fa.wikipedia.org/wiki/%D9%87%D9%88%D8%B4_%D9%85%D8%B5%D9%86%D9%88%D8%B9%DB%8C");
 });
 
 test("Wikipedia research rejects unsupported languages and provider failures", async () => {
