@@ -38,6 +38,8 @@ class MemoryD1 {
     this.rates = new Map();
     this.conversationReads = 0;
     this.modelPreferences = new Map();
+    this.sessions = new Map([["default", { session_id: "default", name: "گفت‌وگوی اصلی", created_at: 0, updated_at: 0 }]]);
+    this.activeSessionId = "default";
   }
 
   prepare(sql) {
@@ -49,6 +51,9 @@ class MemoryD1 {
         return this;
       },
       async all() {
+        if (sql.includes("FROM native_conversation_sessions")) {
+          return { results: [...db.sessions.values()].map((item) => ({ ...item })) };
+        }
         if (sql.includes("FROM native_public_conversation_messages")) {
           const [scope, limit] = this.values;
           return {
@@ -61,10 +66,10 @@ class MemoryD1 {
         }
         if (sql.includes("FROM native_conversation_messages")) {
           db.conversationReads += 1;
-          const [scope, limit] = this.values;
+          const [scope, sessionId, limit] = this.values;
           return {
             results: db.messages
-              .filter((item) => item.owner_scope === scope)
+              .filter((item) => item.owner_scope === scope && (item.session_id || "default") === sessionId)
               .sort((a, b) => b.created_at - a.created_at)
               .slice(0, limit)
               .map(({ role, payload_ciphertext, created_at }) => ({ role, payload_ciphertext, created_at })),
@@ -73,6 +78,14 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("SELECT active_session_id FROM native_owner_session_state")) {
+          return { active_session_id: db.activeSessionId };
+        }
+        if (sql.includes("SELECT session_id, name FROM native_conversation_sessions")) {
+          const [scope, sessionId] = this.values;
+          const item = db.sessions.get(sessionId);
+          return item && scope === "owner" ? { session_id: item.session_id, name: item.name } : null;
+        }
         if (sql.includes("SELECT model_id FROM native_model_preferences")) {
           const [scope] = this.values;
           const model_id = db.modelPreferences.get(scope);
@@ -125,6 +138,39 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async run() {
+        if (sql.includes("INSERT INTO native_conversation_sessions")) {
+          const [session_id, owner_scope, name, created_at, updated_at] = this.values;
+          if ([...db.sessions.values()].some((item) => item.name.toLowerCase() === name.toLowerCase())) throw new Error("duplicate session name");
+          db.sessions.set(session_id, { session_id, owner_scope, name, created_at, updated_at });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("INSERT INTO native_owner_session_state")) {
+          const [owner_scope, active_session_id, updated_at] = this.values;
+          if (owner_scope !== "owner") throw new Error("invalid scope");
+          db.activeSessionId = active_session_id;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("UPDATE native_conversation_sessions SET name")) {
+          const [name, updated_at, owner_scope, session_id] = this.values;
+          const item = db.sessions.get(session_id);
+          if (!item || owner_scope !== "owner") return { meta: { changes: 0 } };
+          if ([...db.sessions.values()].some((other) => other.session_id !== session_id && other.name.toLowerCase() === name.toLowerCase())) throw new Error("duplicate session name");
+          item.name = name;
+          item.updated_at = updated_at;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("DELETE FROM native_conversation_sessions")) {
+          const [owner_scope, session_id] = this.values;
+          const item = db.sessions.get(session_id);
+          const removed = item && item.owner_scope === owner_scope ? db.sessions.delete(session_id) : false;
+          return { meta: { changes: removed ? 1 : 0 } };
+        }
+        if (sql.includes("DELETE FROM native_conversation_messages") && sql.includes("session_id = ?")) {
+          const [scope, sessionId] = this.values;
+          const before = db.messages.length;
+          db.messages = db.messages.filter((item) => !(item.owner_scope === scope && (item.session_id || "default") === sessionId));
+          return { meta: { changes: before - db.messages.length } };
+        }
         if (sql.includes("INSERT INTO native_model_preferences")) {
           const [scope, model_id] = this.values;
           db.modelPreferences.set(scope, model_id);
