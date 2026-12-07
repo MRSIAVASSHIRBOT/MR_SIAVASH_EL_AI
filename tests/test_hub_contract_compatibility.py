@@ -41,7 +41,7 @@ def test_pinned_hub_contract_is_a_proposed_additive_v1_1_manifest() -> None:
     manifest = _contract()
 
     assert manifest["contract_id"] == "mr-siavash-hybrid-integration"
-    assert manifest["contract_version"] == "1.1.0"
+    assert manifest["contract_version"] == "1.2.0"
     assert manifest["status"] == "proposed"
 
 
@@ -80,6 +80,12 @@ def test_static_hub_route_templates_exist_in_the_contract() -> None:
     )
     assert tools_endpoint["method"] == "GET"
     assert tools_endpoint["required_scope"] == "tools:read"
+    models_endpoint = next(
+        endpoint for endpoint in endpoints
+        if endpoint["path"] == "/integrations/telegram/models"
+    )
+    assert models_endpoint["method"] == "GET"
+    assert models_endpoint["required_scope"] == "models:read"
 
 
 def test_canonical_request_observability_contract_includes_bounded_duration():

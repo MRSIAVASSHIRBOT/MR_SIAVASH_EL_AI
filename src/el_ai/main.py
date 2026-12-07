@@ -86,7 +86,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
+    "/pair", "/doctor", "/hub", "/tools", "/models", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -648,7 +648,7 @@ async def _owner_hub_command(
             return "اتصال انجام نشد؛ کد ممکن است نامعتبر یا منقضی شده باشد. هیچ اطلاعات محرمانه‌ای ثبت نشده است."
 
     if command not in {
-        "/hub", "/tools", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject", "/taskresult", "/taskcancel",
+        "/hub", "/tools", "/models", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject", "/taskresult", "/taskcancel",
         "/taskhistory", "/taskwatch", "/taskunwatch", "/taskwatches",
         "/videoproviders", "/videoroute", "/videohistory", "/videostatus", "/videocancel",
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
@@ -690,6 +690,86 @@ async def _owner_hub_command(
     try:
         if command == "/hub":
             return _format_result(await hub.status(telegram_user_id))
+        if command == "/models":
+            if argument:
+                return "این دستور بدون آرگومان اجرا می‌شود: /models"
+            try:
+                catalog = await hub.list_models(telegram_user_id)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return (
+                        "مجوز models:read برای این اتصال فعال نیست؛ مالک باید آن را جداگانه "
+                        "در پنل Hub اعطا کند. این مجوز مستقل از tools:read است."
+                    )
+                raise
+
+            models = catalog.get("models")
+            if (
+                catalog.get("contract_version") != "telegram_model_catalog.v1"
+                or not isinstance(models, list)
+                or len(models) > 50
+                or type(catalog.get("count")) is not int
+                or catalog.get("count") != len(models)
+                or catalog.get("health_probes_performed") is not False
+                or catalog.get("inference_started") is not False
+                or catalog.get("selection_changed") is not False
+            ):
+                return "پاسخ کاتالوگ مدل از Hub معتبر نیست؛ هیچ مدلی اجرا یا انتخاب نشد."
+
+            validated_models = []
+            for item in models:
+                if not isinstance(item, dict):
+                    return "پاسخ کاتالوگ مدل از Hub معتبر نیست؛ هیچ مدلی اجرا یا انتخاب نشد."
+                provider = item.get("provider")
+                model = item.get("model")
+                capabilities = item.get("capabilities")
+                local = item.get("local")
+                priority = item.get("priority")
+                available = item.get("declared_available")
+                if (
+                    not isinstance(provider, str) or not provider.strip() or len(provider) > 64
+                    or any(ord(char) < 32 or ord(char) == 127 for char in provider)
+                    or not isinstance(model, str) or not model.strip() or len(model) > 128
+                    or any(ord(char) < 32 or ord(char) == 127 for char in model)
+                    or not isinstance(capabilities, dict)
+                    or set(capabilities) != {"text", "vision", "audio", "tool_calling"}
+                    or not all(type(value) is bool for value in capabilities.values())
+                    or not isinstance(local, bool)
+                    or isinstance(priority, bool) or not isinstance(priority, int)
+                    or not isinstance(available, bool)
+                ):
+                    return "پاسخ کاتالوگ مدل از Hub معتبر نیست؛ هیچ مدلی اجرا یا انتخاب نشد."
+                validated_models.append((provider, model, capabilities, local, priority, available))
+
+            lines = [
+                "مدل‌ها و ارائه‌دهندگان پیکربندی‌شده در Hub",
+                "فقط اطلاعات پیکربندی نمایش داده می‌شود؛ سلامت‌سنجی، انتخاب یا اجرای مدل انجام نشده است.",
+            ]
+            capability_labels = {
+                "text": "متن",
+                "vision": "تصویر",
+                "audio": "صوت",
+                "tool_calling": "فراخوانی ابزار",
+            }
+            shown_models = validated_models[:10]
+            for provider, model, capabilities, local, priority, available in shown_models:
+                enabled = [
+                    label for key, label in capability_labels.items()
+                    if capabilities[key] is True
+                ]
+                location = "محلی" if local else "راه‌دور"
+                status = "فعال طبق پیکربندی" if available else "ثبت‌شده، اما غیرفعال"
+                lines.append(
+                    f"{provider}/{model} · {location} · {status}\n"
+                    f"قابلیت‌ها: {', '.join(enabled) if enabled else 'اعلام نشده'}"
+                    f" · اولویت: {priority}"
+                )
+            shown = len(shown_models)
+            if shown == 0:
+                lines.append("در حال حاضر مدل پیکربندی‌شده‌ای برای نمایش وجود ندارد.")
+            if len(validated_models) > shown:
+                lines.append(f"نمایش {shown} مدل از {len(validated_models)} مدل.")
+            return "\n".join(lines)
         if command == "/tools":
             if argument:
                 return "این دستور بدون آرگومان اجرا می‌شود: /tools"
@@ -2295,6 +2375,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "pair", "description": "اتصال امن به Hub"},
     {"command": "hub", "description": "وضعیت اتصال Hub"},
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
+    {"command": "models", "description": "فهرست فقط‌خواندنی مدل‌ها و ارائه‌دهندگان Hub"},
     {"command": "capabilities", "description": "وضعیت رجیستری قابلیت‌های درخواستی EL_AI"},
     {"command": "tasks", "description": "فهرست وظایف"},
     {"command": "todo", "description": "مدیریت فهرست کارهای شخصی"},
