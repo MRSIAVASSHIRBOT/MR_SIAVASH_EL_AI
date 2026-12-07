@@ -7,7 +7,18 @@ const MAX_RESEARCH_QUERY_CHARS = 180;
 const MAX_RESEARCH_RESULTS = 3;
 const MAX_RESEARCH_EXTRACT_CHARS = 760;
 const WIKIPEDIA_LANGUAGES = new Set(["fa", "en", "de", "fr", "es"]);
-const RESTRICTED_RESEARCH_QUERY = /(?:\\b(?:gun|firearm|rifle|pistol|ammunition|weapon|explosive|grenade|switchblade|taser|pepper\\s+spray|mace|cocaine|methamphetamine|heroin|fentanyl|marijuana|cannabis|thc|vape|nicotine|alcohol|casino|gambling|betting|sports\\s+betting|prediction\\s+market|suicide|self[-\\s]?harm)\\b|اسلحه|سلاح|تفنگ|کلت|مهمات|گلوله|بمب|نارنجک|چاقو|قمه|شوکر|اسپری فلفل|مواد مخدر|کوکائین|شیشه|هروئین|فنتانیل|ماریجوانا|حشیش|تریاک|الکل|مشروب|ویپ|قمار|شرط.?بندی|کازینو|خودکشی|خودآزاری)/iu;
+const SAFE_RESEARCH_TOPICS = Object.freeze({
+  python: "Python (programming language)",
+  software_engineering: "Software engineering",
+  artificial_intelligence: "Artificial intelligence",
+  machine_learning: "Machine learning",
+  computer_networking: "Computer network",
+  linux: "Linux",
+  mathematics: "Mathematics",
+  astronomy: "Astronomy",
+  geography: "Geography",
+  technical_english: "English language",
+});
 
 
 export class ToolRegistryError extends Error {
@@ -46,7 +57,7 @@ const TOOLS = Object.freeze([
   {
     id: "wikipedia.search",
     title: "پژوهش مقدماتی ویکی‌پدیا",
-    description: "جست‌وجوی فقط‌خواندنی در دانش‌نامه و بازگرداندن پیوند منبع",
+    description: "بازیابی فقط‌خواندنی مقاله از فهرست موضوع‌های آموزشی منتخب و پیوند منبع",
     kind: "external_read",
     access: "wikipedia_allowlist",
     effects: "read_only",
@@ -164,27 +175,24 @@ function cleanPlainText(value, maximum) {
 }
 
 async function searchWikipedia(input, fetchImpl) {
-  requireExactKeys(input, ["language", "query"]);
+  requireExactKeys(input, ["language", "topic"]);
   const language = input.language;
-  const query = typeof input.query === "string" ? input.query.trim() : "";
-  if (!WIKIPEDIA_LANGUAGES.has(language) || !query || query.length > MAX_RESEARCH_QUERY_CHARS) {
-    throw new ToolRegistryError("research_input_invalid");
-  }
-  if (RESTRICTED_RESEARCH_QUERY.test(query)) {
-    throw new ToolRegistryError("research_query_restricted");
+  const topic = input.topic;
+  const articleTitle = SAFE_RESEARCH_TOPICS[topic];
+  if (!WIKIPEDIA_LANGUAGES.has(language) || typeof topic !== "string" || !articleTitle) {
+    throw new ToolRegistryError("research_topic_not_allowed");
   }
   if (typeof fetchImpl !== "function") throw new ToolRegistryError("research_provider_unavailable");
 
   const url = new URL(`https://${language}.wikipedia.org/w/api.php`);
   url.searchParams.set("action", "query");
-  url.searchParams.set("generator", "search");
-  url.searchParams.set("gsrsearch", query);
-  url.searchParams.set("gsrlimit", String(MAX_RESEARCH_RESULTS));
+  url.searchParams.set("titles", articleTitle);
   url.searchParams.set("prop", "extracts");
   url.searchParams.set("exintro", "1");
   url.searchParams.set("explaintext", "1");
   url.searchParams.set("exchars", String(MAX_RESEARCH_EXTRACT_CHARS));
   url.searchParams.set("inprop", "url");
+  url.searchParams.set("redirects", "1");
   url.searchParams.set("format", "json");
   url.searchParams.set("formatversion", "2");
   url.searchParams.set("utf8", "1");
@@ -208,11 +216,11 @@ async function searchWikipedia(input, fetchImpl) {
     throw new ToolRegistryError("research_response_invalid");
   }
   const pages = payload?.query?.pages;
-  if (!Array.isArray(pages)) return { language, query, results: [] };
+  if (!Array.isArray(pages)) return { language, topic, results: [] };
 
   const results = [];
-  for (const page of pages.slice(0, MAX_RESEARCH_RESULTS)) {
-    if (!page || typeof page !== "object") continue;
+  for (const page of pages.slice(0, 1)) {
+    if (!page || typeof page !== "object" || page.missing === true) continue;
     const title = cleanPlainText(page.title, 160).trim();
     const extract = cleanPlainText(page.extract, MAX_RESEARCH_EXTRACT_CHARS).trim();
     let sourceUrl;
@@ -225,12 +233,11 @@ async function searchWikipedia(input, fetchImpl) {
       !title ||
       sourceUrl.protocol !== "https:" ||
       sourceUrl.hostname !== `${language}.wikipedia.org` ||
-      !sourceUrl.pathname.startsWith("/wiki/") ||
-      RESTRICTED_RESEARCH_QUERY.test(`${title} ${extract}`)
+      !sourceUrl.pathname.startsWith("/wiki/")
     ) continue;
     results.push({ title, extract, url: sourceUrl.toString() });
   }
-  return { language, query, results };
+  return { language, topic, results };
 }
 
 export async function executeRegisteredTool(toolId, input, options = {}) {
