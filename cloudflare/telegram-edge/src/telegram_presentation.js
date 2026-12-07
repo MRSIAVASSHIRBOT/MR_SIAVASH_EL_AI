@@ -203,11 +203,10 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
     "<h1>👤 پروفایل کاربری</h1>",
     "<blockquote>✨ نمای کلی حساب تلگرام متصل به دستیار</blockquote>",
     "<h2>🪪 اطلاعات حساب</h2>",
-    "<table bordered striped><tr><td>نام نمایشی</td><td><b>" + name + "</b></td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه عددی</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام</td><td>" + language + "</td></tr></table>",
+    "<table bordered striped><tr><td>نام نمایشی</td><td><b>" + name + "</b></td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه عددی خودت:</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام</td><td>" + language + "</td></tr></table>",
     "<h2>📊 فعالیت در EL_AI</h2>",
     archiveContent,
-    "<h2>🕒 زمان‌بندی</h2>",
-    "<table bordered striped><tr><td>🌱 اولین رکورد</td><td>" + first + "</td></tr><tr><td>🕘 آخرین رکورد</td><td>" + last + "</td></tr></table>",
+    "<details><summary>🕒 جزئیات زمان‌بندی</summary><p>🌱 اولین رکورد: " + first + "</p><p>🕘 آخرین رکورد: " + last + "</p></details>",
     "<footer>" + (historyEnabled ? "🟢 تاریخچه شخصی فعال است" : "⚪️ تاریخچه شخصی خاموش است") + " · این گزارش فقط اطلاعات حساب فعلی و گفت‌وگوی او با EL_AI را نشان می‌دهد.</footer>",
   ].join("");
 }
@@ -260,7 +259,7 @@ export function buildGroupRichHtml(chat, memberCount, adminCount) {
     "<p><b>" + title + "</b></p>",
     "<table bordered striped><tr><td>🧩 نوع گفتگو</td><td>" + groupType + "</td></tr><tr><td>🔗 نام کاربری</td><td>" + username + "</td></tr><tr><td>🆔 شناسه مقصد</td><td><code>" + escapeTelegramRichHtml(chat?.id ?? "نامشخص") + "</code></td></tr></table>",
     "<h2>👥 آمار اعضا</h2>",
-    "<table bordered striped><tr><td>👤 تعداد اعضا</td><td><b>" + countLabel(memberCount) + "</b></td></tr><tr><td>🛡️ تعداد مدیران</td><td><b>" + countLabel(adminCount) + "</b></td></tr></table>",
+    "<table bordered striped><tr><td>👤 تعداد اعضا: </td><td><b>" + countLabel(memberCount) + "</b></td></tr><tr><td>🛡️ تعداد مدیران: </td><td><b>" + countLabel(adminCount) + "</b></td></tr></table>",
     chat?.description ? "<h2>📝 توضیحات</h2><p>" + escapeTelegramRichHtml(chat.description) + "</p>" : "",
     "<footer>🔒 فقط اطلاعات عمومی فعلی و آمار مجاز نمایش داده می‌شود. فهرست اعضا، حساب‌های شخصی و تاریخچه نام‌های قبلی افراد بررسی نمی‌شود.</footer>",
   ].join("");
@@ -275,7 +274,7 @@ export function buildStickerRichHtml(sticker, stickerSet) {
     "<h1>🎨 مشخصات استیکر</h1>",
     "<blockquote>✨ جزئیات فایل استیکر ارسالی</blockquote>",
     "<table bordered striped><tr><td>😀 ایموجی</td><td><b>" + escapeTelegramRichHtml(sticker?.emoji || "ثبت نشده") + "</b></td></tr><tr><td>📐 ابعاد</td><td>" + dimensions + "</td></tr><tr><td>🎞️ قالب</td><td>" + format + "</td></tr><tr><td>📦 بسته</td><td>" + escapeTelegramRichHtml(sticker?.setName || "بدون بسته") + "</td></tr></table>",
-    stickerSet ? "<h2>📚 اطلاعات بسته</h2><table bordered striped><tr><td>عنوان بسته</td><td>" + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</td></tr><tr><td>تعداد استیکرها</td><td><b>" + safeNumber(stickerSet.count) + "</b></td></tr></table>" : "<blockquote>ℹ️ اطلاعات بسته استیکر در دسترس نبود یا این استیکر به بسته عمومی متصل نیست.</blockquote>",
+    stickerSet ? "<h2>📚 اطلاعات بسته</h2><table bordered striped><tr><td>عنوان بسته</td><td>" + escapeTelegramRichHtml(stickerSet.title || "ثبت نشده") + "</td></tr><tr><td>تعداد استیکرهای بسته: </td><td><b>" + safeNumber(stickerSet.count) + "</b></td></tr></table>" : "<blockquote>ℹ️ اطلاعات بسته استیکر در دسترس نبود یا این استیکر به بسته عمومی متصل نیست.</blockquote>",
     "<footer>🛡️ شناسه داخلی فایل و اطلاعات خصوصی سازنده نمایش داده نمی‌شود.</footer>",
   ].join("");
 }
