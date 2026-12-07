@@ -58,33 +58,33 @@ export function buildDashboardWidgetHtml(isOwner = false) {
 export function buildDashboardFallbackHtml(isOwner = false) {
   const sections = [
     "<h1>✨ MR_SIAVASH_EL_AI</h1>",
-    "<p><b>مرکز فرمان و ابزارهای هوشمند</b></p>",
-    "<p>به داشبورد خوش آمدی. برای دسترسی سریع از دکمه‌های زیر استفاده کن یا فهرست فرمان‌های تلگرام را باز کن.</p>",
+    "<blockquote>🚀 مرکز فرمان هوشمند · دستیار شخصی تو در تلگرام</blockquote>",
+    "<p>برای شروع یک بخش را انتخاب کن یا فرمان موردنظرت را از منوی پایین صفحه چت اجرا کن.</p>",
     "<h2>👤 حساب و گزارش‌ها</h2>",
-    "<p>/me و /user — پروفایل حساب فعلی</p><p>/stats — گزارش گفت‌وگوی خودت</p>",
+    "<p><code>/me</code> و <code>/user</code> — پروفایل حساب فعلی</p><p><code>/stats</code> — گزارش فعالیت گفت‌وگوی خودت</p>",
     "<h2>🧰 ابزارهای عمومی</h2>",
-    "<p>/search — جست‌وجو در آرشیو شخصی</p><p>/gpinfo — آمار گروه با مجوز مدیریتی</p><p>/uchk و /namechk — اطلاعات عمومی گروه/کانال</p><p>/number — بررسی قالب شماره</p><p>/sticker — مشخصات استیکر</p>",
-    "<h2>🔐 حریم خصوصی</h2>",
-    "<p>/history on — فعال‌کردن اختیاری آرشیو</p><p>/history off — خاموش‌کردن و حذف آرشیو</p><p>/history clear — پاک‌کردن آرشیو بدون تغییر تنظیم</p>",
-    "<h2>💬 گفت‌وگو</h2>",
-    "<p>پیام عادی — گفت‌وگو با دستیار هوشمند</p><p>/stop — توقف پاسخ فعال</p><p>/status — بررسی وضعیت سرویس</p><p>/guide — راهنمای شروع و استفاده</p>",
+    "<p><code>/search</code> — جست‌وجو در آرشیو شخصیِ فعال‌شده</p><p><code>/gpinfo</code> — آمار گروه با مجوز مدیریتی</p><p><code>/uchk</code> و <code>/namechk</code> — اطلاعات عمومی گروه یا کانال</p><p><code>/number</code> — بررسی قالب بین‌المللی شماره</p><p><code>/sticker</code> — مشخصات استیکر ارسالی</p>",
+    "<h2>🔐 کنترل حریم خصوصی</h2>",
+    "<p><code>/history on</code> — فعال‌کردن اختیاری آرشیو</p><p><code>/history off</code> — خاموش‌کردن و حذف آرشیو</p><p><code>/history clear</code> — پاک‌کردن آرشیو بدون تغییر تنظیم</p>",
+    "<h2>💬 گفت‌وگو و وضعیت</h2>",
+    "<p>پیام عادی — گفت‌وگو با دستیار هوشمند</p><p><code>/stop</code> — توقف پاسخ در حال تولید</p><p><code>/status</code> — بررسی وضعیت سرویس</p><p><code>/guide</code> — راهنمای شروع و استفاده</p>",
   ];
   if (isOwner) {
     sections.push(
       "<h2>⚙️ فضای اختصاصی مالک</h2>",
-      "<p>/task، /tasks و /done — مدیریت وظایف</p><p>/memory، /memories و /forget ID — یادداشت‌های رمزگذاری‌شده</p><p>/remind، /reminders و /cancelremind — یادآوری‌ها</p>",
-      "<p>/model و /session — مدل و نشست گفت‌وگو</p><p>/intent — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
-      "<p>/translate، /summarize و /research — ابزارهای متن و پژوهش</p><p>/tools_local، /calc، /textstats و /jsoncheck — ابزارهای مجاز</p><p>/poll و /quiz — نظرسنجی و آزمون خصوصی</p>",
-      "<p><b>این فرمان‌ها فقط در گفت‌وگوی خصوصی مالک قابل استفاده‌اند.</b></p>",
+      "<p><code>/task</code>، <code>/tasks</code> و <code>/done ID</code> — مدیریت وظایف</p><p><code>/memory</code>، <code>/memories</code> و <code>/forget ID</code> — یادداشت‌های رمزگذاری‌شده</p><p><code>/remind</code>، <code>/reminders</code> و <code>/cancelremind ID</code> — یادآوری‌ها</p>",
+      "<p><code>/model</code> و <code>/session</code> — مدل و نشست گفت‌وگو</p><p><code>/intent</code> — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
+      "<p><code>/translate</code>، <code>/summarize</code> و <code>/research</code> — ابزارهای متن و پژوهش</p><p><code>/tools_local</code>، <code>/calc</code>، <code>/textstats</code> و <code>/jsoncheck</code> — ابزارهای مجاز</p><p><code>/poll</code> و <code>/quiz</code> — نظرسنجی و آزمون خصوصی</p>",
+      "<blockquote>🔒 این فرمان‌ها فقط در گفت‌وگوی خصوصی مالک قابل استفاده‌اند.</blockquote>",
     );
   }
   sections.push(
-    "<details><summary>✨ قابلیت‌های تعاملی</summary><p>داشبورد Widget، گزارش‌های Rich، جدول‌ها، جزئیات بازشونده، پاسخ‌های جریانی و Inline Mode در محدوده پشتیبانی‌شده.</p></details>",
-    "<footer>راهنمای کامل: /help · MR_SIAVASH_EL_AI</footer>",
+    "<h2>✨ تجربه تعاملی</h2>",
+    "<p>داشبورد Widget، پیام‌های Rich، جدول‌ها، جزئیات بازشونده، پاسخ‌های جریانی و Inline Mode در محدوده پشتیبانی‌شده.</p>",
+    "<footer>📚 راهنمای کامل: <code>/help</code> · MR_SIAVASH_EL_AI</footer>",
   );
   return sections.join("");
 }
-
 export function buildGuideRichHtml(page = "start", isOwner = false) {
   const aliases = { general: "public", account: "public", security: "privacy", owner: "ai", tasks: "work", productivity: "work" };
   let selected = typeof page === "string" ? page.trim().toLowerCase() : "start";
