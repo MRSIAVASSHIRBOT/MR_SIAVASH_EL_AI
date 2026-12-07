@@ -644,7 +644,7 @@ test("research command returns source links and audits no search text", async ()
   const db = new MemoryD1();
   const sent = [];
   let requested;
-  const result = await handleNativeTelegramUpdate(environment(db), update("/research fa | هوش مصنوعی"), {
+  const result = await handleNativeTelegramUpdate(environment(db), update("/research fa | artificial_intelligence"), {
     fetch: async (url, options) => {
       requested = { url: new URL(url), options };
       return {
@@ -669,7 +669,7 @@ test("research command returns source links and audits no search text", async ()
   assert.ok(sent[0].includes("https://fa.wikipedia.org/wiki/هوش_مصنوعی"));
   assert.equal(db.toolAudits[0].tool_id, "wikipedia.search");
   assert.equal(db.toolAudits[0].status, "succeeded");
-  assert.equal(JSON.stringify(db.toolAudits).includes("هوش مصنوعی"), false);
+  assert.equal(JSON.stringify(db.toolAudits).includes("artificial_intelligence"), false);
 });
 
 test("JSON and text tools return bounded metadata only", async () => {
@@ -689,14 +689,14 @@ test("research rejects restricted topics before network access and records a fai
   const db = new MemoryD1();
   let fetchCalls = 0;
   const sent = [];
-  const result = await handleNativeTelegramUpdate(environment(db), update("/research en | restricted search phrase"), {
+  const result = await handleNativeTelegramUpdate(environment(db), update("/research en | unlisted-topic"), {
     fetch: async () => { fetchCalls += 1; return { ok: true, json: async () => ({}) }; },
     sendMessage: async (_env, _chatId, text) => sent.push(text),
   });
   assert.equal(result.status, "tool_failed");
   assert.equal(fetchCalls, 0);
   assert.equal(db.toolAudits[0].status, "failed");
-  assert.ok(sent[0].includes("اجرای ابزار با خطای کنترل‌شده"));
+  assert.ok(sent[0].includes("فهرست موضوع‌های پژوهشی مجاز"));
 });
 
 test("public users cannot invoke the owner research and tool registry", async () => {
