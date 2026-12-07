@@ -7,7 +7,7 @@ const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio"]);
 const PUBLIC_BOT_COMMANDS = [
   { command: "start", description: "✨ شروع و نمایش داشبورد هوشمند" },
   { command: "menu", description: "🏠 بازکردن مرکز ابزارها" },
@@ -28,6 +28,10 @@ const PUBLIC_BOT_COMMANDS = [
   { command: "clear", description: "🧹 پاک‌سازی آرشیو شخصی" },
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
+  { command: "bizstatus", description: "اتصال Business و مجوزهای حساب" },
+  { command: "bizafk", description: "پاسخ‌گوی غیبت Business با کنترل مالک" },
+  { command: "bizbio", description: "ویرایش Bio حساب Business" },
+  { command: "bizname", description: "ویرایش نام حساب Business" },
   { command: "model", description: "🧠 دیدن یا انتخاب مدل مجاز هوش مصنوعی" },
   { command: "session", description: "🗂️ مدیریت نشست‌های گفت‌وگو" },
   { command: "intent", description: "🧭 تحلیل هدف و پیش‌نمایش، بدون اجرا" },
@@ -2705,6 +2709,491 @@ function normalizeGuidePage(value, isOwner) {
   return normalized;
 }
 
+
+const NATIVE_BUSINESS_RIGHTS = new Set([
+  "can_reply",
+  "can_read_messages",
+  "can_delete_sent_messages",
+  "can_delete_all_messages",
+  "can_edit_name",
+  "can_edit_bio",
+  "can_edit_profile_photo",
+  "can_edit_username",
+  "can_change_gift_settings",
+  "can_view_gifts_and_stars",
+  "can_convert_gifts_to_stars",
+  "can_transfer_and_upgrade_gifts",
+  "can_transfer_stars",
+  "can_manage_stories",
+]);
+const BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS = 4 * 60 * 60;
+
+function nativeBusinessOwnerId(env) {
+  const value = Number(env.ALLOWED_TELEGRAM_USER_ID);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function normalizeNativeBusinessConnection(connection, ownerId, updateId, nowSeconds) {
+  if (
+    !connection || typeof connection !== "object" ||
+    typeof connection.id !== "string" ||
+    connection.id.length < 1 || connection.id.length > 256 ||
+    connection.id !== connection.id.trim() ||
+    /\s/.test(connection.id) ||
+    !Number.isSafeInteger(connection.user?.id) ||
+    connection.user.id !== ownerId ||
+    !Number.isSafeInteger(connection.user_chat_id) ||
+    connection.user_chat_id <= 0 ||
+    !Number.isSafeInteger(connection.date) ||
+    connection.date <= 0 ||
+    typeof connection.is_enabled !== "boolean" ||
+    !Number.isSafeInteger(updateId) || updateId < 0
+  ) return null;
+
+  const rights = {};
+  const rawRights = connection.rights && typeof connection.rights === "object"
+    ? connection.rights
+    : {};
+  for (const key of NATIVE_BUSINESS_RIGHTS) {
+    if (typeof rawRights[key] === "boolean") rights[key] = rawRights[key];
+  }
+  return {
+    connection_id: connection.id,
+    business_user_id: ownerId,
+    user_chat_id: connection.user_chat_id,
+    connected_at: connection.date,
+    updated_at: nowSeconds,
+    last_update_id: updateId,
+    is_enabled: connection.is_enabled ? 1 : 0,
+    rights_json: JSON.stringify(rights),
+  };
+}
+
+async function persistNativeBusinessConnection(env, connection, updateId, nowMs) {
+  const ownerId = nativeBusinessOwnerId(env);
+  if (!ownerId || !env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return false;
+  const normalized = normalizeNativeBusinessConnection(
+    connection,
+    ownerId,
+    updateId,
+    Math.floor(nowMs / 1000),
+  );
+  if (!normalized) return false;
+
+  await env.NATIVE_DB.prepare(
+    "INSERT INTO native_business_connections " +
+    "(connection_id,business_user_id,user_chat_id,connected_at,updated_at,last_update_id,is_enabled,rights_json) " +
+    "VALUES (?,?,?,?,?,?,?,?) " +
+    "ON CONFLICT(connection_id) DO UPDATE SET " +
+    "business_user_id=excluded.business_user_id,user_chat_id=excluded.user_chat_id," +
+    "connected_at=excluded.connected_at,updated_at=excluded.updated_at," +
+    "last_update_id=excluded.last_update_id,is_enabled=excluded.is_enabled,rights_json=excluded.rights_json " +
+    "WHERE native_business_connections.business_user_id=excluded.business_user_id " +
+    "AND native_business_connections.last_update_id < excluded.last_update_id",
+  ).bind(
+    normalized.connection_id,
+    normalized.business_user_id,
+    normalized.user_chat_id,
+    normalized.connected_at,
+    normalized.updated_at,
+    normalized.last_update_id,
+    normalized.is_enabled,
+    normalized.rights_json,
+  ).run();
+  return true;
+}
+
+function parseNativeBusinessRights(serialized) {
+  try {
+    const value = JSON.parse(serialized);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const rights = {};
+    for (const key of NATIVE_BUSINESS_RIGHTS) {
+      if (typeof value[key] === "boolean") rights[key] = value[key];
+    }
+    return rights;
+  } catch {
+    return {};
+  }
+}
+
+async function listNativeBusinessConnections(env) {
+  const ownerId = nativeBusinessOwnerId(env);
+  if (!ownerId || !env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return [];
+  const result = await env.NATIVE_DB.prepare(
+    "SELECT connection_id,business_user_id,is_enabled,rights_json,updated_at " +
+    "FROM native_business_connections WHERE business_user_id=? ORDER BY updated_at DESC LIMIT 10",
+  ).bind(ownerId).all();
+  return Array.isArray(result?.results) ? result.results : [];
+}
+
+async function readNativeBusinessPreferences(env) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return null;
+  return env.NATIVE_DB.prepare(
+    "SELECT enabled,reply_ciphertext,cooldown_seconds,updated_at " +
+    "FROM native_business_auto_reply_preferences WHERE owner_scope=? LIMIT 1",
+  ).bind(OWNER_SCOPE).first();
+}
+
+async function saveNativeBusinessPreferences(env, values, nowMs) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return false;
+  const current = await readNativeBusinessPreferences(env);
+  if (current) {
+    await env.NATIVE_DB.prepare(
+      "UPDATE native_business_auto_reply_preferences SET enabled=?,reply_ciphertext=?,cooldown_seconds=?,updated_at=? WHERE owner_scope=?",
+    ).bind(
+      values.enabled === undefined ? current.enabled : values.enabled,
+      values.replyCiphertext === undefined ? current.reply_ciphertext : values.replyCiphertext,
+      values.cooldownSeconds === undefined ? current.cooldown_seconds : values.cooldownSeconds,
+      Math.floor(nowMs / 1000),
+      OWNER_SCOPE,
+    ).run();
+  } else {
+    await env.NATIVE_DB.prepare(
+      "INSERT INTO native_business_auto_reply_preferences (owner_scope,enabled,reply_ciphertext,cooldown_seconds,updated_at) VALUES (?,?,?,?,?)",
+    ).bind(
+      OWNER_SCOPE,
+      values.enabled === undefined ? 0 : values.enabled,
+      values.replyCiphertext === undefined ? null : values.replyCiphertext,
+      values.cooldownSeconds === undefined ? BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS : values.cooldownSeconds,
+      Math.floor(nowMs / 1000),
+    ).run();
+  }
+  return true;
+}
+
+async function fetchCurrentNativeBusinessConnection(env, connectionId, deps, nowMs, updateId = 0) {
+  const ownerId = nativeBusinessOwnerId(env);
+  if (!ownerId || typeof connectionId !== "string" || !connectionId) return null;
+  let connection;
+  try {
+    connection = await callTelegramLookupApi(
+      env,
+      "getBusinessConnection",
+      { business_connection_id: connectionId },
+      deps,
+    );
+  } catch {
+    return null;
+  }
+  if (
+    !connection || connection.id !== connectionId ||
+    connection.user?.id !== ownerId
+  ) return null;
+  await persistNativeBusinessConnection(env, connection, updateId, nowMs);
+  return connection;
+}
+
+function nativeBusinessHasRights(connection, ...required) {
+  if (!connection || connection.is_enabled !== true || !connection.rights) return false;
+  return required.every((right) => connection.rights[right] === true);
+}
+
+async function handleNativeBusinessStatusCommand(env, message, deps) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره‌سازی Business در دسترس نیست؛ هیچ تغییری انجام نشد.", deps);
+    return { status: "unavailable" };
+  }
+  const rows = await listNativeBusinessConnections(env);
+  if (!rows.length) {
+    await reply(env, message.chatId, [
+      "هنوز رویداد اتصال Business برای این ربات ثبت نشده است.",
+      "اتصال حساب را از تنظیمات Telegram Business انجام بده و پس از دریافت نخستین پیام جدید، /bizstatus را دوباره اجرا کن.",
+      "تا وقتی اتصال معتبر ثبت نشود، هیچ پاسخ خودکاری ارسال نمی‌شود.",
+    ].join("\n"), deps);
+    return { status: "no_business_connection" };
+  }
+  const lines = ["وضعیت اتصال‌های Telegram Business (آخرین وضعیت دریافت‌شده):"];
+  for (const row of rows) {
+    const rights = parseNativeBusinessRights(row.rights_json);
+    const flag = (name) => rights[name] === true ? "دارد" : "ندارد";
+    lines.push(
+      (row.is_enabled === 1 ? "● فعال" : "○ غیرفعال") +
+      " | پاسخ: " + flag("can_reply") +
+      " | خواندن پیام: " + flag("can_read_messages") +
+      " | ویرایش نام: " + flag("can_edit_name") +
+      " | ویرایش Bio: " + flag("can_edit_bio"),
+    );
+  }
+  const preferences = await readNativeBusinessPreferences(env);
+  lines.push(
+    "",
+    "پاسخ‌گوی غیبت: " + (preferences?.enabled === 1 ? "روشن" : "خاموش"),
+    "محدودیت پاسخ به هر مخاطب: ۴ ساعت",
+    "برای تنظیم: /bizafk set متن پاسخ",
+    "برای فعال‌سازی: /bizafk on",
+  );
+  await reply(env, message.chatId, lines.join("\n"), deps);
+  return { status: "business_status_reported", connections: rows.length };
+}
+
+async function handleNativeBusinessAutoReplyCommand(env, message, deps, nowMs) {
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره‌سازی Business در دسترس نیست؛ هیچ تغییری انجام نشد.", deps);
+    return { status: "unavailable" };
+  }
+  const argument = commandArgumentText(message.text);
+  const match = argument.match(/^(on|off|set)(?:\s+([\s\S]*))?$/i);
+  if (!match) {
+    const preferences = await readNativeBusinessPreferences(env);
+    let preview = "متن پاسخ تنظیم نشده است.";
+    if (preferences?.reply_ciphertext) {
+      try {
+        const saved = await decryptConversationPayload(preferences.reply_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+        preview = "متن ذخیره‌شده: " + saved.slice(0, 180);
+      } catch {
+        preview = "متن پاسخ ذخیره‌شده قابل رمزگشایی نیست؛ آن را دوباره تنظیم کن.";
+      }
+    }
+    await reply(env, message.chatId, [
+      "پاسخ‌گوی غیبت Business: " + (preferences?.enabled === 1 ? "روشن" : "خاموش"),
+      preview,
+      "دستورها:",
+      "/bizafk set متن پاسخ",
+      "/bizafk on",
+      "/bizafk off",
+      "پیش‌فرض خاموش است و برای هر مخاطب حداکثر هر ۴ ساعت یک پاسخ ارسال می‌شود.",
+    ].join("\n"), deps);
+    return { status: "business_auto_reply_status" };
+  }
+
+  const action = match[1].toLowerCase();
+  const value = (match[2] || "").trim();
+  if (action === "set") {
+    const length = Array.from(value).length;
+    if (!value || length > 1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+      await reply(env, message.chatId, "متن پاسخ باید ۱ تا ۱۰۰۰ نویسه باشد و نویسه کنترلی نداشته باشد.", deps);
+      return { status: "invalid_business_reply" };
+    }
+    if (!env.QUEUE_ENCRYPTION_KEY) {
+      await reply(env, message.chatId, "کلید رمزگذاری تنظیمات Business در دسترس نیست؛ متن ذخیره نشد.", deps);
+      return { status: "encryption_unavailable" };
+    }
+    const ciphertext = await encryptConversationPayload(value, env.QUEUE_ENCRYPTION_KEY);
+    await saveNativeBusinessPreferences(env, { replyCiphertext: ciphertext }, nowMs);
+    await reply(env, message.chatId, "متن پاسخ ذخیره شد؛ پاسخ‌گو همچنان خاموش می‌ماند تا خودت /bizafk on را اجرا کنی.", deps);
+    return { status: "business_auto_reply_saved" };
+  }
+
+  if (action === "off") {
+    await saveNativeBusinessPreferences(env, { enabled: 0 }, nowMs);
+    await reply(env, message.chatId, "پاسخ‌گوی غیبت Business خاموش شد.", deps);
+    return { status: "business_auto_reply_disabled" };
+  }
+
+  if (value) {
+    await reply(env, message.chatId, "روش استفاده: /bizafk on | /bizafk off | /bizafk set متن پاسخ", deps);
+    return { status: "invalid_business_auto_reply_command" };
+  }
+  const preferences = await readNativeBusinessPreferences(env);
+  if (!preferences?.reply_ciphertext) {
+    await reply(env, message.chatId, "ابتدا متن پاسخ را با /bizafk set متن پاسخ ذخیره کن.", deps);
+    return { status: "business_auto_reply_text_missing" };
+  }
+
+  const rows = await listNativeBusinessConnections(env);
+  let permitted = false;
+  for (const row of rows) {
+    if (row.is_enabled !== 1) continue;
+    const current = await fetchCurrentNativeBusinessConnection(env, row.connection_id, deps, nowMs);
+    if (nativeBusinessHasRights(current, "can_read_messages", "can_reply")) {
+      permitted = true;
+      break;
+    }
+  }
+  if (!permitted) {
+    await reply(env, message.chatId, "هیچ اتصال فعال Business با مجوزهای فعلی can_read_messages و can_reply پیدا نشد؛ پاسخ‌گو روشن نشد.", deps);
+    return { status: "business_reply_rights_missing" };
+  }
+  await saveNativeBusinessPreferences(env, { enabled: 1 }, nowMs);
+  await reply(env, message.chatId, "پاسخ‌گوی غیبت Business روشن شد. برای هر مخاطب حداکثر هر ۴ ساعت یک پاسخ می‌فرستد؛ برای توقف /bizafk off را اجرا کن.", deps);
+  return { status: "business_auto_reply_enabled" };
+}
+
+async function findNativeBusinessConnectionWithRight(env, requiredRight, deps, nowMs) {
+  const rows = await listNativeBusinessConnections(env);
+  const candidates = [];
+  for (const row of rows) {
+    if (row.is_enabled !== 1) continue;
+    const current = await fetchCurrentNativeBusinessConnection(env, row.connection_id, deps, nowMs);
+    if (nativeBusinessHasRights(current, requiredRight)) candidates.push(current);
+  }
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+async function handleNativeBusinessBioCommand(env, message, deps, nowMs) {
+  const argument = commandArgumentText(message.text);
+  if (!argument) {
+    await reply(env, message.chatId, "روش استفاده: /bizbio متن جدید یا /bizbio reset", deps);
+    return { status: "invalid_business_bio" };
+  }
+  const bio = argument.toLowerCase() === "reset" ? "" : argument;
+  if (Array.from(bio).length > 140 || /[\u0000-\u001f\u007f]/.test(bio)) {
+    await reply(env, message.chatId, "Bio باید حداکثر ۱۴۰ نویسه و بدون نویسه کنترلی باشد.", deps);
+    return { status: "invalid_business_bio" };
+  }
+  const connection = await findNativeBusinessConnectionWithRight(env, "can_edit_bio", deps, nowMs);
+  if (!connection) {
+    await reply(env, message.chatId, "برای ویرایش Bio باید دقیقاً یک اتصال فعال Business با مجوز can_edit_bio وجود داشته باشد.", deps);
+    return { status: "business_bio_permission_missing" };
+  }
+  await callTelegramLookupApi(env, "setBusinessAccountBio", {
+    business_connection_id: connection.id,
+    bio,
+  }, deps);
+  await reply(env, message.chatId, bio ? "Bio حساب Business به‌روزرسانی شد." : "Bio حساب Business پاک شد.", deps);
+  return { status: "business_bio_updated" };
+}
+
+async function handleNativeBusinessNameCommand(env, message, deps, nowMs) {
+  const argument = commandArgumentText(message.text);
+  const pieces = argument.split("|").map((part) => part.trim());
+  const firstName = pieces[0] || "";
+  const lastName = pieces.length > 1 ? pieces.slice(1).join(" | ").trim() : "";
+  if (
+    pieces.length > 2 || !firstName ||
+    Array.from(firstName).length > 64 ||
+    Array.from(lastName).length > 64 ||
+    /[\u0000-\u001f\u007f]/.test(firstName + lastName)
+  ) {
+    await reply(env, message.chatId, "روش استفاده: /bizname نام | نام خانوادگی (نام خانوادگی اختیاری است؛ هر بخش حداکثر ۶۴ نویسه)", deps);
+    return { status: "invalid_business_name" };
+  }
+  const connection = await findNativeBusinessConnectionWithRight(env, "can_edit_name", deps, nowMs);
+  if (!connection) {
+    await reply(env, message.chatId, "برای ویرایش نام باید دقیقاً یک اتصال فعال Business با مجوز can_edit_name وجود داشته باشد.", deps);
+    return { status: "business_name_permission_missing" };
+  }
+  const payload = {
+    business_connection_id: connection.id,
+    first_name: firstName,
+  };
+  if (lastName) payload.last_name = lastName;
+  await callTelegramLookupApi(env, "setBusinessAccountName", payload, deps);
+  await reply(env, message.chatId, "نام حساب Business به‌روزرسانی شد.", deps);
+  return { status: "business_name_updated" };
+}
+
+export async function handleNativeBusinessUpdate(env, update, deps = {}) {
+  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+  const updateId = update?.update_id;
+  if (!Number.isSafeInteger(updateId) || updateId < 0) return { status: "ignored" };
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return { status: "storage_unavailable" };
+
+  if (update.business_connection) {
+    const ownerId = nativeBusinessOwnerId(env);
+    const accepted = await persistNativeBusinessConnection(env, update.business_connection, updateId, nowMs);
+    return {
+      status: accepted ? "business_connection_recorded" : "business_connection_rejected",
+      ownerConfigured: ownerId !== null,
+    };
+  }
+
+  if (update.edited_business_message || update.deleted_business_messages) {
+    return { status: "business_non_new_event_ignored" };
+  }
+
+  const message = update.business_message;
+  if (!message || typeof message !== "object") return { status: "ignored" };
+  const connectionId = message.business_connection_id;
+  const chatId = message.chat?.id;
+  const senderId = message.from?.id;
+  const ownerId = nativeBusinessOwnerId(env);
+  if (
+    !ownerId ||
+    typeof connectionId !== "string" || !connectionId ||
+    !Number.isSafeInteger(message.message_id) || message.message_id <= 0 ||
+    message.chat?.type !== "private" ||
+    !Number.isSafeInteger(chatId) || chatId <= 0 ||
+    !Number.isSafeInteger(senderId) || senderId <= 0 ||
+    senderId === ownerId ||
+    message.from?.is_bot === true ||
+    message.is_from_business_account === true
+  ) return { status: "business_customer_rejected" };
+
+  let current = null;
+  const known = await env.NATIVE_DB.prepare(
+    "SELECT connection_id,business_user_id,is_enabled,rights_json FROM native_business_connections " +
+    "WHERE connection_id=? AND business_user_id=? LIMIT 1",
+  ).bind(connectionId, ownerId).first();
+
+  if (!known) {
+    current = await fetchCurrentNativeBusinessConnection(env, connectionId, deps, nowMs, updateId);
+    if (!current) return { status: "business_connection_unknown" };
+  } else {
+    current = await fetchCurrentNativeBusinessConnection(env, connectionId, deps, nowMs, updateId);
+    if (!current) return { status: "business_connection_not_revalidated" };
+  }
+
+  if (!nativeBusinessHasRights(current, "can_read_messages", "can_reply")) {
+    return { status: "business_reply_permission_missing" };
+  }
+
+  let preferences;
+  try {
+    preferences = await readNativeBusinessPreferences(env);
+  } catch {
+    return { status: "business_preferences_unavailable" };
+  }
+  if (preferences?.enabled !== 1 || !preferences.reply_ciphertext) {
+    return { status: "business_auto_reply_disabled" };
+  }
+
+  let responseText;
+  try {
+    responseText = await decryptConversationPayload(preferences.reply_ciphertext, env.QUEUE_ENCRYPTION_KEY);
+  } catch {
+    return { status: "business_reply_decryption_failed" };
+  }
+  if (!responseText || Array.from(responseText).length > 1000) {
+    return { status: "business_reply_template_invalid" };
+  }
+
+  const cooldown = Number.isSafeInteger(preferences.cooldown_seconds) &&
+    preferences.cooldown_seconds >= 3600 && preferences.cooldown_seconds <= 86400
+    ? preferences.cooldown_seconds
+    : BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS;
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(connectionId + ":" + String(chatId)),
+  );
+  const chatHash = Array.from(new Uint8Array(digest))
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("");
+  const nowSeconds = Math.floor(nowMs / 1000);
+  const claim = await env.NATIVE_DB.prepare(
+    "INSERT INTO native_business_auto_reply_attempts " +
+    "(connection_id,customer_chat_hash,last_update_id,attempted_at,outcome) " +
+    "VALUES (?,?,?,?, 'sending') " +
+    "ON CONFLICT(connection_id,customer_chat_hash) DO UPDATE SET " +
+    "last_update_id=excluded.last_update_id,attempted_at=excluded.attempted_at,outcome='sending' " +
+    "WHERE native_business_auto_reply_attempts.last_update_id < excluded.last_update_id " +
+    "AND native_business_auto_reply_attempts.attempted_at <= excluded.attempted_at - ? " +
+    "RETURNING customer_chat_hash",
+  ).bind(connectionId, chatHash, updateId, nowSeconds, cooldown).first();
+  if (!claim) return { status: "business_auto_reply_throttled" };
+
+  try {
+    await callTelegramLookupApi(env, "sendMessage", {
+      business_connection_id: connectionId,
+      chat_id: chatId,
+      text: responseText,
+    }, deps);
+  } catch {
+    await env.NATIVE_DB.prepare(
+      "UPDATE native_business_auto_reply_attempts SET outcome='delivery_unknown' " +
+      "WHERE connection_id=? AND customer_chat_hash=? AND last_update_id=?",
+    ).bind(connectionId, chatHash, updateId).run();
+    return { status: "business_auto_reply_delivery_unknown" };
+  }
+
+  await env.NATIVE_DB.prepare(
+    "UPDATE native_business_auto_reply_attempts SET outcome='sent' " +
+    "WHERE connection_id=? AND customer_chat_hash=? AND last_update_id=? AND outcome='sending'",
+  ).bind(connectionId, chatHash, updateId).run();
+  return { status: "business_auto_reply_sent" };
+}
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
@@ -2759,6 +3248,10 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
+  if (command === "/bizstatus") return handleNativeBusinessStatusCommand(env, message, deps);
+  if (command === "/bizafk") return handleNativeBusinessAutoReplyCommand(env, message, deps, nowMs);
+  if (command === "/bizbio") return handleNativeBusinessBioCommand(env, message, deps, nowMs);
+  if (command === "/bizname") return handleNativeBusinessNameCommand(env, message, deps, nowMs);
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
   if (command === "/botinvite") return handleNativeBotInviteLink(env, message, deps);
   if (command === "/persona") return handleOwnerPersonaCommand(env, message, deps, nowMs);
@@ -2971,6 +3464,7 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_tasks WHERE status = 'done' AND updated_at < ?").bind(nowSeconds - 90 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_poll_deliveries WHERE created_at < ?").bind(nowSeconds - NATIVE_POLL_DELIVERY_RETENTION_SECONDS).run(),
+      db.prepare("DELETE FROM native_business_auto_reply_attempts WHERE attempted_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
     ]);
   }
   await db.prepare(
