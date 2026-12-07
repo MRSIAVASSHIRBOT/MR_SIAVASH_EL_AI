@@ -7,7 +7,7 @@ const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
 const PUBLIC_BOT_COMMANDS = [
   { command: "start", description: "✨ شروع و نمایش داشبورد هوشمند" },
   { command: "menu", description: "🏠 بازکردن مرکز ابزارها" },
@@ -28,6 +28,9 @@ const PUBLIC_BOT_COMMANDS = [
   { command: "clear", description: "🧹 پاک‌سازی آرشیو شخصی" },
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
+  { command: "bizassist", description: "پیشنهاد هوشمند پاسخ فارسی به پیام Business" },
+  { command: "bizquick", description: "مدیریت پاسخ‌های آماده Business" },
+  { command: "bizreadmode", description: "خواندن خودکار پیام‌های Business" },
   { command: "bizstatus", description: "اتصال Business و مجوزهای حساب" },
   { command: "bizafk", description: "پاسخ‌گوی غیبت Business با کنترل مالک" },
   { command: "bizbio", description: "ویرایش Bio حساب Business" },
@@ -2830,7 +2833,7 @@ async function listNativeBusinessConnections(env) {
 async function readNativeBusinessPreferences(env) {
   if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return null;
   return env.NATIVE_DB.prepare(
-    "SELECT enabled,reply_ciphertext,cooldown_seconds,updated_at " +
+    "SELECT enabled,reply_ciphertext,cooldown_seconds,ai_suggestions_enabled,auto_read_enabled,updated_at " +
     "FROM native_business_auto_reply_preferences WHERE owner_scope=? LIMIT 1",
   ).bind(OWNER_SCOPE).first();
 }
@@ -2840,22 +2843,26 @@ async function saveNativeBusinessPreferences(env, values, nowMs) {
   const current = await readNativeBusinessPreferences(env);
   if (current) {
     await env.NATIVE_DB.prepare(
-      "UPDATE native_business_auto_reply_preferences SET enabled=?,reply_ciphertext=?,cooldown_seconds=?,updated_at=? WHERE owner_scope=?",
+      "UPDATE native_business_auto_reply_preferences SET enabled=?,reply_ciphertext=?,cooldown_seconds=?,ai_suggestions_enabled=?,auto_read_enabled=?,updated_at=? WHERE owner_scope=?",
     ).bind(
       values.enabled === undefined ? current.enabled : values.enabled,
       values.replyCiphertext === undefined ? current.reply_ciphertext : values.replyCiphertext,
       values.cooldownSeconds === undefined ? current.cooldown_seconds : values.cooldownSeconds,
+      values.aiSuggestionsEnabled === undefined ? (current.ai_suggestions_enabled || 0) : values.aiSuggestionsEnabled,
+      values.autoReadEnabled === undefined ? (current.auto_read_enabled || 0) : values.autoReadEnabled,
       Math.floor(nowMs / 1000),
       OWNER_SCOPE,
     ).run();
   } else {
     await env.NATIVE_DB.prepare(
-      "INSERT INTO native_business_auto_reply_preferences (owner_scope,enabled,reply_ciphertext,cooldown_seconds,updated_at) VALUES (?,?,?,?,?)",
+      "INSERT INTO native_business_auto_reply_preferences (owner_scope,enabled,reply_ciphertext,cooldown_seconds,ai_suggestions_enabled,auto_read_enabled,updated_at) VALUES (?,?,?,?,?,?,?)",
     ).bind(
       OWNER_SCOPE,
       values.enabled === undefined ? 0 : values.enabled,
       values.replyCiphertext === undefined ? null : values.replyCiphertext,
       values.cooldownSeconds === undefined ? BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS : values.cooldownSeconds,
+      values.aiSuggestionsEnabled === undefined ? 0 : values.aiSuggestionsEnabled,
+      values.autoReadEnabled === undefined ? 0 : values.autoReadEnabled,
       Math.floor(nowMs / 1000),
     ).run();
   }
