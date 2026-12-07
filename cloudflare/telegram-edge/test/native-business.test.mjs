@@ -168,6 +168,7 @@ function environment(db = new BusinessD1()) {
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
     QUEUE_ENCRYPTION_KEY: KEY,
     NATIVE_DB: db,
+    TELEGRAM_BUSINESS_UPDATES_ENABLED: "true",
   };
 }
 
