@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  handleNativeBusinessCallback,
   handleNativeBusinessUpdate,
   handleNativeTelegramUpdate,
 } from "../src/native.js";
@@ -53,6 +54,9 @@ class BusinessD1 {
     this.connections = new Map();
     this.preferences = null;
     this.attempts = new Map();
+    this.drafts = new Map();
+    this.quickReplies = new Map();
+    this.rateCounts = new Map();
   }
 
   prepare(sql) {
@@ -71,6 +75,16 @@ class BusinessD1 {
               .filter((row) => row.business_user_id === ownerId)
               .sort((a, b) => b.updated_at - a.updated_at)
               .slice(0, 10)
+              .map((row) => ({ ...row })),
+          };
+        }
+        if (sql.includes("FROM native_business_quick_replies")) {
+          const [ownerScope] = values;
+          return {
+            results: [...db.quickReplies.values()]
+              .filter((row) => row.owner_scope === ownerScope)
+              .sort((a, b) => a.shortcut_key.localeCompare(b.shortcut_key))
+              .slice(0, 20)
               .map((row) => ({ ...row })),
           };
         }
@@ -102,6 +116,31 @@ class BusinessD1 {
           });
           return { customer_chat_hash: chatHash };
         }
+        if (sql.includes("FROM native_business_reply_drafts")) {
+          const [draftId, ownerScope] = values;
+          const row = db.drafts.get(draftId);
+          return row && row.owner_scope === ownerScope ? { ...row } : null;
+        }
+        if (sql.startsWith("UPDATE native_business_reply_drafts SET status='sending'")) {
+          const [updatedAt, draftId, ownerScope, expiresAt] = values;
+          const row = db.drafts.get(draftId);
+          if (!row || row.owner_scope !== ownerScope || row.status !== "pending" || row.expires_at <= expiresAt) return null;
+          row.status = "sending";
+          row.updated_at = updatedAt;
+          return { draft_id: draftId };
+        }
+        if (sql.includes("FROM native_business_quick_replies")) {
+          const [ownerScope, key] = values;
+          const row = db.quickReplies.get(ownerScope + ":" + key);
+          return row ? { ...row } : null;
+        }
+        if (sql.startsWith("INSERT INTO native_rate_limits")) {
+          const [scope, windowStart] = values;
+          const prior = db.rateCounts.get(scope);
+          const count = prior && prior.window_start === windowStart ? prior.request_count + 1 : 1;
+          db.rateCounts.set(scope, { window_start: windowStart, request_count: count });
+          return { request_count: count };
+        }
         throw new Error("unexpected BusinessD1 first query: " + sql);
       },
       async run() {
@@ -126,18 +165,20 @@ class BusinessD1 {
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("INSERT INTO native_business_auto_reply_preferences")) {
-          const [ownerScope, enabled, ciphertext, cooldown, updatedAt] = values;
+          const [ownerScope, enabled, ciphertext, cooldown, aiEnabled, readEnabled, updatedAt] = values;
           db.preferences = {
             owner_scope: ownerScope,
             enabled,
             reply_ciphertext: ciphertext,
             cooldown_seconds: cooldown,
+            ai_suggestions_enabled: aiEnabled,
+            auto_read_enabled: readEnabled,
             updated_at: updatedAt,
           };
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("UPDATE native_business_auto_reply_preferences")) {
-          const [enabled, ciphertext, cooldown, updatedAt, ownerScope] = values;
+          const [enabled, ciphertext, cooldown, aiEnabled, readEnabled, updatedAt, ownerScope] = values;
           assert.equal(ownerScope, "owner");
           if (db.preferences) {
             db.preferences = {
@@ -145,6 +186,8 @@ class BusinessD1 {
               enabled,
               reply_ciphertext: ciphertext,
               cooldown_seconds: cooldown,
+              ai_suggestions_enabled: aiEnabled,
+              auto_read_enabled: readEnabled,
               updated_at: updatedAt,
             };
           }
@@ -157,18 +200,72 @@ class BusinessD1 {
           if (row && row.last_update_id === updateId) row.outcome = outcome;
           return { meta: { changes: row ? 1 : 0 } };
         }
+        if (sql.startsWith("INSERT OR IGNORE INTO native_business_reply_drafts")) {
+          const [draftId, ownerScope, updateId, payloadCiphertext, expiresAt, createdAt, updatedAt] = values;
+          if ([...db.drafts.values()].some((row) => row.owner_scope === ownerScope && row.update_id === updateId)) {
+            return { meta: { changes: 0 } };
+          }
+          db.drafts.set(draftId, {
+            draft_id: draftId,
+            owner_scope: ownerScope,
+            update_id: updateId,
+            payload_ciphertext: payloadCiphertext,
+            status: "pending",
+            expires_at: expiresAt,
+            created_at: createdAt,
+            updated_at: updatedAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("UPDATE native_business_reply_drafts SET status='dismissed'")) {
+          const [updatedAt, draftId, ownerScope, expiresAt] = values;
+          const row = db.drafts.get(draftId);
+          if (!row || row.owner_scope !== ownerScope || row.status !== "pending" || row.expires_at <= expiresAt) {
+            return { meta: { changes: 0 } };
+          }
+          row.status = "dismissed";
+          row.updated_at = updatedAt;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("UPDATE native_business_reply_drafts SET status=?")) {
+          const [status, updatedAt, draftId, ownerScope] = values;
+          const row = db.drafts.get(draftId);
+          if (!row || row.owner_scope !== ownerScope || row.status !== "sending") return { meta: { changes: 0 } };
+          row.status = status;
+          row.updated_at = updatedAt;
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO native_business_quick_replies")) {
+          const [ownerScope, key, textCiphertext, createdAt, updatedAt] = values;
+          const id = ownerScope + ":" + key;
+          const prior = db.quickReplies.get(id);
+          db.quickReplies.set(id, {
+            owner_scope: ownerScope,
+            shortcut_key: key,
+            text_ciphertext: textCiphertext,
+            created_at: prior?.created_at || createdAt,
+            updated_at: updatedAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("DELETE FROM native_business_quick_replies")) {
+          const [ownerScope, key] = values;
+          const changes = db.quickReplies.delete(ownerScope + ":" + key) ? 1 : 0;
+          return { meta: { changes } };
+        }
         throw new Error("unexpected BusinessD1 run query: " + sql);
       },
     };
   }
 }
-
 function environment(db = new BusinessD1()) {
   return {
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
     QUEUE_ENCRYPTION_KEY: KEY,
     NATIVE_DB: db,
     TELEGRAM_BUSINESS_UPDATES_ENABLED: "true",
+    AI_MODEL: "@cf/meta/llama-3.1-8b-instruct",
+    AI: { run: async () => ({ response: "" }) },
   };
 }
 
