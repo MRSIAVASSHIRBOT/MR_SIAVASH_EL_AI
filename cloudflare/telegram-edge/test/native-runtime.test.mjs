@@ -1344,17 +1344,21 @@ test("public private-chat users receive AI replies without reading or storing co
   assert.equal(db.rates.get("global").request_count, 1);
 });
 
-test("public users can use public commands but cannot invoke owner data commands or group chats", async () => {
+test("public users can use the public guide but cannot invoke owner data commands or group chats", async () => {
   const db = new MemoryD1();
   const sent = [];
   let modelCalls = 0;
-  const deps = { runAI: async () => { modelCalls += 1; return { response: "ok" }; }, sendMessage: async (_env, _chatId, text) => sent.push(text) };
-  const help = await handleNativeTelegramUpdate(environment(db), { update_id: 510, message: { text: "/help", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
+  const deps = {
+    runAI: async () => { modelCalls += 1; return { response: "ok" }; },
+    sendRichMessage: async (_env, payload) => sent.push(payload.rich_message.html),
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+  };
+  const help = await handleNativeTelegramUpdate(environment(db), { update_id: 510, message: { text: "/help public", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
   const ownerCommand = await handleNativeTelegramUpdate(environment(db), { update_id: 511, message: { text: "/tasks", from: { id: 999 }, chat: { id: 999, type: "private" } } }, deps);
   const group = await handleNativeTelegramUpdate(environment(db), { update_id: 512, message: { text: "hello", from: { id: 999 }, chat: { id: -1001, type: "group" } } }, deps);
-  assert.equal(help.status, "replied");
-  assert.match(sent[0], /\/status/);
-  assert.doesNotMatch(sent[0], /\/tasks|\/memory|\/clear/);
+  assert.equal(help.status, "guide_shown");
+  assert.match(sent[0], /\\/status/);
+  assert.doesNotMatch(sent[0], /\\/tasks|\\/memory/);
   assert.equal(ownerCommand.status, "owner_only");
   assert.equal(group.status, "ignored");
   assert.equal(modelCalls, 0);
@@ -1455,9 +1459,9 @@ test("native Telegram sender uses manual redirects and sends a successful reply"
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(result.status, "replied");
+  assert.equal(result.status, "guide_shown");
   assert.equal(calls.length, 1);
-  assert.ok(calls[0].url.endsWith("/sendMessage"));
+  assert.ok(calls[0].url.endsWith("/sendRichMessage"));
   assert.equal(calls[0].method, "POST");
   assert.equal(calls[0].redirect, "manual");
 });
@@ -1485,9 +1489,12 @@ test("native Telegram sender rejects redirects without following or forwarding c
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].redirect, "manual");
-  assert.ok(calls[0].url.includes("/bot123456:"));
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((call) => call.redirect === "manual"));
+  assert.ok(calls[0].url.endsWith("/sendRichMessage"));
+  assert.ok(calls[1].url.endsWith("/sendMessage"));
+  assert.ok(calls.every((call) => call.url.includes("/bot123456:")));
+  assert.ok(calls.every((call) => !call.url.includes("redirect-target")));
 });
 
 
