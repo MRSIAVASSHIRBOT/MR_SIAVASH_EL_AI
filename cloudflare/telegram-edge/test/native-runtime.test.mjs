@@ -5,6 +5,7 @@ import {
   authorizeNativeInlineQuery,
   authorizeNativeWidgetQuery,
   authorizeNativeMessage,
+  analyzeNativeIntent,
   buildAiMessages,
   decryptConversationPayload,
   encryptConversationPayload,
@@ -1283,4 +1284,113 @@ test("saved owner memory context is bounded before it reaches the model", async 
   assert.ok(memoryMessage.length < 2800);
   assert.match(memoryMessage, /N7:/);
   assert.doesNotMatch(memoryMessage, /N0:/);
+});
+
+
+function validNativeIntentPlan() {
+  return {
+    intent: "ساخت ابزار مدیریت یادداشت",
+    scope: "نمونه اولیه محلی در فضای خصوصی مالک",
+    deliverables: ["نمونه اولیه قابل اجرا", "گزارش آزمون"],
+    assumptions: ["داده نمونه استفاده می‌شود"],
+    constraints: ["بدون ارسال داده به سرویس بیرونی"],
+    missing_information: [],
+    clarification_questions: [],
+    research_required: false,
+    research_questions: [],
+    acceptance_criteria: ["ثبت یادداشت جدید", "بازیابی یادداشت ذخیره‌شده"],
+    verification_steps: ["آزمون ثبت یادداشت", "آزمون بازیابی یادداشت"],
+    steps: [
+      {
+        description: "طراحی ساختار داده و رابط ثبت",
+        depends_on: [],
+        verifies_criteria: [1],
+        verification: "ثبت یک یادداشت نمونه و بررسی شناسه آن",
+      },
+      {
+        description: "پیاده‌سازی بازیابی و اجرای آزمون",
+        depends_on: [1],
+        verifies_criteria: [2],
+        verification: "بازیابی یادداشت و تطبیق محتوای آن",
+      },
+    ],
+  };
+}
+
+test("native deterministic intent signals distinguish an action goal from an information question", () => {
+  const action = analyzeNativeIntent("یک ابزار برای مدیریت یادداشت بساز");
+  assert.equal(action.tool_use_required, true);
+  assert.equal(action.analysis_source, "deterministic_heuristic");
+  assert.equal(action.authorization_checked, false);
+  assert.equal(action.execution_started, false);
+
+  const question = analyzeNativeIntent("چگونه یک ابزار مدیریت یادداشت بسازم؟");
+  assert.equal(question.tool_use_required, false);
+  assert.equal(question.analysis_source, "deterministic_heuristic");
+});
+
+test("native intent command returns bounded owner-only plan preview without saving or executing", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  const modelInputs = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/intent ساخت ابزار مدیریت یادداشت"), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async (_env, _model, input) => {
+      modelInputs.push(input);
+      return { response: JSON.stringify(validNativeIntentPlan()) };
+    },
+  });
+  assert.equal(result.status, "intent_previewed");
+  assert.equal(modelInputs.length, 1);
+  assert.equal(modelInputs[0].messages.length, 2);
+  assert.match(modelInputs[0].messages[0].content, /Return exactly one JSON object/);
+  assert.equal(modelInputs[0].messages[1].content, "ساخت ابزار مدیریت یادداشت");
+  assert.match(sent[0], /خروجی‌های مورد انتظار/);
+  assert.match(sent[0], /معیارهای پذیرش/);
+  assert.match(sent[0], /هیچ Task، ابزار یا عملیات خارجی اجرا نشده/);
+  assert.equal(db.messages.length, 0);
+  assert.equal(db.memoryItems.length, 0);
+  assert.equal(db.rates.get("owner").request_count, 1);
+});
+
+test("native intent command fails closed on malformed model output and never writes a task", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/intent ساخت ابزار"), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async () => ({ response: '{"intent":"incomplete"}' }),
+  });
+  assert.equal(result.status, "intent_preview_unavailable");
+  assert.match(sent[0], /هیچ Task یا ابزاری اجرا/);
+  assert.equal(db.messages.length, 0);
+  assert.equal(db.rates.get("owner").request_count, 1);
+});
+
+test("native intent command rejects oversized goals before model invocation", async () => {
+  const db = new MemoryD1();
+  let called = false;
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), update("/intent " + "x".repeat(1_001)), {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async () => { called = true; return { response: JSON.stringify(validNativeIntentPlan()) }; },
+  });
+  assert.equal(result.status, "invalid_intent_goal");
+  assert.equal(called, false);
+  assert.match(sent[0], /حداکثر ۱۰۰۰ نویسه/);
+  assert.equal(db.rates.size, 0);
+});
+
+test("public users cannot invoke the owner's native intent preview", async () => {
+  const db = new MemoryD1();
+  const sent = [];
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 506,
+    message: { text: "/intent ساخت ابزار", from: { id: OWNER_ID + 1 }, chat: { id: OWNER_ID + 1, type: "private" } },
+  }, {
+    sendMessage: async (_env, _chatId, text) => sent.push(text),
+    runAI: async () => { throw new Error("Public request must never reach AI"); },
+  });
+  assert.equal(result.status, "owner_only");
+  assert.match(sent[0], /فقط برای مالک/);
+  assert.equal(db.rates.size, 0);
 });
