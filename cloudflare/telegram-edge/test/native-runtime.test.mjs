@@ -388,7 +388,7 @@ test("public and owner dashboard widgets fit Telegram limits and keep private sh
     assert.match(html, /💎 Interactive UI/);
     assert.match(html, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
     assert.match(html, /prefers-reduced-motion/);
-    assert.match(html, /🛡️ حریم خصوصی/);
+    assert.match(html, /<span class="ico">🛡️<\/span> حریم خصوصی/);
     assert.equal(html.includes('data-action="owner"'), isOwner);
     assert.equal(html.includes("فضای اختصاصی مالک"), isOwner);
   }
