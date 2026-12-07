@@ -62,9 +62,13 @@ const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
       { text: "🔐 حریم خصوصی", callback_data: "elai:privacy" },
     ],
     [
-      { text: "📚 راهنمای کامل", callback_data: "elai:guide:start" },
-      ...(isOwner ? [{ text: "⚙️ فضای مالک", callback_data: "elai:guide:ai" }] : []),
+      { text: "🌐 راهنمای عمومی", callback_data: "elai:guide:public" },
+      ...(isOwner ? [{ text: "⚙️ راهنمای مالک", callback_data: "elai:guide:ai" }] : []),
     ],
+    ...(isOwner ? [[
+      { text: "📋 وظایف و حافظه", callback_data: "elai:guide:work" },
+      { text: "🧮 ابزارها و آزمون", callback_data: "elai:guide:tools" },
+    ]] : []),
     [{ text: "⌨️ فهرست فرمان‌های تلگرام", callback_data: "elai:help" }],
   ],
 });
