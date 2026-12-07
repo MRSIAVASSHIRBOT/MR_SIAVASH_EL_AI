@@ -33,6 +33,7 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 ### Public commands
 
 - `/start`, `/menu`, `/guide`, `/help`: dashboard and guide.
+- Voice transcription: send a voice/audio file and choose **تبدیل به متن**; transcription is owner-private, one-use, and limited to 2 MB. Audio is sent to Cloudflare Workers AI only after the owner selects transcription; the Worker persists neither audio contents nor the resulting transcript. Encrypted file metadata expires after 10 minutes and is removed by the minute maintenance job.
 - `/me`, `/user`, `/stats`: the invoking user's own Telegram profile fields and this bot's per-user conversation counts. Public history is off by default.
 - `/history on|off|clear`: opt-in, disable-and-delete, or clear the current per-user public archive.
 - `/search QUERY`: search only the invoking user's own archive; public users must first enable `/history on`.

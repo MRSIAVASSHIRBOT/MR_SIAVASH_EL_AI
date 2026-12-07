@@ -19,6 +19,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
         "0002_queue_delivery_safety.sql",
         "0003_bridge_file_output.sql",
         "0004_telegram_audio_choices.sql",
+        "0005_telegram_audio_transcriptions.sql",
     ]
 
     with sqlite3.connect(":memory:") as database:
@@ -38,6 +39,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "telegram_processed_updates",
             "telegram_sessions",
             "telegram_audio_choices",
+            "telegram_audio_transcriptions",
         }
 
         indexes = {
@@ -54,6 +56,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "idx_telegram_jobs_quarantine",
             "idx_telegram_processed_updates_processed_at",
             "idx_telegram_audio_choices_expiry",
+            "idx_telegram_audio_transcriptions_expiry",
         }
         assert "_cf_KV" not in tables
 
@@ -75,6 +78,50 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "payload_ciphertext", "state", "selected_profile", "queued_update_id",
             "expires_at", "created_at", "updated_at",
         } <= choice_columns
+
+        transcription_columns = {
+            row[1]
+            for row in database.execute(
+                "PRAGMA table_info(telegram_audio_transcriptions)"
+            )
+        }
+        assert transcription_columns == {
+            "request_id",
+            "original_update_id",
+            "chat_id",
+            "telegram_user_id",
+            "payload_ciphertext",
+            "state",
+            "expires_at",
+            "created_at",
+            "updated_at",
+        }
+        database.execute(
+            "INSERT INTO telegram_audio_transcriptions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ("stt-1", 7001, 123456789, 123456789, "encrypted-metadata", "pending", 900, 100, 100),
+        )
+        database.execute(
+            "UPDATE telegram_audio_transcriptions SET state='processing' WHERE request_id=?",
+            ("stt-1",),
+        )
+        database.execute(
+            "UPDATE telegram_audio_transcriptions SET state='done' WHERE request_id=?",
+            ("stt-1",),
+        )
+        assert database.execute(
+            "SELECT state, payload_ciphertext FROM telegram_audio_transcriptions WHERE request_id=?",
+            ("stt-1",),
+        ).fetchone() == ("done", "encrypted-metadata")
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO telegram_audio_transcriptions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ("stt-invalid-state", 7002, 123456789, 123456789, "ciphertext", "unknown", 900, 100, 100),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO telegram_audio_transcriptions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ("stt-duplicate-update", 7001, 123456789, 123456789, "ciphertext", "pending", 900, 100, 100),
+            )
         valid_job = (
             "job-1",
             5001,
