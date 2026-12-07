@@ -723,7 +723,9 @@ async def _owner_hub_command(
                 available = item.get("declared_available")
                 if (
                     not isinstance(provider, str) or not provider.strip() or len(provider) > 64
+                    or any(ord(char) < 32 or ord(char) == 127 for char in provider)
                     or not isinstance(model, str) or not model.strip() or len(model) > 128
+                    or any(ord(char) < 32 or ord(char) == 127 for char in model)
                     or not isinstance(capabilities, dict)
                     or set(capabilities) != {"text", "vision", "audio", "tool_calling"}
                     or not all(type(value) is bool for value in capabilities.values())
