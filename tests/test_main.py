@@ -3450,6 +3450,7 @@ def test_models_command_is_owner_only_read_only_and_validates_catalogue_contract
     ))
 
     assert "ollama/small-local" in result
+    assert "Hub\nفقط اطلاعات پیکربندی نمایش داده می‌شود" in result
     assert "محلی" in result
     assert "moonshot/remote-model" in result
     assert "راه‌دور" in result
