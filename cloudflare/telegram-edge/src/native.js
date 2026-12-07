@@ -2918,6 +2918,7 @@ async function handleNativeBusinessStatusCommand(env, message, deps) {
   const preferences = await readNativeBusinessPreferences(env);
   lines.push(
     "",
+    "دریافت رویدادهای Business: " + (env.TELEGRAM_BUSINESS_UPDATES_ENABLED === "true" ? "فعال" : "غیرفعال (نیازمند تنظیم Worker)"),
     "پاسخ‌گوی غیبت: " + (preferences?.enabled === 1 ? "روشن" : "خاموش"),
     "محدودیت پاسخ به هر مخاطب: ۴ ساعت",
     "برای تنظیم: /bizafk set متن پاسخ",
@@ -2991,6 +2992,10 @@ async function handleNativeBusinessAutoReplyCommand(env, message, deps, nowMs) {
     return { status: "business_auto_reply_text_missing" };
   }
 
+  if (env.TELEGRAM_BUSINESS_UPDATES_ENABLED !== "true") {
+    await reply(env, message.chatId, "ابتدا پس از اعمال Migration روی D1، متغیر Worker با نام TELEGRAM_BUSINESS_UPDATES_ENABLED را روی true قرار بده.", deps);
+    return { status: "business_updates_not_enabled" };
+  }
   const rows = await listNativeBusinessConnections(env);
   let permitted = false;
   for (const row of rows) {
@@ -3078,6 +3083,7 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
   const updateId = update?.update_id;
   if (!Number.isSafeInteger(updateId) || updateId < 0) return { status: "ignored" };
+  if (env.TELEGRAM_BUSINESS_UPDATES_ENABLED !== "true") return { status: "business_updates_disabled" };
   if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") return { status: "storage_unavailable" };
 
   if (update.business_connection) {
@@ -3153,8 +3159,16 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
     preferences.cooldown_seconds >= 3600 && preferences.cooldown_seconds <= 86400
     ? preferences.cooldown_seconds
     : BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS;
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
+  const hashKey = await crypto.subtle.importKey(
+    "raw",
+    validateEncryptionKey(env.QUEUE_ENCRYPTION_KEY),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    hashKey,
     new TextEncoder().encode(connectionId + ":" + String(chatId)),
   );
   const chatHash = Array.from(new Uint8Array(digest))
