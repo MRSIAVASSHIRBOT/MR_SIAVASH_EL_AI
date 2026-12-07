@@ -133,6 +133,7 @@ def format_capability_catalogue(
     lines = [
         "فهرست قابلیت‌های درخواستی MR_SIAVASH_EL_AI",
         domain_label,
+        "وضعیت هر مورد جداگانه مشخص شده است؛ قابلیت‌های برنامه‌ریزی‌شده هنوز فعال نیستند.",
         f"تعداد موارد: {len(items)}",
         "این رجیستری وضعیت پیاده‌سازی را نشان می‌دهد؛ مجوز ابزار یا امکان اجرای عملیات نیست.",
         "",
@@ -140,8 +141,8 @@ def format_capability_catalogue(
     for item in items:
         suffix = f" (جایگزین #{item.alias_of})" if item.alias_of else ""
         status_label = {
-            "implemented": "پیاده‌سازی‌شده",
-            "configured": "ثبت‌شده به‌عنوان پیکربندی‌شده",
+            "implemented": "فعال",
+            "configured": "نیازمند پیکربندی",
             "partial": "نسخهٔ اولیه",
             "planned": "برنامه‌ریزی‌شده",
         }[item.status]
