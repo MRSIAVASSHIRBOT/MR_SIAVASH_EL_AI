@@ -374,3 +374,79 @@ Primary implementation and acceptance files inspected:
 
 ---
 **Audit conclusion:** EL_AI has a real and tested technical foundation, a substantial task-planning/memory/Telegram core, and an integrated initial Todo slice. It is not yet the fully autonomous personal agent described by E0–E21. The largest missing capabilities are delegation/tool execution, persistent conversational sessions/profile/intent, voice, learning and local-agent integration, full memory controls, and advanced personal intelligence. Production acceptance remains a separate, uncompleted gate.
+
+
+## 7. Delta audit — 2026-12-07
+
+This section supersedes earlier statements in this historical snapshot only where it explicitly records newer source evidence. The original 2026-11-29 audit is preserved for traceability. The repository's default branch was refreshed after merge commit `c8f5b2f5b6c257d434761a458a57022c53980f90`.
+
+### Verified changes since the original audit
+
+- **E10 callback intake:** EL_AI PR #166 was merged on 2026-11-30. Current source normalizes bounded `callback_query` events, validates callback IDs/data and message or inline-message references, and exposes `answer_callback_query`. Callback data is not treated as an executable command. This is callback intake/acknowledgement, not a complete interactive callback state machine.
+- **E18 durable HUB evidence:** current `main` contains HUB plan IDs/digests in the TaskPlan model, persisted task-to-step binding/reconciliation, and server-verified execution-evidence retrieval. The evaluator reports evidence coverage and deliberately keeps semantic goal satisfaction as `not_evaluated`. PR #165 is an old draft; its core work is already present in current source and must not be merged as a stale duplicate.
+- **E3 conversation lifecycle:** current `main` contains a local `ConversationStore`, owner-scoped session commands (enable/list/new/title/use/history/pause/resume/delete), bounded history and expiry. The active local conversation file is `conversation-sessions.json`; this existing store is not the AES-GCM SQLite store proposed in PR #168. The encrypted store foundation and its timestamp-authentication follow-up (#168/#182) are not integrated into the active runtime, and private model-context injection remains incomplete.
+- **E0–E21 phase catalogue:** the current source catalogue has 61 entries: 2 configured, 12 implemented, 13 partial and 34 planned. Alias entries are counted in those totals. Catalogue labels describe source status only; they do not prove full phase completion or production acceptance.
+- **E20 documentation:** PR #204 (deployment/bridge status and secure optional HUB pairing guidance) was merged as `c8f5b2f5b6c257d434761a458a57022c53980f90`. Its PR-head CI and Workflow Security Audit passed. The merge commit currently has no combined status checks reported by the GitHub status endpoint; do not infer a mainline CI pass from the PR-head checks.
+
+### Updated phase conclusions
+
+| Phase | Current conclusion | Remaining closure condition |
+|---|---|---|
+| E0 | Foundation complete | Live installation and production gates remain E9/E20 work |
+| E1 | Partial | Merge/rebuild the owner-only persona preferences slice and complete identity/personality policy |
+| E2 | Partial | Canonical structured profile, versioning, consent and profile-management UX |
+| E3 | Partial | Integrate encrypted storage with current sessions, authenticated TTL metadata, secure key lifecycle, migration, forget/retention controls and bounded model-context injection |
+| E4 | Partial | General intent/constraint/assumption/deliverable/acceptance contract beyond command-specific plan previews |
+| E5 | Partial | Complete private context assembly integration after HUB contract #705 is accepted; add explicit inspect/select UX and keep evidence untrusted |
+| E6 | Partial (strong) | Semantic goal evaluation and owner-approved correction/replanning; no claim that execution evidence proves goal satisfaction |
+| E7 | Not implemented in EL_AI | Telegram-facing specialist discovery, delegation, handoff, cancellation and result lifecycle through HUB |
+| E8 | Partial | Catalogue is read-only; add scoped invocation, approval, budget, idempotency, audit and result handling |
+| E9 | Partial | Dedicated non-production bot, protected configuration, live update/reply acceptance and documented recovery |
+| E10 | Partial | Callback intake is merged; finish callback state/inline UX and complete live Telegram acceptance |
+| E11 | Partial | ZIP/PDF/image/OCR processing branches are not yet integrated; add safe Telegram ingress, extraction, routing, delivery and acceptance |
+| E12 | Not implemented | End-to-end STT/TTS, audio privacy/limits and voice conversation tests |
+| E13 | Partial | Private research/document ingestion and provenance-aware synthesis through EL_AI |
+| E14 | Partial | Complete reminders/scheduling and remaining productivity flows; gamification/export branches remain unmerged |
+| E15 | Not implemented in EL_AI | Versioned integration to MR_SIAVASH_AI learning experience, exercises and progress |
+| E16 | Not implemented in EL_AI main | Merge and verify the owner-scoped EL_AGENT interface; preserve loopback and explicit approval boundaries |
+| E17 | Partial | Full user-controlled memory edit/delete/export/forget/retention and feedback lifecycle |
+| E18 | Partial | HUB plan evidence binding exists; recurring triggers, durable schedules and end-to-end notification guarantees remain absent |
+| E19 | Partial (strong privacy foundation) | Complete encrypted session lifecycle, tenant boundaries and user-facing privacy controls |
+| E20 | Partial; release blocked | Dedicated non-production bot, live end-to-end tests, deployment/rollback/observability and explicit release approval |
+| E21 | Not implemented | Only after profile, context, memory, provenance and privacy foundations: user-controlled knowledge graph and personal intelligence synthesis |
+
+### Open pull-request dependency and release register — 2026-12-07
+
+The following open PRs were observed during this audit. A green check on an old feature head is not sufficient to merge a branch whose base is stale, whose parent is unmerged, or whose release gates remain open.
+
+| PR | Scope | Observed state | Required next action |
+|---:|---|---|---|
+| #238 | HUB model catalogue / E8 | Draft; depends on HUB #711 | Wait for HUB contract merge; rebase/retest exact head and preserve explicit `models:read` grant |
+| #226 | Native usage analytics | Draft; stacked on #225 | Keep blocked until #223/#225 and isolated migration/test-bot gates are complete |
+| #225 | Consent-based group intelligence | Draft; stacked on #223 | Keep blocked until #223 is accepted and real consent/isolated runtime acceptance is completed |
+| #223 | Telegram rich UX / Bot API 10.0–10.5 | Draft; mergeability false; no live test-bot round-trip | Resolve conflicts on current main, complete isolated Worker and test-bot acceptance, retain explicit unsupported-feature boundaries |
+| #222 | Private context retrieval / E5 | Draft; depends on HUB #705 | Wait for HUB contract; rebase and test exact endpoint/manifest compatibility |
+| #214 | Owner persona preferences / E1 | Draft; mergeability false | Reconcile against current main, verify privacy separation and migrations, then rerun all checks |
+| #204 | Bridge/pairing documentation | Merged | Complete |
+| #197 | Test-gated Cloudflare production deployment | Open; checks passed; PR deploy job skipped | **Do not merge without a separate production-deployment approval.** A merge can activate a production deployment workflow on a qualifying main push |
+| #185 | Owner-confirmed Windows workspace/process controls | Draft; stacked on #183 | Keep blocked pending local EL_AGENT security review, current-main rebase and owner-device acceptance |
+| #183 | Local Windows Agent Telegram bridge | Draft; mergeability false | Resolve current-main conflicts; retain loopback-only, fixed-operation and least-privilege controls |
+| #182 | Authenticated session TTL metadata | Draft; stacked on #168 | Integrate only with the final E3 session architecture and run full CI |
+| #181 | Image/GIF/QR/OCR processing core | Open; stacked on #180; no exact-head checks observed | Resolve stack, run full CI, and add secure Telegram ingress before claiming user-facing completion |
+| #180 | PDF processing core | Open; stacked on #176 | Merge only after #176 is reconciled and exact-head CI passes; still requires Telegram ingress/delivery |
+| #178 | Analytics and personal JSON export | Open; stacked on #177 | Reconcile full stack; complete import/restore and dashboard separately |
+| #177 | XP, achievements and leaderboard | Open; stacked on #173 | Reconcile full stack and rerun exact-head CI |
+| #176 | Secure ZIP core | Open; mergeability false | Resolve current-main conflicts and exact-head CI; core alone is not a Telegram file workflow |
+| #175 | Daily Persian trivia | Open; mergeability false | Reconcile current-main conflicts, rerun exact-head CI and privacy tests |
+| #174 | Legacy Bridge production-scope guard | Open; mergeability false | Reconcile current-main conflicts and verify production fail-closed behavior |
+| #173 | Daily Persian Wordle | Open; mergeability false | Reconcile current-main conflicts and rerun exact-head CI |
+| #168 | Encrypted SQLite session-store foundation | Draft; does not integrate current ConversationStore | Reconcile with #182 and implement runtime/key/retention integration before promotion |
+| #165 | HUB TaskPlan evidence binding | Old draft; core behavior is already in current main | Do not merge as a stale duplicate; close or supersede only after confirming no unique changes remain |
+
+### Verification policy
+
+- Recheck each PR's current head SHA, base SHA, mergeability, draft state, review threads and all required workflows immediately before any merge.
+- Rebase or transplant stacked work onto the current default branch before treating its CI as current.
+- Do not merge PR #197 or deploy a Worker, change a webhook, migrate production D1, rotate credentials or enable a live bot without a separate release approval.
+- Never mark a phase complete based only on a catalogue status, a source file, a passing test on an obsolete commit or an unmerged PR.
+- The current phase status remains **0 fully production-accepted phases**. E0's foundation is complete; it is not a live-production acceptance claim.
