@@ -3,8 +3,6 @@ export const TOOL_REGISTRY_VERSION = "telegram_tools.v1";
 const MAX_EXPRESSION_CHARS = 160;
 const MAX_EXPRESSION_TOKENS = 64;
 const MAX_TEXT_CHARS = 1_800;
-const MAX_RESEARCH_QUERY_CHARS = 180;
-const MAX_RESEARCH_RESULTS = 3;
 const MAX_RESEARCH_EXTRACT_CHARS = 760;
 const WIKIPEDIA_LANGUAGES = new Set(["fa", "en", "de", "fr", "es"]);
 const SAFE_RESEARCH_TOPICS = Object.freeze({
@@ -174,7 +172,7 @@ function cleanPlainText(value, maximum) {
     .slice(0, maximum);
 }
 
-async function searchWikipedia(input, fetchImpl) {
+async function lookupWikipediaReference(input, fetchImpl) {
   requireExactKeys(input, ["language", "topic"]);
   const language = input.language;
   const topic = input.topic;
@@ -206,7 +204,7 @@ async function searchWikipedia(input, fetchImpl) {
   try {
     response = await fetchImpl(url.toString(), {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", "User-Agent": "MR_SIAVASH_EL_AI/1.0 (Telegram research tool)" },
       redirect: "error",
     });
   } catch {
@@ -282,7 +280,7 @@ export async function executeRegisteredTool(toolId, input, options = {}) {
       };
     }
     case "wikipedia.curated_lookup":
-      return searchWikipedia(input, options.fetchImpl || globalThis.fetch);
+      return lookupWikipediaReference(input, options.fetchImpl || globalThis.fetch);
     default:
       throw new ToolRegistryError("tool_not_registered");
   }
