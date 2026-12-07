@@ -3348,7 +3348,7 @@ def test_capability_catalogue_is_bounded_canonical_and_domain_filterable():
         include_aliases=False,
         max_chars=3_800,
     )
-    assert "تعداد موارد نمایشی: 59" in all_items
+    assert "تعداد موارد: 59" in all_items
     assert "برنامه‌ریزی‌شده" in all_items
     assert len(all_items) <= 3_800
 
@@ -3388,7 +3388,7 @@ def test_capabilities_command_is_local_owner_read_only_and_needs_no_hub():
         settings=_settings(enabled=False),
     ))
 
-    assert "تعداد موارد نمایشی: 59" in all_items
+    assert "تعداد موارد: 59" in all_items
     assert "دامنه: agent" in agent_items
     assert "مجوز ابزار یا امکان اجرای عملیات نیست" in agent_items
     assert "agent" in domains
