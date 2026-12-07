@@ -213,8 +213,12 @@ def _owner_session_command(
         return "مدیریت نشست‌ها فقط برای مالک ربات فعال است."
     try:
         return handle_session_command(store, telegram_user_id, text)
-    except (ConversationError, ValueError):
-        return "عملیات نشست انجام نشد؛ وضعیت یا ورودی را بررسی کن و دوباره تلاش کن."
+    except ConversationError as exc:
+        if "Protected conversation-key storage is unavailable" in str(exc):
+            return "Keyring امن برای دسترسی به تاریخچه در دسترس نیست؛ نشست‌ها بدون رمزگشایی یا ذخیرهٔ متن ساده غیرفعال می‌مانند."
+        return "عملیات نشست انجام نشد؛ وضعیت ذخیره‌شده معتبر نیست یا مهاجرت لازم است."
+    except ValueError:
+        return "عملیات نشست انجام نشد؛ ورودی را بررسی کن و دوباره تلاش کن."
 
 
 def _record_site_exchange(
@@ -2687,7 +2691,14 @@ async def run(settings: Settings) -> None:
     try:
         conversation_store.load()
     except ConversationError as exc:
-        raise SystemExit("Stored conversation-session state is invalid or inaccessible") from exc
+        if "Protected conversation-key storage is unavailable" in str(exc):
+            LOGGER.warning(
+                "Encrypted conversation history is unavailable; session commands remain disabled until the OS keyring recovers"
+            )
+        else:
+            raise SystemExit(
+                "Stored conversation-session state is invalid or inaccessible"
+            ) from exc
 
     reminder_store = ReminderStore(settings.state_dir / "reminders.json")
     try:
