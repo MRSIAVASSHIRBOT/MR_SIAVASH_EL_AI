@@ -845,7 +845,7 @@ def handle_session_command(
         return (
             "ثبت تاریخچهٔ گفت‌وگو فعال شد. فقط پرسش‌های /site و پاسخ‌های موفق آن‌ها ذخیره می‌شوند.\n"
             f"شناسه نشست فعال: {state.active_session_id}\n"
-            "ذخیره‌سازی محلی و محدود به این حساب است؛ هر زمان با /session pause متوقفش کن."
+            "ذخیره‌سازی محلی با AES-256-GCM رمزگذاری می‌شود؛ هر زمان با /session pause متوقفش کن."
         )
     if action == "status":
         if argument:
@@ -864,7 +864,13 @@ def handle_session_command(
             f"نشست‌های ذخیره‌شده: {len(state.sessions)}\n"
             f"نشست فعال: {title}\n"
             f"شناسه: {active.session_id if active else 'ندارد'}\n"
-            "نوع داده: فقط تبادل‌های موفق /site"
+            "نوع داده: فقط تبادل‌های موفق /site\n"
+            f"رمزگذاری ذخیره‌سازی: {'نیازمند مهاجرت' if store.legacy_plaintext_pending else 'AES-256-GCM'}"
+            + (
+                "\nهشدار: فایل قدیمی هنوز متن ساده است؛ /session encrypt-migrate CONFIRM"
+                if store.legacy_plaintext_pending
+                else ""
+            )
         )
     if action == "pause":
         if argument:
