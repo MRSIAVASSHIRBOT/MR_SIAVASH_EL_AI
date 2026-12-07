@@ -111,22 +111,6 @@ try {
     compatibility_date: compatibilityDate,
     compatibility_flags: [],
     usage_model: "standard",
-    observability: {
-      enabled: true,
-      head_sampling_rate: 1,
-      redact_query_string: true,
-      logs: {
-        enabled: true,
-        head_sampling_rate: 1,
-        persist: true,
-        invocation_logs: true,
-      },
-      traces: {
-        enabled: true,
-        persist: true,
-        head_sampling_rate: 0.1,
-      },
-    },
     keep_bindings: keepBindingTypes,
     annotations: {
       "workers/commit_sha": commitSha,
@@ -172,6 +156,9 @@ try {
     assertBindings(settingsAfter.bindings, "Post-deploy check");
     if (settingsAfter.compatibility_date !== compatibilityDate) {
       throw new Error("Post-deploy verification failed: compatibility date changed unexpectedly.");
+    }
+    if (JSON.stringify(settingsAfter.observability || null) !== observabilityBefore) {
+      throw new Error("Post-deploy verification failed: observability settings changed unexpectedly.");
     }
     const cronAfter = (schedulesAfter.schedules || []).map((item) => item.cron).sort();
     if (JSON.stringify(cronBefore) !== JSON.stringify(cronAfter)) {
