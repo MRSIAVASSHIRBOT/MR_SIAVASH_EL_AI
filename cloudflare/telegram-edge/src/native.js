@@ -13,11 +13,30 @@ const PUBLIC_MENU_REPLY_MARKUP = {
     [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
     [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/namechk" }],
     [{ text: "/number" }, { text: "/sticker" }, { text: "/history" }],
-    [{ text: "/menu" }, { text: "/help" }, { text: "/status" }],
+    [{ text: "/start" }, { text: "/menu" }, { text: "/help" }],
+    [{ text: "/stop" }, { text: "/status" }],
   ],
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: "یک ابزار عمومی انتخاب کن",
+};
+const OWNER_MENU_REPLY_MARKUP = {
+  keyboard: [
+    [{ text: "/me" }, { text: "/stats" }, { text: "/search" }],
+    [{ text: "/task" }, { text: "/tasks" }, { text: "/done" }],
+    [{ text: "/memory" }, { text: "/memories" }, { text: "/remind" }],
+    [{ text: "/model" }, { text: "/session" }, { text: "/intent" }],
+    [{ text: "/translate" }, { text: "/summarize" }, { text: "/research" }],
+    [{ text: "/calc" }, { text: "/textstats" }, { text: "/jsoncheck" }],
+    [{ text: "/poll" }, { text: "/quiz" }, { text: "/clear" }],
+    [{ text: "/gpinfo" }, { text: "/uchk" }, { text: "/namechk" }],
+    [{ text: "/number" }, { text: "/sticker" }, { text: "/history" }],
+    [{ text: "/start" }, { text: "/menu" }, { text: "/help" }],
+    [{ text: "/stop" }, { text: "/status" }, { text: "/forget" }],
+  ],
+  resize_keyboard: true,
+  is_persistent: true,
+  input_field_placeholder: "فرمان یا پیام خصوصی خود را وارد کن",
 };
 const RICH_REPORT_REPLY_MARKUP = {
   inline_keyboard: [
@@ -522,7 +541,7 @@ async function ensureWidgetWebhookUpdates(env, deps) {
 async function sendDashboardWidget(env, message, deps) {
   const html = buildDashboardWidgetHtml();
   if (typeof env.TELEGRAM_BOT_TOKEN !== "string" || !env.TELEGRAM_BOT_TOKEN) {
-    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(), deps, PUBLIC_MENU_REPLY_MARKUP);
+    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(message.isOwner), deps, message.isOwner ? OWNER_MENU_REPLY_MARKUP : PUBLIC_MENU_REPLY_MARKUP);
     return { status: "menu_shown", presentation: "rich_message_fallback" };
   }
   try {
@@ -540,7 +559,7 @@ async function sendDashboardWidget(env, message, deps) {
     }, deps);
     return { status: "menu_shown", presentation: "widget" };
   } catch {
-    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(), deps, PUBLIC_MENU_REPLY_MARKUP);
+    await sendRichHtml(env, message.chatId, buildDashboardFallbackHtml(message.isOwner), deps, message.isOwner ? OWNER_MENU_REPLY_MARKUP : PUBLIC_MENU_REPLY_MARKUP);
     return { status: "menu_shown", presentation: "rich_message_fallback" };
   }
 }
@@ -2441,7 +2460,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
       "گفت‌وگوهای عمومی به‌صورت پیش‌فرض ذخیره نمی‌شوند. با /history on می‌توانی آرشیو رمزگذاری‌شده و مختص حساب خودت را فعال کنی. خاموش‌کردن تاریخچه، آرشیو همان حساب را پاک می‌کند.",
       "جست‌وجوی پیام‌های گروه‌ها یا تاریخچه نام و شماره اشخاص از طریق Bot API در دسترس نیست.",
     ].join("\n");
-    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک: /model، /session، /intent، /translate، /summarize، /research، /tools-local، /calc، /textstats، /jsoncheck، /tasks، /task، /memory، /remind، /clear، /pair و ابزارهای متصل به HUB/EL_AGENT.\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/research fa | python — پژوهش مقدماتی از موضوع‌های منتخب\n/tools-local — فهرست ابزارهای مجاز\n/calc 12 * (3 + 4) — محاسبهٔ قطعی\n/textstats متن — تحلیل ساختاری متن\n/jsoncheck JSON — اعتبارسنجی JSON\n/analyze — تحلیل فایل پیوست (نیازمند اتصال محلی EL_AI)\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر";
+    const ownerHelp = publicHelp + "\n\nدستورهای خصوصی مالک (فقط در گفت‌وگوی خصوصی):\n/task متن — ثبت وظیفه\n/tasks — فهرست وظایف\n/done ID — تکمیل وظیفه\n/memory متن — ذخیره یادداشت رمزگذاری‌شده\n/memories — فهرست یادداشت‌ها\n/forget — حذف یادداشت‌ها\n/remind زمان ISO-8601 | متن — ساخت یادآوری\n/reminders — فهرست یادآوری‌ها\n/model — انتخاب مدل مجاز\n/session — مدیریت نشست‌های گفت‌وگو\n/intent هدف — تحلیل قصد و پیش‌نمایش برنامه، بدون اجرا\n/translate en | متن — ترجمهٔ متن\n/summarize متن — خلاصه‌سازی\n/research fa | python — پژوهش مقدماتی از موضوع‌های منتخب\n/tools-local — فهرست ابزارهای مجاز\n/calc 12 * (3 + 4) — محاسبهٔ قطعی\n/textstats متن — تحلیل ساختاری متن\n/jsoncheck JSON — اعتبارسنجی JSON\n/poll پرسش | گزینه ۱ ; گزینه ۲\n/quiz پرسش | پاسخ درست ; گزینه دیگر\n/clear — پاک‌کردن تاریخچه نشست فعال\n/stop — توقف تولید پاسخ فعال";
     await reply(env, message.chatId, message.isOwner ? ownerHelp : publicHelp, deps);
     return { status: "replied" };
   }
