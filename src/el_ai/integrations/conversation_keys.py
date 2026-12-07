@@ -69,6 +69,19 @@ class KeyringConversationKeyProvider:
             raise ConversationKeyError("Stored conversation key must be 32 bytes")
         return key
 
+    def get_existing_key(self) -> bytes | None:
+        """Return the stored key without creating a replacement when it is missing."""
+        backend = self._get_backend()
+        try:
+            encoded = backend.get_password(self.SERVICE_NAME, self._client_id)
+            return None if encoded is None else self._decode_key(encoded)
+        except ConversationKeyError:
+            raise
+        except Exception as exc:
+            raise ConversationKeyError(
+                "Could not read the protected conversation key"
+            ) from exc
+
     def get_or_create_key(self) -> bytes:
         """Return the existing key or create one, then verify the keyring read-back."""
         backend = self._get_backend()
