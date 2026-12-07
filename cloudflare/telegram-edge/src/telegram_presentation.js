@@ -207,7 +207,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
     "<h2>📊 فعالیت در EL_AI</h2>",
     archiveContent,
     "<details><summary>🕒 جزئیات زمان‌بندی</summary><p>🌱 اولین رکورد: " + first + "</p><p>🕘 آخرین رکورد: " + last + "</p></details>",
-    "<footer>" + (historyEnabled ? "🟢 تاریخچه شخصی فعال است" : "⚪️ تاریخچه شخصی خاموش است") + " · این گزارش فقط اطلاعات حساب فعلی و گفت‌وگوی او با EL_AI را نشان می‌دهد.</footer>",
+    "<footer>" + (historyEnabled ? "🟢 تاریخچه شخصی فعال است" : "⚪️ تاریخچه شخصی خاموش است") + " · این گزارش فقط پیام‌های گفت‌وگوی همین حساب با EL_AI و اطلاعات قابل مشاهده همین حساب را نشان می‌دهد.</footer>",
   ].join("");
 }
 
