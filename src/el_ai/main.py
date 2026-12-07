@@ -711,14 +711,10 @@ async def _owner_hub_command(
             ):
                 return "پاسخ کاتالوگ مدل از Hub معتبر نیست؛ هیچ مدلی اجرا یا انتخاب نشد."
 
-            lines = [
-                "مدل‌ها و ارائه‌دهندگان پیکربندی‌شده در Hub",
-                "فقط اطلاعات پیکربندی نمایش داده می‌شود؛ سلامت‌سنجی، انتخاب یا اجرای مدل انجام نشده است.",
-            ]
-            shown = 0
+            validated_models = []
             for item in models:
                 if not isinstance(item, dict):
-                    continue
+                    return "پاسخ کاتالوگ مدل از Hub معتبر نیست؛ هیچ مدلی اجرا یا انتخاب نشد."
                 provider = item.get("provider")
                 model = item.get("model")
                 capabilities = item.get("capabilities")
@@ -726,8 +722,8 @@ async def _owner_hub_command(
                 priority = item.get("priority")
                 available = item.get("declared_available")
                 if (
-                    not isinstance(provider, str) or not provider or len(provider) > 64
-                    or not isinstance(model, str) or not model or len(model) > 128
+                    not isinstance(provider, str) or not provider.strip() or len(provider) > 64
+                    or not isinstance(model, str) or not model.strip() or len(model) > 128
                     or not isinstance(capabilities, dict)
                     or set(capabilities) != {"text", "vision", "audio", "tool_calling"}
                     or not all(type(value) is bool for value in capabilities.values())
@@ -735,16 +731,24 @@ async def _owner_hub_command(
                     or isinstance(priority, bool) or not isinstance(priority, int)
                     or not isinstance(available, bool)
                 ):
-                    continue
-                capability_labels = {
-                    "text": "متن",
-                    "vision": "تصویر",
-                    "audio": "صوت",
-                    "tool_calling": "فراخوانی ابزار",
-                }
+                    return "پاسخ کاتالوگ مدل از Hub معتبر نیست؛ هیچ مدلی اجرا یا انتخاب نشد."
+                validated_models.append((provider, model, capabilities, local, priority, available))
+
+            lines = [
+                "مدل‌ها و ارائه‌دهندگان پیکربندی‌شده در Hub",
+                "فقط اطلاعات پیکربندی نمایش داده می‌شود؛ سلامت‌سنجی، انتخاب یا اجرای مدل انجام نشده است.",
+            ]
+            capability_labels = {
+                "text": "متن",
+                "vision": "تصویر",
+                "audio": "صوت",
+                "tool_calling": "فراخوانی ابزار",
+            }
+            shown_models = validated_models[:10]
+            for provider, model, capabilities, local, priority, available in shown_models:
                 enabled = [
                     label for key, label in capability_labels.items()
-                    if capabilities.get(key) is True
+                    if capabilities[key] is True
                 ]
                 location = "محلی" if local else "راه‌دور"
                 status = "فعال طبق پیکربندی" if available else "ثبت‌شده، اما غیرفعال"
@@ -753,13 +757,11 @@ async def _owner_hub_command(
                     f"قابلیت‌ها: {', '.join(enabled) if enabled else 'اعلام نشده'}"
                     f" · اولویت: {priority}"
                 )
-                shown += 1
-                if shown >= 10:
-                    break
+            shown = len(shown_models)
             if shown == 0:
                 lines.append("\nدر حال حاضر مدل پیکربندی‌شده‌ای برای نمایش وجود ندارد.")
-            if len(models) > shown:
-                lines.append(f"\nنمایش {shown} مدل از {len(models)} مدل.")
+            if len(validated_models) > shown:
+                lines.append(f"\nنمایش {shown} مدل از {len(validated_models)} مدل.")
             return "".join(lines)
         if command == "/tools":
             if argument:
