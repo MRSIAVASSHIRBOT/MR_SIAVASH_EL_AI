@@ -203,7 +203,7 @@ export function buildProfileRichHtml(profile, stats, historyEnabled) {
     "<h1>👤 پروفایل کاربری</h1>",
     "<blockquote>✨ نمای کلی حساب تلگرام متصل به دستیار</blockquote>",
     "<h2>🪪 اطلاعات حساب</h2>",
-    "<table bordered striped><tr><td>نام نمایشی</td><td><b>" + name + "</b></td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه عددی خودت:</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام</td><td>" + language + "</td></tr><tr><td>تاریخ ساخت حساب</td><td>از Bot API قابل دریافت نیست</td></tr></table>",
+    "<table bordered striped><tr><td>نام نمایشی</td><td><b>" + name + "</b></td></tr><tr><td>نام کاربری</td><td>" + username + "</td></tr><tr><td>شناسه عددی خودت:</td><td><code>" + userId + "</code></td></tr><tr><td>زبان تلگرام</td><td>" + language + "</td></tr><tr><td>تاریخ ساخت حساب: </td><td>از Bot API قابل دریافت نیست</td></tr></table>",
     "<h2>📊 فعالیت در EL_AI</h2>",
     archiveContent,
     "<details><summary>🕒 جزئیات زمان‌بندی</summary><p>🌱 اولین رکورد: " + first + "</p><p>🕘 آخرین رکورد: " + last + "</p></details>",
