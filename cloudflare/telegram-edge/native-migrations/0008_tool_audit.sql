@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS native_tool_audit (
     ),
     update_id INTEGER NOT NULL CHECK (update_id >= 0),
     tool_id TEXT NOT NULL CHECK (tool_id IN (
-        'calculator.evaluate', 'text.count', 'json.validate', 'wikipedia.search'
+        'calculator.evaluate', 'text.count', 'json.validate', 'wikipedia.curated_lookup'
     )),
     status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed', 'rejected')),
     duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
