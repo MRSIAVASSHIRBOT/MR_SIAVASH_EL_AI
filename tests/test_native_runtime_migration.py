@@ -37,6 +37,7 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_owner_session_state",
             "native_generation_state",
             "native_tool_audit",
+            "native_owner_preferences",
         }
 
         conversation_columns = {
@@ -276,13 +277,16 @@ def test_native_poll_delivery_outbox_is_digest_only_owner_scoped_and_constrained
 
 def test_owner_session_migration_preserves_existing_history_and_seeds_default_session():
     migrations = sorted(MIGRATION_DIR.glob("*.sql"))
-    assert migrations[-3].name == "0006_owner_conversation_sessions.sql"
-    assert migrations[-2].name == "0007_generation_control.sql"
-    assert migrations[-1].name == "0008_tool_audit.sql"
+    by_name = {migration.name: migration for migration in migrations}
+    session_migration = by_name["0006_owner_conversation_sessions.sql"]
+    assert by_name["0007_generation_control.sql"] in migrations
+    assert by_name["0008_tool_audit.sql"] in migrations
+    assert by_name["0009_native_owner_preferences.sql"] in migrations
 
     with sqlite3.connect(":memory:") as database:
-        for migration in migrations[:-3]:
-            database.executescript(migration.read_text(encoding="utf-8"))
+        for migration in migrations:
+            if migration.name < session_migration.name:
+                database.executescript(migration.read_text(encoding="utf-8"))
 
         database.execute(
             "INSERT INTO native_conversation_messages "
@@ -290,7 +294,7 @@ def test_owner_session_migration_preserves_existing_history_and_seeds_default_se
             "VALUES (?, ?, ?, ?, ?, ?)",
             ("existing", "owner", 100, "user", "encrypted-existing", 1000),
         )
-        database.executescript(migrations[-3].read_text(encoding="utf-8"))
+        database.executescript(session_migration.read_text(encoding="utf-8"))
 
         assert database.execute(
             "SELECT session_id, payload_ciphertext FROM native_conversation_messages WHERE message_id = ?",
@@ -426,3 +430,35 @@ def test_tool_audit_is_scoped_and_never_stores_queries_or_results():
                 "INSERT INTO native_tool_audit VALUES (?, ?, ?, ?, ?, ?)",
                 ("owner", 605, "calculator.evaluate", "unknown", 1, 104),
             )
+
+
+def test_native_owner_preferences_are_fixed_and_owner_scoped():
+    with sqlite3.connect(":memory:") as database:
+        for migration in sorted(MIGRATION_DIR.glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+
+        columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_owner_preferences)")
+        }
+        assert columns == {"owner_scope", "response_style", "updated_at"}
+
+        database.execute(
+            "INSERT INTO native_owner_preferences VALUES (?, ?, ?)",
+            ("owner", "technical", 100),
+        )
+        assert database.execute(
+            "SELECT response_style, updated_at FROM native_owner_preferences WHERE owner_scope = ?",
+            ("owner",),
+        ).fetchone() == ("technical", 100)
+
+        for scope, style, updated_at in (
+            ("other", "balanced", 100),
+            ("owner", "free-form-prompt", 100),
+            ("owner", "concise", -1),
+        ):
+            with pytest.raises(sqlite3.IntegrityError):
+                database.execute(
+                    "INSERT INTO native_owner_preferences VALUES (?, ?, ?)",
+                    (scope, style, updated_at),
+                )
