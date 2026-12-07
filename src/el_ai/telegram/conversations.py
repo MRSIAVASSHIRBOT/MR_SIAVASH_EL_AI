@@ -41,7 +41,9 @@ class ConversationError(RuntimeError):
 class ConversationKeyProvider(Protocol):
     """Retrieve an installation-specific key from protected operating-system storage."""
 
-    def get_existing_key(self) -> bytes | None: ...\n\n    def get_or_create_key(self) -> bytes: ...
+    def get_existing_key(self) -> bytes | None: ...
+
+    def get_or_create_key(self) -> bytes: ...
 
 
 @dataclass(frozen=True, slots=True)
