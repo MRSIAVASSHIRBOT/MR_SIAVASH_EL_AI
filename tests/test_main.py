@@ -3596,3 +3596,131 @@ def test_models_command_rejects_non_integer_count_and_incomplete_capabilities():
             settings=_settings(enabled=True),
         ))
         assert "کاتالوگ مدل از Hub معتبر نیست" in result
+
+
+def test_devices_command_returns_only_validated_owner_metadata():
+    device_id = "123e4567-e89b-42d3-a456-426614174000"
+
+    class FakeHub:
+        async def list_devices(self, telegram_user_id):
+            assert telegram_user_id == 123
+            return {
+                "contract_version": "telegram_device_registry.v1",
+                "count": 1,
+                "devices": [{
+                    "device_id": device_id,
+                    "platform": "windows",
+                    "label": "Owner workstation",
+                    "status": "active",
+                    "runtime_state": "ready",
+                    "granted_scopes": ["device.heartbeat", "app.launch"],
+                }],
+            }
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/devices", telegram_user_id=123, update_id=9901,
+        hub=FakeHub(), settings=_settings(enabled=True),
+    ))
+    assert "دستگاه‌های جفت‌شده با HUB" in rendered
+    assert device_id in rendered
+    assert "Owner workstation" in rendered
+    assert "هیچ فرمانی روی دستگاه اجرا نشده" in rendered
+
+
+def test_devices_command_requires_both_client_scope_and_owner_grant():
+    class FakeHub:
+        async def list_devices(self, _telegram_user_id):
+            raise HubClientError("Forbidden", status_code=403)
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/devices", telegram_user_id=123, update_id=9902,
+        hub=FakeHub(), settings=_settings(enabled=True),
+    ))
+    assert "devices:read" in rendered
+    assert "device.registry.read" in rendered
+
+
+def test_deviceopen_command_queues_only_allowlisted_apps_with_stable_idempotency():
+    device_id = "123e4567-e89b-42d3-a456-426614174000"
+    task_id = "123e4567-e89b-42d3-a456-426614174001"
+    calls = []
+
+    class FakeHub:
+        async def submit_device_app_launch(
+            self, telegram_user_id, received_device_id, app, idempotency_key
+        ):
+            calls.append((telegram_user_id, received_device_id, app, idempotency_key))
+            return {
+                "contract_version": "telegram_device_task.v1",
+                "task": {
+                    "task_id": task_id,
+                    "device_id": device_id,
+                    "action": "app.launch",
+                    "app": app,
+                    "status": "queued",
+                },
+                "idempotent_replay": False,
+            }
+
+    first = asyncio.run(_owner_hub_command(
+        f"/deviceopen {device_id} calculator",
+        telegram_user_id=123, update_id=9903,
+        hub=FakeHub(), settings=_settings(enabled=True),
+    ))
+    second = asyncio.run(_owner_hub_command(
+        f"/deviceopen {device_id} calculator",
+        telegram_user_id=123, update_id=9903,
+        hub=FakeHub(), settings=_settings(enabled=True),
+    ))
+
+    assert calls[0][:3] == (123, device_id, "calculator")
+    assert calls[0][3] == calls[1][3]
+    assert task_id in first and task_id in second
+    assert "ثبت" in first and "به معنی اجرای برنامه نیست" in first
+
+
+def test_deviceopen_rejects_unallowlisted_app_without_contacting_hub():
+    class ForbiddenHub:
+        async def submit_device_app_launch(self, *_args):
+            raise AssertionError("Invalid app must be rejected before Hub I/O")
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/deviceopen 123e4567-e89b-42d3-a456-426614174000 powershell",
+        telegram_user_id=123, update_id=9904,
+        hub=ForbiddenHub(), settings=_settings(enabled=True),
+    ))
+    assert "نام برنامه مجاز نیست" in rendered
+
+
+def test_devicestatus_returns_bounded_metadata_without_claiming_independent_verification():
+    device_id = "123e4567-e89b-42d3-a456-426614174000"
+    task_id = "123e4567-e89b-42d3-a456-426614174001"
+
+    class FakeHub:
+        async def get_device_task(self, telegram_user_id, received_device_id, received_task_id):
+            assert (telegram_user_id, received_device_id, received_task_id) == (123, device_id, task_id)
+            return {
+                "task_id": task_id,
+                "device_id": device_id,
+                "action": "app.launch",
+                "app": "calculator",
+                "status": "reported_succeeded",
+                "outcome_verified": False,
+            }
+
+    rendered = asyncio.run(_owner_hub_command(
+        f"/devicestatus {device_id} {task_id}",
+        telegram_user_id=123, update_id=9905,
+        hub=FakeHub(), settings=_settings(enabled=True),
+    ))
+    assert "reported_succeeded" in rendered
+    assert "راستی‌آزمایی مستقل نیست" in rendered
+
+
+def test_device_bridge_commands_are_owner_only_and_edge_bridge_allowlisted():
+    commands = {"/devices", "/deviceopen", "/devicestatus"}
+    assert commands <= OWNER_HUB_COMMANDS
+    assert commands <= BRIDGE_OWNER_COMMANDS
+    assert commands.isdisjoint({item["command"] for item in PUBLIC_BOT_COMMANDS})
+    owner_commands = {item["command"] for item in OWNER_BOT_COMMANDS}
+    assert {"devices", "deviceopen", "devicestatus"} <= owner_commands
