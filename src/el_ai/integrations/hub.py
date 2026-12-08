@@ -33,6 +33,8 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/status",
     "/integrations/telegram/tools",
     "/integrations/telegram/models",
+    "/integrations/telegram/agents",
+    "/integrations/telegram/agents/run",
     "/integrations/telegram/devices",
     "/integrations/telegram/agent/plan-preview",
     "/integrations/telegram/agent/work-orders/analyze",
