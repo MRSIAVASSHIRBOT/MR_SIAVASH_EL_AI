@@ -37,14 +37,21 @@ The AI prompt treats the customer message as untrusted data and requests exactly
 
 Connection metadata is owner-bound and contains only a whitelist of Business permission booleans. Away-reply rate limiting stores a keyed HMAC-SHA-256 digest of connection/customer identifiers plus update/timestamp/delivery metadata, not the customer chat ID or message body.
 
-## Production rollout
+## Production rollout and current status
 
-The deployment workflow verifies `DB` and `NATIVE_DB` as distinct D1 bindings and applies `native-migrations/0010_telegram_business.sql` only to `NATIVE_DB`. It verifies the five Business tables before uploading the Worker. A pre-migration D1 Time Travel bookmark is recorded. The Worker version includes the explicit `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` binding so the scheduled webhook reconciliation subscribes to the Business update types.
+Telegram Business Companion v2 is deployed to the production Cloudflare Worker.
 
-Never apply the Native Business migration to the legacy file-bridge `DB` binding. The migration is additive and idempotent. Future schema changes after 0010 require a new numbered migration.
+- Worker version 60: `ac6f226f-886f-47a1-af2f-6b29109f5c29`, active on 100% traffic.
+- Deployment ID: `11664e09-f5fe-42d5-bd81-432f8fb856aa`.
+- Business webhook flag is enabled. Cloudflare Observability recorded the `telegram_webhook_already_registered` scheduled event after the rollout; the Worker emits this only when the expected webhook URL and required Business update subscriptions are already present.
+- Migration `0010_telegram_business.sql` was applied to the Native EL_AI D1 database only. All five Business tables and their required columns were verified, and they were empty at rollout.
+- The separate legacy file-bridge D1 database was not changed. The previous Worker version remains available as rollback target.
 
-Production webhook, D1, secret and Worker changes happen only through the reviewed main-branch deployment workflow. The away reply, AI suggestions and read mode remain off until the owner explicitly enables each feature.
+Automations remain opt-in for the owner: AI suggestions, read mode and away replies start off. Open `/biz` in the private bot chat and use `/bizstatus` to inspect the recorded connection/permission snapshot before enabling a feature.
 
+Direct `/health` and `/ready` HTTP verification was blocked by the current tool network. Cloudflare deployment/binding read-back, D1 schema verification, scheduled Worker outcome and webhook reconciliation were checked. Real Business-account message acceptance is still required to confirm the connected account's live permission set and end-to-end message delivery.
+
+Future GitHub Actions releases should use the existing workflow after configuring repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID`; the direct Cloudflare deployment for this release did not expose or copy any credential into chat or source.
 ## Telegram Bot API methods
 
 Uses `getBusinessConnection`, `sendMessage` with `business_connection_id`, `readBusinessMessage`, `setBusinessAccountBio`, `setBusinessAccountName` and `sendSticker`. Every read, reply or profile edit is gated by the corresponding current Business right.
