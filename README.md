@@ -179,6 +179,7 @@ The operational Cloudflare Worker uses the native EL_AI runtime. Its private-cha
 ### Telegram Business Companion (owner only; production activation pending)
 
 - `/biz`: open the Business control panel.
+- `/bizpause`: immediately disable AI suggestions, the away responder and automatic read receipts without deleting connections or saved quick replies.
 - `/bizstatus`: inspect the latest Business connection and permissions.
 - `/bizassist on|off`: receive three Persian AI draft replies for each eligible new text message; the owner must select one before it is sent.
 - `/bizquick add KEY | TEXT`, `/bizquick`, `/bizquick del KEY`: manage up to 20 encrypted response snippets. Reply to a customer message with `/bizquick KEY` to use one.
