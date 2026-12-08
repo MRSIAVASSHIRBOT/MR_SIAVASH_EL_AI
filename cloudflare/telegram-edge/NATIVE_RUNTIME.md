@@ -12,8 +12,6 @@ The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=nativ
 - `ALLOWED_TELEGRAM_USER_ID`: numeric owner ID.
 - `TELEGRAM_WEBHOOK_URL`: HTTPS URL ending in `/telegram/webhook`.
 - `TELEGRAM_RUNTIME_MODE=native`.
-- `HUB_API_BASE_URL`: optional HTTPS origin for the canonical HUB API. Remote HTTP is rejected; plain HTTP is accepted only for loopback development.
-- `HUB_NATIVE_CLIENT_ID`: optional dedicated UUIDv4 identity for this Native Worker. It is separate from the legacy Python/Bridge client identity; the code default is `6f7853ee-5c0e-41c6-9aa4-a1b7b2c65e24`.
 - `AI_MODEL`: default Workers AI model ID.
 - `AI_ALLOWED_MODELS`: optional comma-separated allowlist (maximum eight model IDs); `/model MODEL_ID` can select only from this list, and the owner selection is stored in the dedicated native D1 table.
 
@@ -50,9 +48,8 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 
 - Conversation: `/model`, `/session`, `/persona [balanced|concise|technical|reset]`, `/intent GOAL`, `/translate LANGUAGE | TEXT`, `/summarize TEXT`.
 - Allowlisted tools: `/tools_local` (legacy `/tools-local` alias), `/research`, `/calc`, `/textstats`, `/jsoncheck`.
-- Tasks stored locally in Native D1: `/task TITLE`, `/tasks`, `/done TASK_ID`.
-- Encrypted notes stored locally in Native D1: `/memory TEXT`, `/memories`, `/forget MEMORY_ID`.
-- Canonical HUB integration (only after the Worker has been paired): `/hubpairinfo`, `/hubpair CODE`, `/hubstatus`, `/hubtasks`, `/hubtask TITLE`, `/hubdone TASK_UUID`, `/hubmemories [QUERY]`, `/hubmemory TEXT`, `/hubdisconnect`.
+- Tasks: `/task TITLE`, `/tasks`, `/done TASK_ID`.
+- Encrypted notes: `/memory TEXT`, `/memories`, `/forget MEMORY_ID`.
 - Reminders: `/remind ISO-8601 | TEXT`, `/reminders`, `/cancelremind REMINDER_ID`.
 - Interactive: `/poll QUESTION | OPTION 1 ; OPTION 2` and `/quiz QUESTION | CORRECT OPTION ; OTHER OPTION`.
 - Telegram Business: `/biz` panel, `/bizpause` emergency stop, `/bizstatus`, `/bizassist on|off`, `/bizquick [list|add|del]`, `/bizreadmode on|off`, `/bizafk`, `/bizbio`, `/bizname`. On a replied Business customer message, `/bizsuggest`, `/bizquick KEY`, `/bizread`, `/bizsticker`, `/bizsummarize`, and `/biztranslate LANGUAGE` operate only on that replied message.
@@ -61,7 +58,7 @@ The owner-only `/persona` command stores one fixed response-style key (`balanced
 
 Owner sessions have independent encrypted context. The default session cannot be deleted or renamed. Task and note content is encrypted in the dedicated Native D1. Reminder times require an explicit timezone and must be between one minute and one year in the future. Polls/quizzes accept 2–12 options; question and option lengths are bounded in UTF-16 units. Poll delivery uses a digest-only outbox and an ambiguous send is never automatically replayed.
 
-**HUB ownership boundary:** `/task`, `/tasks`, `/done`, `/memory`, `/memories`, `/forget` and reminder commands continue to use owner-scoped Native D1 tables. They are Telegram-local records. They are not synchronized with HUB and must never be shown as shared state. Only the distinct `/hub*` commands call HUB's canonical repositories through the scoped Native Worker connector. HUB credentials are paired for the dedicated Native Worker client, encrypted at rest in `NATIVE_DB` with an HKDF-derived AES-GCM key, and never sent to Telegram clients. The connector supports only status, owner Todos and private memory scopes; task creation is limited to non-executable personal Todos. `/hubdisconnect` deletes the encrypted local credential but does not revoke the client at HUB; the owner must also revoke that Client ID in HUB. The separate Python runtime has a different HubClient identity and credential store.
+**HUB ownership boundary:** the Native Worker's `/task`, `/tasks`, `/done`, `/memory`, `/memories`, `/forget` and reminder commands use owner-scoped Native D1 tables. They are Telegram-local records and are not synchronized with HUB's canonical cross-product task or private-memory repositories. Do not describe them as shared HUB state. The separate local Python runtime has its own paired HubClient and scope checks.
 
 ### Tool and privacy boundaries
 
@@ -79,7 +76,7 @@ Private Topic Sidebar, topic-scoped conversations, `callback_query_mode=inline/a
 The complete user-facing command reference, syntax and examples lives in [USER_GUIDE_FA.md](../../docs/telegram/USER_GUIDE_FA.md).
 ## Development
 
-Copy `wrangler.native.dev.jsonc.example` to an ignored local config file, create a separate development D1 database and test Telegram bot, set `HUB_API_BASE_URL` to an isolated HUB development origin and configure a dedicated client ID, and configure independent development secrets. Do not reuse the production D1 database, HUB client credentials or production bot token in development. The connector derives a separate encryption key with HKDF from the existing `QUEUE_ENCRYPTION_KEY`; no Hub token or additional encryption key belongs in Wrangler vars or source.
+Copy `wrangler.native.dev.jsonc.example` to an ignored local config file, create a separate development D1 database and test Telegram bot, and configure independent development secrets. Do not reuse the production D1 database or production bot token in development.
 
 Apply the native runtime's standalone migrations to the isolated development database:
 
@@ -117,7 +114,7 @@ For future automatic GitHub Actions deployments, configure:
 - Secret `CLOUDFLARE_API_TOKEN`: scoped to this Cloudflare account with `Workers Scripts Write` and `D1 Write`, plus the read permissions needed for deployment and schema preflight.
 - Variable `CLOUDFLARE_ACCOUNT_ID`: `ae50292f7e60c0d6d0052727e61c4033`.
 
-Then run `Deploy Cloudflare Telegram Edge` from `main` or allow the next main push to trigger it. The deployment workflow verifies `DB` independently, resolves `NATIVE_DB` by binding name, validates the EL_AI core schema, captures a D1 bookmark, applies migrations 0010 and 0011 only to Native D1, checks the five Business tables and the encrypted HUB credential table, publishes the CI-verified Worker, and reads back deployment percentage, binding inventory, compatibility date, Cron, `/health` and `/ready`. If preflight fails, deployment stops before migration; if post-deploy verification fails, the workflow attempts to restore the prior 100% version.
+Then run `Deploy Cloudflare Telegram Edge` from `main` or allow the next main push to trigger it. The deployment workflow verifies `DB` independently, resolves `NATIVE_DB` by binding name, validates the EL_AI core schema, captures a D1 bookmark, applies migration 0010 only to Native D1, checks the five Business tables, publishes the CI-verified Worker, and reads back deployment percentage, binding inventory, compatibility date, Cron, `/health` and `/ready`. If preflight fails, deployment stops before migration; if post-deploy verification fails, the workflow attempts to restore the prior 100% version.
 
 ### Business automation defaults
 
@@ -134,12 +131,3 @@ The `/botsettings` command calls only Telegram `getMe` and renders a bounded, sa
 ## Owner-only private bot invite link
 
 The `/botinvite` command reads the bot's official username through Telegram `getMe` and displays the documented `https://t.me/botinvite/<username>` link. The command does not invite or message anyone by itself; the owner must open the link and choose recipients in Telegram. Telegram documents a maximum of 10 invitees per action. The command is private to the configured owner.
-
-
-### Native Worker ↔ HUB pairing
-
-Configure both non-secret Worker variables `HUB_API_BASE_URL` and `HUB_NATIVE_CLIENT_ID` before using the connector. The API origin must be HTTPS in production. `/hubpairinfo` displays the exact client UUID and Telegram owner ID; create a one-use, five-minute Telegram pairing challenge in HUB for that identity and only these scopes: `status:read`, `tasks:read`, `tasks:create`, `tasks:manage`, `memory:search`, and `memory:write`. Then send the code privately with `/hubpair CODE`. Access tokens last 15 minutes and refresh tokens rotate; the Worker stores only an encrypted credential envelope in `NATIVE_DB`.
-
-The owner can verify the link with `/hubstatus`, use `/hubtasks` and `/hubmemories` to read canonical records, create a non-executable Todo with `/hubtask TITLE`, and complete it with `/hubdone TASK_UUID`. `/hubmemory TEXT` explicitly writes an owner-authored private memory entry. HUB remains the authority for all shared records. If access is revoked or scopes change, the connector fails closed. To remove an integration, revoke the client in HUB first, then run `/hubdisconnect` to remove its encrypted local credential. Never send pairing codes or tokens to anyone else.
-
-The new Worker connector does not move, copy, or merge Native D1 local tasks/notes into HUB. It has no endpoint for general command execution, and it does not expose HUB credentials to the browser or Mini App. The existing `/pair` command remains part of the legacy local Bridge adapter and is not the pairing command for the Native connector.
