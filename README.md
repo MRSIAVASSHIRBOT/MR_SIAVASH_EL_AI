@@ -124,6 +124,14 @@ For an Agent-only profile, set `TELEGRAM_TRANSPORT=cloudflare_bridge`, `LOCAL_AG
 
 When the PC is offline, local Hub execution and inference are unavailable. The edge may buffer updates within provider limits, but this is not a 24/7 availability guarantee. Do not expose the local Hub API publicly, configure a paid Render service, or enable a paid model fallback for the zero-cost profile.
 
+## Telegram Mini App
+
+The owner-only Persian RTL workspace is served by the existing production Worker. Configure the following Main Mini App URL in BotFather:
+
+`https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app`
+
+It manages Native EL_AI tasks, encrypted notes and reminders; it does not display or modify HUB's canonical shared records. See [docs/telegram/MINI_APP.md](docs/telegram/MINI_APP.md) for functionality and security boundaries.
+
 ## Cloudflare-native Telegram interface and user guide
 
 The operational Cloudflare Worker uses the native EL_AI runtime. Its private-chat dashboard is opened with `/start` or `/menu`; `/guide` and `/help` open the Persian in-chat guide. The Telegram command menu is intentionally curated to 8 public and 18 owner-only primary shortcuts. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler. The server independently checks authorization; the command list is not an access-control boundary.

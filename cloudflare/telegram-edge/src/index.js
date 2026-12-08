@@ -1,5 +1,7 @@
 import { authorizeNativeMessage, handleNativeBusinessCallback, handleNativeBusinessUpdate, handleNativeTelegramCallback, handleNativeTelegramUpdate, parseNativeCommand, runNativeScheduled } from "./native.js";
 import { MAX_TRANSCRIPTION_AUDIO_BYTES, transcribeAudioBuffer } from "./speech_transcription.js";
+import { verifyTelegramWebAppInitData } from "./telegram_webapp_auth.js";
+import { buildMiniAppPage, handleMiniAppApi } from "./mini_app.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_NETWORK_ERROR_CODES = new Set([
@@ -1087,76 +1089,6 @@ export async function handleAudioTranscriptionCallback(env, update, deps = {}) {
   return true;
 }
 
-async function verifyTelegramWebAppInitData(initData, env) {
-  if (
-    typeof initData !== "string" ||
-    initData.length < 20 ||
-    initData.length > 8192 ||
-    typeof env.TELEGRAM_BOT_TOKEN !== "string" ||
-    !env.TELEGRAM_BOT_TOKEN
-  ) return null;
-  let params;
-  try {
-    params = new URLSearchParams(initData);
-  } catch {
-    return null;
-  }
-  const keys = [...params.keys()];
-  if (new Set(keys).size !== keys.length) return null;
-  const suppliedHash = params.get("hash");
-  const authDate = Number(params.get("auth_date"));
-  const now = Math.floor(Date.now() / 1000);
-  if (
-    typeof suppliedHash !== "string" ||
-    !/^[a-f0-9]{64}$/i.test(suppliedHash) ||
-    !Number.isSafeInteger(authDate) ||
-    authDate < now - 900 ||
-    authDate > now + 60
-  ) return null;
-
-  const dataCheckString = [...params.entries()]
-    .filter(([key]) => key !== "hash")
-    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
-    .map(([key, value]) => key + "=" + value)
-    .join("\n");
-  const baseKey = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode("WebAppData"),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const secret = await crypto.subtle.sign(
-    "HMAC",
-    baseKey,
-    new TextEncoder().encode(env.TELEGRAM_BOT_TOKEN),
-  );
-  const checkKey = await crypto.subtle.importKey(
-    "raw",
-    secret,
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const digest = new Uint8Array(await crypto.subtle.sign(
-    "HMAC",
-    checkKey,
-    new TextEncoder().encode(dataCheckString),
-  ));
-  const expectedHash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-  if (!constantTimeEqual(expectedHash, suppliedHash.toLowerCase())) return null;
-
-  let user;
-  try {
-    user = JSON.parse(params.get("user") || "null");
-  } catch {
-    return null;
-  }
-  if (!user || typeof user !== "object" || !Number.isSafeInteger(user.id) || user.id <= 0) return null;
-  if (user.id !== Number(env.ALLOWED_TELEGRAM_USER_ID)) return null;
-  return { userId: user.id, authDate };
-}
-
 function validAudioChoiceRequestId(value) {
   return typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -1778,6 +1710,12 @@ async function bridgeComplete(env, payload) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" && (url.pathname === "/app" || url.pathname === "/app/")) {
+      return buildMiniAppPage();
+    }
+    if (url.pathname.startsWith("/mini-app/api/")) {
+      return await handleMiniAppApi(request, env, url);
+    }
     if (request.method === "GET" && url.pathname === "/audio-workbench") {
       return await audioWorkbenchPage();
     }
