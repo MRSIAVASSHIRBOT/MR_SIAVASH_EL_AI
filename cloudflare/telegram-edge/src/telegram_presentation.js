@@ -172,6 +172,8 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
       "<h2>📬 مدیریت پیام</h2>",
       "<p><code>/bizreadmode on</code> — علامت‌گذاری پیام‌های ورودی جدید به‌عنوان خوانده‌شده، فقط با مجوز <code>can_read_messages</code>. <code>/bizreadmode off</code> برای توقف.</p>",
       "<p>روی یک پیام مشتری Reply کن و <code>/bizread</code> بفرست تا همان پیام خوانده‌شده علامت بخورد.</p>",
+      "<p><code>/bizsummarize</code> — خلاصه فارسی پیام انتخاب‌شده را فقط برای مالک ارسال می‌کند.</p>",
+      "<p><code>/biztranslate LANGUAGE</code> — ترجمه پیام انتخاب‌شده را فقط برای مالک می‌فرستد. نمونه: <code>/biztranslate English</code> یا <code>/biztranslate فارسی</code>.</p>",
       "<h2>🎨 استیکر</h2>",
       "<p><code>/bizsticker</code> روی پیام استیکر موجود، همان استیکر را از حساب Business در همان گفتگو دوباره می‌فرستد. تبدیل هر متن یا تصویر به فایل استیکر WEBP واقعی هنوز جزو این نسخه نیست.</p>",
       "<h2>⚙️ اتصال و پروفایل</h2>",
