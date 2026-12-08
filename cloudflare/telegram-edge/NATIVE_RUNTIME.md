@@ -100,7 +100,7 @@ The Cloudflare production Worker `mr-siavash-el-ir-bot` is running Native mode. 
 - Cloudflare Observability recorded `telegram_webhook_already_registered` after rollout. In the Worker code this event is emitted only after the scheduled handler finds both the webhook URL and the required update subscription set (including `business_connection`, `business_message`, `edited_business_message`, and `deleted_business_messages`) correct.
 - Scheduled Worker invocations after deployment show outcome `ok`; Cron schedules, compatibility date, observability and existing bindings/secrets were read back and preserved.
 
-Direct `/health` and `/ready` HTTP checks could not be completed from the current tool network, which blocks requests to the Worker hostname. The deployment, binding inventory, D1 schema, scheduled Worker outcome and webhook reconciliation were verified through Cloudflare API and Observability read-back. Complete owner-side acceptance still requires sending a real message through the connected Telegram Business account.
+Live `/health` and `/ready` checks now pass: `/health` returned `status=ok` and `/ready` returned `status=ready`. Cloudflare API/Observability read-back also confirmed the active 100% version, binding inventory, Native D1 schema, scheduled Worker outcome and Business webhook reconciliation. The remaining end-to-end acceptance is an owner-initiated test message through the connected Telegram Business account, which confirms the live permission set and customer delivery.
 
 ### Future GitHub Actions deployments
 
