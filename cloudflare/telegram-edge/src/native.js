@@ -42,23 +42,16 @@ const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
   inline_keyboard: [
     [
-      { text: "👤 پروفایل من", callback_data: "elai:profile" },
-      { text: "📊 گزارش فعالیت", callback_data: "elai:stats" },
-    ],
-    [
-      { text: "🧰 مرکز ابزارها", callback_data: "elai:tools" },
+      { text: "💬 شروع و راهنما", callback_data: "elai:guide:public" },
       { text: "🔐 حریم خصوصی", callback_data: "elai:privacy" },
     ],
-    [
-      { text: "🌐 راهنمای عمومی", callback_data: "elai:guide:public" },
-      ...(isOwner ? [{ text: "⚙️ راهنمای مالک", callback_data: "elai:guide:ai" }] : []),
-      ...(isOwner ? [{ text: "🏢 دستیار Business", callback_data: "elai:business" }] : []),
-    ],
     ...(isOwner ? [[
-      { text: "📋 وظایف و حافظه", callback_data: "elai:guide:work" },
-      { text: "🧮 ابزارها و آزمون", callback_data: "elai:guide:tools" },
+      { text: "📌 کارهای شخصی", callback_data: "elai:guide:work" },
+      { text: "⚙️ تنظیمات دستیار", callback_data: "elai:guide:ai" },
     ]] : []),
-    [{ text: "⌨️ فهرست فرمان‌های تلگرام", callback_data: "elai:help" }],
+    ...(isOwner ? [[
+      { text: "🏢 دستیار Business", callback_data: "elai:business" },
+    ]] : []),
   ],
 });
 const GUIDE_INLINE_MARKUP = (isOwner) => ({
