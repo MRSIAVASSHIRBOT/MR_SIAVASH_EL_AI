@@ -560,6 +560,7 @@ test("queues the read-only doctor command for the configured owner", async () =>
 
 test("routes Native /pairinfo through the signed local bridge for the stable EL_AI identity", async () => {
   const env = createEnv();
+  env.TELEGRAM_RUNTIME_MODE = "native";
   const d1 = createMemoryD1();
   env.DB = d1.DB;
   env.BRIDGE_SHARED_SECRET = "bridge-shared-secret-for-tests-only-0123456789";
