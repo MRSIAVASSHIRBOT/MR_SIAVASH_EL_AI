@@ -49,7 +49,7 @@ Telegram Business Companion v2 is deployed to the production Cloudflare Worker.
 
 Automations remain opt-in for the owner: AI suggestions, read mode and away replies start off. Open `/biz` in the private bot chat and use `/bizstatus` to inspect the recorded connection/permission snapshot before enabling a feature.
 
-Direct `/health` and `/ready` HTTP verification was blocked by the current tool network. Cloudflare deployment/binding read-back, D1 schema verification, scheduled Worker outcome and webhook reconciliation were checked. Real Business-account message acceptance is still required to confirm the connected account's live permission set and end-to-end message delivery.
+Live `/health` and `/ready` checks pass (`status=ok` and `status=ready`). Deployment/binding read-back, D1 schema, scheduled Worker outcome and Business webhook reconciliation were also verified. Real Business-account message acceptance is still required to confirm the connected account's live permission set and end-to-end message delivery.
 
 Future GitHub Actions releases should use the existing workflow after configuring repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID`; the direct Cloudflare deployment for this release did not expose or copy any credential into chat or source.
 ## Telegram Bot API methods
