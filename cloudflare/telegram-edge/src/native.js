@@ -19,6 +19,12 @@ const PUBLIC_BOT_COMMANDS = [
   { command: "status", description: "بررسی آماده‌بودن سرویس" },
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
+  { command: "pairinfo", description: "شناسه جفت‌سازی امن EL_AI با HUB" },
+  { command: "pair", description: "اتصال امن EL_AI به HUB محلی" },
+  { command: "hub", description: "وضعیت اتصال و مجوزهای HUB" },
+  { command: "tools", description: "کاتالوگ ابزارهای مجاز HUB" },
+  { command: "note", description: "ذخیره یادداشت در حافظه خصوصی HUB" },
+  { command: "notes", description: "فهرست یادداشت‌های خصوصی HUB" },
   { command: "task", description: "ثبت وظیفه شخصی تلگرام" },
   { command: "tasks", description: "دیدن وظایف باز" },
   { command: "memory", description: "ذخیره یادداشت شخصی" },
