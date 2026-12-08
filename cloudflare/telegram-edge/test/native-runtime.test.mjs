@@ -445,8 +445,8 @@ test("Persian guide pages explain public and owner commands without exposing pri
   assert.match(ownerTools, /\/quiz/);
   assert.match(ownerBusiness, /\/bizassist on/);
   assert.match(ownerBusiness, /\/bizquick add KEY/);
-  assert.match(ownerBusiness, //bizsticker/);
-  assert.doesNotMatch(blockedBusinessPage, //bizassist on/);
+  assert.match(ownerBusiness, /bizsticker/);
+  assert.doesNotMatch(blockedBusinessPage, /bizassist on/);
   assert.doesNotMatch(blockedOwnerPage, /\/task عنوان/);
   assert.match(blockedOwnerPage, /فرمان‌های عمومی/);
 });
