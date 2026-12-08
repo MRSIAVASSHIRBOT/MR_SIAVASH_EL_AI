@@ -1,6 +1,6 @@
 # ADR-0002: Owner-initiated Hub pairing
 
-- **Status:** Accepted; Hub API and owner controls are on main; EL_AI client is on main; live pairing remains unverified
+- **Status:** Accepted; Hub API and owner controls are on main; EL_AI client and signed Cloudflare bridge consumer are on main; production Telegram Worker is deployed; live local Hub pairing remains unverified
 - **Date:** 2026-11-09
 
 ## Decision
@@ -25,7 +25,7 @@ The Hub pairing API, database migration, owner-facing challenge/list/revoke cont
 
 EL_AI's scoped Hub client, stable installation identity, OS-backed Keyring credential store, explicit integration opt-in and owner pairing commands are merged on EL_AI `main`. EL_AI PR [#3](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/3) introduced the client; PR [#14](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/14) added safe persistence of rotated refresh credentials.
 
-Pairing remains opt-in. No live Telegram bot is configured or deployed, and no live end-to-end pairing smoke test has been verified. Live use still requires a running local Hub, owner-initiated pairing and owner-managed Telegram runtime configuration. This documentation does not authorize remote Hub hosting, a public tunnel or production bot deployment.
+Pairing remains opt-in. The Telegram bot's Cloudflare Native Worker is deployed in production, but this does not establish a live Hub pairing. HUB commands use the optional signed/encrypted Cloudflare queue and the owner-controlled local Python consumer; the consumer must be running, HUB must be enabled locally, and the owner must complete pairing and grant each required scope. No Hub credential is stored in the Cloudflare Worker. A live end-to-end Hub pairing and task/memory acceptance test remains unverified. This ADR does not authorize remote Hub hosting or a public tunnel.
 
 Video-generation provider metadata, owner-scoped history and status use `video:read`; `video:cancel` is separate and cannot cancel active or ambiguous provider work. No provider submission or remote generation command is exposed by this bot integration.
 
