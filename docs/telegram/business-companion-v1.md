@@ -6,6 +6,7 @@
 ## Delivered capabilities
 
 - `/biz` opens the owner-only inline control panel and shows the current states of AI suggestions, automatic read mode and the away responder.
+- `/bizpause` disables AI suggestions, the away responder and automatic read mode in one owner-authorized emergency stop. It preserves Business connections and saved quick replies; each feature must be re-enabled separately.
 - `/bizstatus` reports the latest registered connection and the rights relevant to EL_AI.
 - `/bizassist on|off` enables three Persian reply drafts (friendly, professional and short) for new customer text/caption updates. Drafts are sent only to the owner's private bot chat. The owner must select one of the inline approval buttons before a Business reply is sent.
 - AI suggestion drafts expire after ten minutes, are stored encrypted and are single-use. The Worker re-fetches the exact Business connection and re-checks `can_reply` at approval time. Failed/ambiguous delivery is quarantined as `delivery_unknown` and is never automatically retried.
