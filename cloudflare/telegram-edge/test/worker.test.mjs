@@ -563,7 +563,9 @@ test("routes Native /pairinfo through the signed local bridge for the stable EL_
   env.TELEGRAM_RUNTIME_MODE = "native";
   const d1 = createMemoryD1();
   env.DB = d1.DB;
-  env.BRIDGE_SHARED_SECRET = "bridge-shared-secret-for-tests-only-0123456789";
+  env.NATIVE_DB = d1.DB;
+  env.AI = { run: async () => ({ response: "unused" }) };
+  env.BRIDGE_SHARED_SECRET = "B".repeat(43);
   env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
 
   let response;
