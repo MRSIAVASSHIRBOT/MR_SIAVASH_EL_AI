@@ -1343,7 +1343,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   assert.deepEqual(ownerRegistrations[1].params.commands.map(item => item.command), [
     "start", "menu", "guide", "help", "history", "search", "stop", "status",
     "task", "tasks", "memory", "memories", "remind", "reminders",
-    "model", "session", "persona", "intent", "translate", "summarize", "research",
+    "model", "devices", "deviceopen", "devicestatus", "session", "persona", "intent", "translate", "summarize", "research",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
   ]);
   for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
@@ -1363,6 +1363,9 @@ test("owner and public guide commands return role-scoped rich pages", async () =
   });
   assert.equal(ownerResult.status, "guide_shown");
   assert.match(ownerSent[0], /\/task عنوان کار/);
+  assert.match(ownerSent[0], /\/devices/);
+  assert.match(ownerSent[0], /\/deviceopen DEVICE_UUID APP/);
+  assert.match(ownerSent[0], /\/devicestatus DEVICE_UUID TASK_UUID/);
   assert.match(ownerSent[0], /\/cancelremind REMINDER_ID/);
 
   const publicSent = [];
