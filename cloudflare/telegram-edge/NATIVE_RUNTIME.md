@@ -90,6 +90,16 @@ For remote development, create a dedicated development database and test bot fir
 The production Worker runs the Native runtime with separate bindings for the legacy file-bridge database (`DB`) and owner assistant database (`NATIVE_DB`). Keep those stores separate.
 
 The GitHub Actions deploy pipeline is the only supported Business activation path. It runs only after a CI-verified commit reaches `main` (or an explicitly dispatched main-branch workflow). Before uploading the Worker it:
+### Required GitHub Actions deployment credentials
+
+The deployment job requires repository Actions configuration before it can reach D1 preflight:
+
+- Add repository secret `CLOUDFLARE_API_TOKEN`. Use a Cloudflare token restricted to the intended account with `Workers Scripts Write` and `D1 Write`; include the read permissions required to inspect Worker settings/deployments and D1 metadata/bookmarks. Do not copy this token into source, workflow YAML, Telegram or issue comments.
+- Add repository variable `CLOUDFLARE_ACCOUNT_ID` with the production account identifier `ae50292f7e60c0d6d0052727e61c4033`.
+- Run `Deploy Cloudflare Telegram Edge` manually from the `main` branch through GitHub Actions (`workflow_dispatch`) after both values are configured.
+
+The 2026-12-08 main-branch attempt stopped at `Verify deployment credentials are configured`: both environment values were empty. The queue preflight, Native D1 bookmark/migration, Worker version upload and deployment promotion were all skipped. This is a safe stop; no production D1, webhook, Worker variable, secret or deployment was changed by that attempt.
+
 
 1. Verifies the Worker binding inventory and active 100% deployment.
 2. Checks the file-bridge queue schema only against the exact `DB` binding.
