@@ -23,7 +23,10 @@ The bridge has a bounded lease/attempt policy. Jobs that cannot be safely comple
 | /winstatus | EL_AGENT GET /v1/device | Private owner chat; read-only |
 | /wintasks [1..15] | EL_AGENT GET /v1/tasks | Private owner chat; read-only |
 | Audio/voice upload | local EL_AI spatial-audio processor -> signed WAV delivery | Private owner chat; 20 MB, 90 seconds |
-| /pair CODE, /hub, /tools, task-plan, memory and video metadata commands | EL_AI consumer -> optional HUB | Private owner chat; only when Hub integration is enabled |
+| /pair CODE, /hub, /tools, /models, task-plan, memory and video metadata commands | EL_AI consumer -> optional HUB | Private owner chat; only when Hub integration is enabled |
+| /devices | EL_AI -> scoped HUB device registry | Requires Telegram scope `devices:read` and separate owner grant `device.registry.read` |
+| /deviceopen DEVICE_UUID APP | EL_AI -> HUB policy + device task queue -> EL_AGENT | Requires `devices:run`, owner grants `device.registry.read` + `device.app_launch`, and device scope `app.launch`; supports only fixed aliases |
+| /devicestatus DEVICE_UUID TASK_UUID | EL_AI -> HUB owner-scoped task metadata | Requires `devices:read` and `device.registry.read`; status is not independent outcome verification |
 
 The Windows bridge currently has no remote screenshot, file access, shell/Python execution, process termination, webcam/microphone capture, keystroke logging, or unrestricted mouse/keyboard control. It does not expose EL_AGENT's mutation endpoints.
 
