@@ -304,13 +304,31 @@ async function readBoundedJson(response) {
   if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_RESPONSE_BYTES) {
     throw new HubNativeError("hub_response_too_large");
   }
-  let bytes;
+  const reader = response.body?.getReader();
+  if (!reader) throw new HubNativeError("hub_response_invalid");
+  const chunks = [];
+  let totalBytes = 0;
   try {
-    bytes = new Uint8Array(await response.arrayBuffer());
-  } catch {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_RESPONSE_BYTES) {
+        try { await reader.cancel(); } catch { /* bounded response already rejected */ }
+        throw new HubNativeError("hub_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof HubNativeError) throw error;
     throw new HubNativeError("hub_response_invalid");
   }
-  if (bytes.byteLength > MAX_RESPONSE_BYTES) throw new HubNativeError("hub_response_too_large");
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   try {
     const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -395,6 +413,15 @@ async function refreshCredentials(env, previous, deps = {}) {
     });
   } catch (error) {
     if (error instanceof HubNativeError && error.code === "hub_unauthorized") {
+      const rotated = await readStoredRecord(env);
+      if (
+        rotated &&
+        rotated.generation > previous.generation &&
+        rotated.credentials.client_id === previous.credentials.client_id &&
+        rotated.credentials.access_expires_at > nowSeconds(deps) + 10
+      ) {
+        return rotated.credentials;
+      }
       throw new HubNativeError("hub_pairing_revoked_or_expired");
     }
     throw error;
@@ -471,9 +498,10 @@ export async function getHubNativeStatus(env, telegramUserId, deps = {}) {
     result.status !== "authenticated" ||
     result.client_id !== credentials.client_id ||
     !Array.isArray(result.scopes) ||
-    result.scopes.some((scope) => !credentials.scopes.includes(scope))
+    result.scopes.some((scope) => !credentials.scopes.includes(scope)) ||
+    JSON.stringify([...result.scopes].sort()) !== JSON.stringify(credentials.scopes)
   ) {
-    throw new HubNativeError("hub_status_contract_invalid");
+    throw new HubNativeError("hub_scope_set_changed");
   }
   return {
     status: "authenticated",
