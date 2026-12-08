@@ -565,24 +565,35 @@ test("routes Native /pairinfo through the signed local bridge for the stable EL_
   env.BRIDGE_SHARED_SECRET = "bridge-shared-secret-for-tests-only-0123456789";
   env.QUEUE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
 
-  const response = await worker.fetch(
-    new Request("https://edge.test/telegram/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
-      },
-      body: JSON.stringify({
-        update_id: 51006,
-        message: {
-          from: { id: 123456789 },
-          chat: { id: 123456789, type: "private" },
-          text: "/pairinfo",
+  let response;
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      assert.ok(String(input).endsWith("/sendMessage"));
+      const payload = JSON.parse(init.body);
+      assert.equal(payload.chat_id, 123456789);
+      return Response.json({ ok: true, result: { message_id: 79 } });
+    },
+    logImpl: () => {},
+  }, async () => {
+    response = await worker.fetch(
+      new Request("https://edge.test/telegram/webhook", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
         },
+        body: JSON.stringify({
+          update_id: 51006,
+          message: {
+            from: { id: 123456789 },
+            chat: { id: 123456789, type: "private" },
+            text: "/pairinfo",
+          },
+        }),
       }),
-    }),
-    env,
-  );
+      env,
+    );
+  });
 
   assert.equal(response.status, 200);
   assert.equal(d1.jobs.size, 1);
