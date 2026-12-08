@@ -202,8 +202,39 @@ In the authenticated HUB UI, open the **اتصال امن ربات تلگرام*
 - tools:read only when the bot should inspect the non-secret tools catalogue.
 - tasks:read, tasks:result, and tasks:create for reading task state/results and submitting bounded tasks through the Hub Policy Engine.
 - memory:search only when private Hub memory search is required.
+- devices:read only when the bot should list paired device metadata.
+- devices:run only when the bot should queue an allow-listed app.launch request. This does not grant device authority by itself.
 
 Grant additional permissions separately only when a corresponding workflow is intentionally enabled. In particular, tasks:cancel and tasks:manage allow additional mutations; memory:write only approves a specifically selected active memory entry and does not permit arbitrary edits/deletion; video:read, video:analyze, video:render, and video:cancel should remain disabled until video workflows are separately reviewed. High-risk Hub tasks still require the Hub's own approval process.
+
+### Telegram-to-device authorization
+
+The bot pairing and device pairing are two separate identities. After pairing the bot, open the authenticated HUB UI and find **دسترسی Agent به دستگاه‌ها**. Start with `device.registry.read` only. Grant `device.app_launch` only when you are ready to test the fixed app-launch flow. Both grants expire; the HUB UI shows their expiry and supports revocation.
+
+The Telegram client must separately receive `devices:read` and/or `devices:run` in the paired-client scope editor. These Telegram scopes never add scopes to a paired Windows or Android device.
+
+### Pair Windows or Android as a separate HUB device
+
+The device must be paired directly with HUB before Telegram can target it. In the EL_AGENT repository, run its documented `device-id` command to get that installation's stable ID. Create a challenge against the local HUB from the owner's authenticated session. Keep the owner token in the PowerShell process environment; do not put it in a file, command history, repository, or chat transcript:
+
+~~~powershell
+$env:MRHUB_OWNER_TOKEN = Read-Host -AsSecureString | ConvertFrom-SecureString
+# In a secured local session, obtain the bearer token from the owner's approved secret store.
+$HubUrl = "http://127.0.0.1:8000"
+$DeviceId = "PASTE_DEVICE_UUID_FROM_EL_AGENT_DEVICE_ID"
+$Payload = @{
+  device_id = $DeviceId
+  platform = "windows"
+  label = "Windows personal assistant"
+  advertised_capabilities = @("device.heartbeat", "app.launch")
+  scopes = @("device.heartbeat", "app.launch")
+} | ConvertTo-Json
+$Challenge = Invoke-RestMethod -Uri "$HubUrl/devices/pairing-challenges" -Method Post -Headers @{ Authorization = "Bearer $env:MRHUB_OWNER_TOKEN" } -ContentType "application/json" -Body $Payload
+~~~
+
+Use the returned one-time code only with the matching EL_AGENT installation's `pair` command. The sample intentionally omits `screen.capture`; add that capability and scope only after a separate review because each screenshot task requires explicit owner confirmation. Android pairing is performed in the Android companion's own pairing flow; its execution remains foreground-only and requires a separate on-device approval tap.
+
+A device paired previously with only `device.heartbeat` cannot receive app-launch tasks. Device scopes are fixed at pairing time in the current API. Do not silently widen an existing device. Follow the EL_AGENT/HUB revocation and re-pair procedure to change its device identity and scopes.
 
 Create the one-time pairing code in that panel. It is bound to the exact Telegram numeric ID and EL_AI client UUID, expires after five minutes, and can be used once. Transfer it only to the owner's private Telegram conversation with the bot and send:
 
@@ -213,7 +244,9 @@ Create the one-time pairing code in that panel. It is bound to the exact Telegra
 
 The local EL_AI consumer exchanges the code with HUB and stores the short-lived access credential and refresh credential in the Windows Credential Manager. Do not paste the pairing code, access token, refresh token, or Hub owner password into ChatGPT, a public channel, or GitHub.
 
-Confirm the new client appears in the HUB UI's paired-client list with only the selected scopes. The owner can change scopes or revoke that client there. If a device is lost or replaced, revoke it before pairing a replacement.
+Confirm the new Telegram client appears in the HUB UI's paired-client list with only the selected scopes. The owner can change scopes or revoke that client there. If a device is lost or replaced, revoke it before pairing a replacement.
+
+In the HUB UI's **دسترسی Agent به دستگاه‌ها** panel, grant `device.registry.read` and then `device.app_launch` only when ready. Refresh the device registry and verify the target device is active and includes `app.launch`. In EL_AI's Telegram private chat, run `/devices`, then use `/deviceopen DEVICE_UUID calculator` for a controlled first test. The bot reports queue admission, not execution; inspect the returned task ID with `/devicestatus DEVICE_UUID TASK_UUID` and confirm the device-side result. Never interpret `queued` or `claimed` as “opened successfully”.
 
 Do not turn on remote HUB URLs, Render private networking, or broad scopes as part of the initial pairing.
 
