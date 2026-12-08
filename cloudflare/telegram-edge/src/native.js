@@ -330,7 +330,7 @@ export function authorizeNativeWidgetQuery(update) {
     typeof data !== "string" ||
     new TextEncoder().encode(data).byteLength < 1 ||
     new TextEncoder().encode(data).byteLength > 64 ||
-    !["profile", "stats", "tools", "privacy", "telegram", "help", "owner"].includes(data)
+    !["profile", "stats", "tools", "privacy", "telegram", "help", "owner", "business"].includes(data)
   ) return null;
   return {
     queryId,
