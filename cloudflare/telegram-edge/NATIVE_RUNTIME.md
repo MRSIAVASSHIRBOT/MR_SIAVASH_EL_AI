@@ -58,7 +58,13 @@ The owner-only `/persona` command stores one fixed response-style key (`balanced
 
 Owner sessions have independent encrypted context. The default session cannot be deleted or renamed. Task and note content is encrypted in the dedicated Native D1. Reminder times require an explicit timezone and must be between one minute and one year in the future. Polls/quizzes accept 2–12 options; question and option lengths are bounded in UTF-16 units. Poll delivery uses a digest-only outbox and an ambiguous send is never automatically replayed.
 
-**HUB ownership boundary:** the Native Worker's `/task`, `/tasks`, `/done`, `/memory`, `/memories`, `/forget` and reminder commands use owner-scoped Native D1 tables. They are Telegram-local records and are not synchronized with HUB's canonical cross-product task or private-memory repositories. Do not describe them as shared HUB state. The separate local Python runtime has its own paired HubClient and scope checks.
+**HUB ownership boundary:** the Native Worker's `/task`, `/tasks`, `/done`, `/memory`, `/memories`, `/forget` and reminder commands use owner-scoped Native D1 tables. They are Telegram-local records and are not synchronized with HUB's canonical cross-product task or private-memory repositories. Do not describe them as shared HUB state.
+
+**Private HUB integration path:** the Native Worker does not call the private HUB API. Owner-only commands that are explicitly allowlisted for the Bridge (including `/pairinfo`, `/pair`, `/hub`, `/tools`, `/note`, `/notes`, task-plan and other documented Hub operations) are encrypted into the separate legacy `DB` queue. The local EL_AI Python consumer pulls them through the signed `/bridge/pull` and `/bridge/complete` endpoints over outbound HTTPS. It calls HUB from the local network using its scoped `HubClient`; HUB stays bound to loopback and no tunnel or inbound firewall rule is required.
+
+In Native mode, `/pairinfo` is a Bridge command: the local consumer returns the Telegram owner ID and the stable UUID from `state_dir/client-id`, which is the same identity used by `HubClient`. `/pair CODE` is sent as a dedicated encrypted one-time-code payload and exchanged only by the local consumer. If the consumer or HUB is offline, the Cloudflare Native assistant stays available and delegated jobs remain queued under the Bridge lease policy. The Worker never sees HUB access/refresh tokens. See [the local Bridge runbook](../../docs/operations/cloudflare-local-agent-bridge-runbook.md) for pairing and recovery.
+
+The separate Python local-polling mode also has a HubClient, but it must not run as a second Telegram poller while the production Cloudflare webhook owns Telegram update intake.
 
 ### Tool and privacy boundaries
 
