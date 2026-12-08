@@ -636,3 +636,59 @@ test("Business AI suggestion callback rejects a non-owner and never leaks custom
   assert.ok(calls.some((call) => call.method === "answerCallbackQuery"));
   assert.equal(calls.some((call) => call.method === "sendMessage" && call.params.business_connection_id), false);
 });
+
+
+test("Business summary and translation actions return private owner-only results without replying to customers", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const outputs = [];
+  const runAI = async (_env, _model, input) => {
+    const prompt = input.messages[1].content;
+    assert.match(prompt, /customer_message/);
+    if (prompt.includes("Translate")) return "Hello, could you please share the delivery options?";
+    return "• مشتری درباره روش‌های ارسال پرسیده است.\n• هنوز مقصد یا زمان مشخصی ارائه نشده است.";
+  };
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    outputs,
+    runAI,
+  );
+
+  const replyToCustomer = (text, updateId) => ({
+    update_id: updateId,
+    business_message: {
+      business_connection_id: "business-connection-1",
+      message_id: 800 + updateId,
+      chat: { id: CUSTOMER_ID, type: "private" },
+      from: { id: OWNER_ID },
+      is_from_business_account: true,
+      text,
+      reply_to_message: {
+        message_id: 501,
+        chat: { id: CUSTOMER_ID, type: "private" },
+        from: { id: CUSTOMER_ID, is_bot: false },
+        text: "سلام، لطفاً گزینه‌های ارسال سفارش را توضیح می‌دهید؟",
+      },
+    },
+  });
+
+  const translated = await handleNativeBusinessUpdate(env, replyToCustomer("/biztranslate English", 701), deps);
+  assert.equal(translated.status, "business_message_translated");
+  const summarized = await handleNativeBusinessUpdate(env, replyToCustomer("/bizsummarize", 702), deps);
+  assert.equal(summarized.status, "business_message_summarized");
+
+  const ownerOutputs = calls.filter((call) =>
+    call.method === "sendMessage" && call.params.chat_id === OWNER_ID
+  );
+  assert.equal(ownerOutputs.length, 2);
+  assert.match(ownerOutputs[0].params.text, /Hello, could you please share the delivery options/);
+  assert.match(ownerOutputs[1].params.text, /مشتری درباره روش‌های ارسال پرسیده است/);
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  ), false);
+});
