@@ -185,19 +185,13 @@ def test_format_result_preserves_complete_large_hub_payload():
     assert json.loads(rendered) == payload
 
 
-def test_pairinfo_reports_the_same_stable_client_identity_used_by_the_bridge(monkeypatch, tmp_path):
+def test_pairinfo_reports_the_same_stable_client_identity_used_by_the_bridge(monkeypatch):
     client_id = "00000000-0000-4000-8000-000000000001"
+    settings = _settings(enabled=False)
     observed_state_dirs = []
     monkeypatch.setattr(
         "el_ai.main.load_or_create_client_id",
         lambda state_dir: observed_state_dirs.append(state_dir) or client_id,
-    )
-    settings = _settings(enabled=False)
-    settings = settings.__class__(
-        **{
-            **settings.__dict__,
-            "state_dir": tmp_path,
-        }
     )
 
     result = asyncio.run(_owner_hub_command(
@@ -214,7 +208,7 @@ def test_pairinfo_reports_the_same_stable_client_identity_used_by_the_bridge(mon
         f"Client ID: {client_id}",
         "کد یک‌بارمصرف را فقط برای همین Telegram ID و Client ID در پنل HUB بساز.",
     ]
-    assert observed_state_dirs == [tmp_path]
+    assert observed_state_dirs == [settings.state_dir]
     assert "/pairinfo" in OWNER_HUB_COMMANDS
     assert "/pairinfo" in BRIDGE_OWNER_COMMANDS
 
