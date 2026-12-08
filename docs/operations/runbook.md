@@ -47,10 +47,26 @@ Keep `TELEGRAM_BUSINESS_UPDATES_ENABLED=false` for local polling unless the nega
 
 ## Cloudflare Native Telegram Business Companion
 
-The production Cloudflare Worker uses a separate webhook path and a dedicated `NATIVE_DB` binding. The production deploy workflow applies and verifies `native-migrations/0010_telegram_business.sql` only against that database, then publishes `TELEGRAM_BUSINESS_UPDATES_ENABLED=true`. Never apply this migration to the legacy `DB` file-bridge binding.
+**Production status (2026-12-08): deployed and active.** The Worker `mr-siavash-el-ir-bot` is serving version `ac6f226f-886f-47a1-af2f-6b29109f5c29` on 100% traffic under deployment `11664e09-f5fe-42d5-bd81-432f8fb856aa`. The explicit Worker variable `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` is present. Cloudflare Observability recorded `telegram_webhook_already_registered` after rollout; the scheduled handler writes this event only when the configured webhook URL and all required Business update subscriptions already match.
 
-Owner commands: `/biz` for the control panel, `/bizstatus` for connection permissions, `/bizassist on|off` for Persian AI reply drafts, `/bizquick` for encrypted quick replies, `/bizreadmode on|off` for optional automatic read receipts, and `/bizafk set|on|off` for a static away reply. `/bizpause` disables AI suggestions, the away responder and automatic read receipts in one emergency stop while preserving connections and saved quick replies. `/bizsummarize` and `/biztranslate LANGUAGE` return private owner-only results for a replied-to customer message. The AI assistant only creates drafts; the owner must select a reply button before any Business message is sent. AI suggestions take precedence over static away replies, preventing duplicate responses. Profile edits require live `can_edit_bio` or `can_edit_name` rights.
+Migration `0010_telegram_business.sql` has been applied only to Native D1 (`NATIVE_DB`, database `mr-siavash-el-ai-native-state`, UUID `4cb156b8-2c80-41a4-afe8-8966b04515cc`). A pre-migration Time Travel bookmark was captured. All five Business tables and their required column sets passed read-back; the five tables contained zero rows at rollout. The legacy file-bridge database (`DB`, UUID `2caf5405-9da6-48c0-b92f-d79ed40f2915`) was not modified.
 
-On a customer message, use Telegram Reply with `/bizsuggest` for AI suggestions, `/bizquick KEY` to send a saved reply, `/bizread` to mark that one message read, or `/bizsticker` to resend an existing sticker. The last command does not convert arbitrary text or images into a new sticker file.
+Owner commands:
+- `/biz` opens the owner-only inline control panel.
+- `/bizstatus` shows the latest recorded Business connection and permission snapshot.
+- `/bizassist on|off` enables/disables three Persian AI draft replies. The owner must select one approval button before a Business reply is sent.
+- `/bizquick add KEY | TEXT`, `/bizquick`, `/bizquick del KEY` manage encrypted quick replies; reply to a customer message with `/bizquick KEY` to use one.
+- `/bizreadmode on|off` toggles automatic read receipts; `/bizread` marks one replied-to message read.
+- `/bizsummarize` and `/biztranslate LANGUAGE` return private owner-only results for a replied-to customer message.
+- `/bizafk set|on|off` configures the encrypted static away responder. AI suggestions take precedence to prevent duplicate responses.
+- `/bizbio`, `/bizname` edit Business profile values only when the corresponding live permission is granted.
+- `/bizsticker` resends an existing sticker from a replied-to message; it does not convert arbitrary text or photos into a new sticker file.
+- `/bizpause` disables AI suggestions, away replies and automatic read receipts immediately while preserving the Business connection and saved quick replies.
 
-Business customer message bodies are not stored in Native D1 conversation history and are not passed into owner memory, tasks, Hub, or device tools. The only customer-specific value retained for away-reply cooldown is a keyed HMAC digest with update/timestamp/delivery metadata. Keep AI suggestions and read mode off until explicitly enabled by the owner.
+Keep automation opt-in: AI drafts, automatic read mode and away replies start off. The subscription to Business updates is active, but it does not itself enable any of those automations. Use `/biz` and `/bizstatus` before opting in. `/bizpause` is the emergency stop.
+
+Business customer message bodies are not stored in Native D1 conversation history and are not passed into owner memory, tasks, Hub, or device tools. AI summary/translation/draft tools send the selected message text to Workers AI only when explicitly invoked/enabled; generated draft buttons are single-use and expire. Away-reply rate limiting stores only a keyed HMAC digest with update/timestamp/delivery metadata.
+
+Direct `/health` and `/ready` HTTP checks could not be completed from the deployment tool network; do not infer those endpoint checks passed. Cloudflare deployment, active 100% version, bindings, D1 schema, scheduled Worker outcome and webhook reconciliation were verified via Cloudflare API/Observability. A real owner-side message through the connected Business account is still needed to confirm its live rights and end-to-end customer delivery.
+
+Future GitHub Actions deployments need repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID`; the automated deployment stopped at credential preflight because those were empty. This release was uploaded and promoted directly through the authenticated Cloudflare connector with the CI-verified main source. No token or secret was copied into chat or source.
