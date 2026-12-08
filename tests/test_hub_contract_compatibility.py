@@ -13,6 +13,7 @@ _MANIFEST_PATH = (
 )
 _PATH_PARAMETERS = {
     "client_id": "11111111-1111-4111-8111-111111111111",
+    "device_id": "99999999-9999-4999-8999-999999999999",
     "task_id": "22222222-2222-4222-8222-222222222222",
     "memory_id": "33333333-3333-4333-8333-333333333333",
     "generation_id": "44444444-4444-4444-8444-444444444444",
@@ -41,7 +42,7 @@ def test_pinned_hub_contract_is_a_proposed_additive_v1_1_manifest() -> None:
     manifest = _contract()
 
     assert manifest["contract_id"] == "mr-siavash-hybrid-integration"
-    assert manifest["contract_version"] == "1.2.0"
+    assert manifest["contract_version"] == "1.4.0"
     assert manifest["status"] == "proposed"
 
 
