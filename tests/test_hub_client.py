@@ -1,7 +1,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -1307,7 +1307,7 @@ async def test_bridge_correlation_id_is_propagated_without_reusing_request_id():
         store,
         transport=httpx.MockTransport(handler),
     )
-    from uuid import UUID, uuid4
+    from uuid import UUID, uuid4, uuid4
 
     correlation_id = str(uuid4())
     with request_correlation_scope(correlation_id):
@@ -1323,7 +1323,7 @@ async def test_bridge_correlation_id_is_propagated_without_reusing_request_id():
 
 @pytest.mark.asyncio
 async def test_pairing_request_carries_a_canonical_request_id():
-    from uuid import UUID, uuid4
+    from uuid import UUID, uuid4, uuid4
 
     requests = []
 
@@ -1357,7 +1357,7 @@ async def test_pairing_request_carries_a_canonical_request_id():
 
 @pytest.mark.asyncio
 async def test_authorized_request_reuses_request_id_for_401_retry_but_refresh_gets_its_own():
-    from uuid import UUID
+    from uuid import UUID, uuid4
 
     store = MemoryStore()
     store.save("client-correlation-retry", {
@@ -2065,3 +2065,105 @@ async def test_analyze_goal_rejects_invalid_input_before_network():
         await client.close()
 
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_device_registry_and_app_launch_use_scoped_hub_routes():
+    store = MemoryStore()
+    requests = []
+    device_id = str(uuid4())
+    task_id = str(uuid4())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(200, json={
+                "access_token": "device-access",
+                "refresh_token": "device-refresh",
+                "client_id": "device-client",
+                "expires_in": 900,
+                "refresh_expires_in": 86400,
+                "scopes": ["devices:read", "devices:run"],
+            })
+        if request.method == "GET" and request.url.path == "/integrations/telegram/devices":
+            return httpx.Response(200, json={
+                "contract_version": "telegram_device_registry.v1",
+                "devices": [],
+                "count": 0,
+            })
+        if request.method == "POST" and request.url.path.endswith("/app-launch"):
+            return httpx.Response(201, json={
+                "contract_version": "telegram_device_task.v1",
+                "task": {
+                    "task_id": task_id,
+                    "device_id": device_id,
+                    "action": "app.launch",
+                    "app": "calculator",
+                    "status": "queued",
+                    "scheduled_at": "2026-12-08T12:00:00Z",
+                    "expires_at": "2026-12-08T12:05:00Z",
+                    "outcome_verified": None,
+                },
+                "idempotent_replay": False,
+            })
+        if request.method == "GET" and request.url.path.endswith(f"/tasks/{task_id}"):
+            return httpx.Response(200, json={
+                "task_id": task_id,
+                "device_id": device_id,
+                "action": "app.launch",
+                "app": "calculator",
+                "status": "reported_succeeded",
+                "scheduled_at": "2026-12-08T12:00:00Z",
+                "expires_at": "2026-12-08T12:05:00Z",
+                "outcome_verified": False,
+            })
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "device-client",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.pair("one-time-pairing-code", 123456)
+    registry = await client.list_devices(123456)
+    queued = await client.submit_device_app_launch(
+        123456, device_id, "calculator", str(uuid4())
+    )
+    status = await client.get_device_task(123456, device_id, task_id)
+
+    assert registry["contract_version"] == "telegram_device_registry.v1"
+    assert queued["task"]["task_id"] == task_id
+    assert status["status"] == "reported_succeeded"
+    assert requests[1].url.path == "/integrations/telegram/devices"
+    assert requests[2].url.path == f"/integrations/telegram/devices/{device_id}/app-launch"
+    assert requests[2].method == "POST"
+    assert requests[2].headers["X-Telegram-User-Id"] == "123456"
+    assert requests[2].headers["Authorization"] == "Bearer device-access"
+    assert requests[2].headers.get("Idempotency-Key") is None
+    assert requests[2].read()
+    assert "idempotency_key" in requests[2].content.decode("utf-8")
+    assert requests[3].url.path == (
+        f"/integrations/telegram/devices/{device_id}/tasks/{task_id}"
+    )
+    assert HubClient._route_template(
+        f"/integrations/telegram/devices/{device_id}/app-launch"
+    ) == "/integrations/telegram/devices/{device_id}/app-launch"
+    assert HubClient._route_template(
+        f"/integrations/telegram/devices/{device_id}/tasks/{task_id}"
+    ) == "/integrations/telegram/devices/{device_id}/tasks/{task_id}"
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_device_client_rejects_unknown_apps_and_invalid_ids_before_network_io():
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "device-client",
+        MemoryStore(),
+    )
+    with pytest.raises(ValueError, match="Unsupported device"):
+        await client.submit_device_app_launch(123456, str(uuid4()), "powershell", str(uuid4()))
+    with pytest.raises(ValueError, match="UUIDs"):
+        await client.get_device_task(123456, "not-a-device", str(uuid4()))
+    await client.close()
