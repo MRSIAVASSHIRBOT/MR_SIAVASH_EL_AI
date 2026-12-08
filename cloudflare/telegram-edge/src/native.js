@@ -28,6 +28,7 @@ const PUBLIC_BOT_COMMANDS = [
   { command: "clear", description: "🧹 پاک‌سازی آرشیو شخصی" },
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
+  { command: "biz", description: "مرکز کنترل Telegram Business" },
   { command: "bizassist", description: "پیشنهاد هوشمند پاسخ فارسی به پیام Business" },
   { command: "bizquick", description: "مدیریت پاسخ‌های آماده Business" },
   { command: "bizreadmode", description: "خواندن خودکار پیام‌های Business" },
@@ -2896,6 +2897,48 @@ function nativeBusinessHasRights(connection, ...required) {
   return required.every((right) => connection.rights[right] === true);
 }
 
+
+async function handleNativeBusinessPanel(env, message, deps, nowMs) {
+  const preferences = await readNativeBusinessPreferences(env);
+  const aiEnabled = preferences?.ai_suggestions_enabled === 1;
+  const readEnabled = preferences?.auto_read_enabled === 1;
+  const afkEnabled = preferences?.enabled === 1;
+  const lines = [
+    "مرکز کنترل Telegram Business",
+    "",
+    "پیشنهاد هوشمند فارسی: " + (aiEnabled ? "روشن" : "خاموش"),
+    "خواندن خودکار پیام‌ها: " + (readEnabled ? "روشن" : "خاموش"),
+    "پاسخ‌گوی غیبت: " + (afkEnabled ? "روشن" : "خاموش"),
+    "",
+    "پیشنهادهای AI فقط پیش‌نویس می‌سازند؛ ارسال نیازمند انتخاب تو است.",
+    "برای ویرایش متن پاسخ غیبت از /bizafk set متن استفاده کن.",
+  ];
+  const markup = {
+    inline_keyboard: [
+      [
+        { text: aiEnabled ? "خاموش‌کردن پیشنهاد AI" : "روشن‌کردن پیشنهاد AI", callback_data: "bizpanel:assist:" + (aiEnabled ? "off" : "on") },
+      ],
+      [
+        { text: readEnabled ? "خاموش‌کردن خواندن خودکار" : "روشن‌کردن خواندن خودکار", callback_data: "bizpanel:read:" + (readEnabled ? "off" : "on") },
+      ],
+      [
+        { text: afkEnabled ? "خاموش‌کردن پاسخ‌گوی غیبت" : "روشن‌کردن پاسخ‌گوی غیبت", callback_data: "bizpanel:afk:" + (afkEnabled ? "off" : "on") },
+      ],
+      [
+        { text: "وضعیت اتصال و مجوزها", callback_data: "bizpanel:status" },
+        { text: "پاسخ‌های آماده", callback_data: "bizpanel:quick" },
+      ],
+    ],
+  };
+  await callTelegramLookupApi(env, "sendMessage", {
+    chat_id: message.chatId,
+    text: lines.join("\n"),
+    reply_markup: markup,
+    disable_web_page_preview: true,
+  }, deps);
+  return { status: "business_panel_shown" };
+}
+
 async function handleNativeBusinessStatusCommand(env, message, deps) {
   if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
     await reply(env, message.chatId, "ذخیره‌سازی Business در دسترس نیست؛ هیچ تغییری انجام نشد.", deps);
@@ -3235,7 +3278,39 @@ export async function handleNativeBusinessCallback(env, update, deps = {}) {
       }, deps);
     } catch { /* callback acknowledgement is best-effort */ }
   };
-  if (!data.startsWith("bizr:") && !data.startsWith("bizx:")) return false;
+  if (!data.startsWith("bizr:") && !data.startsWith("bizx:") && !data.startsWith("bizpanel:")) return false;
+  if (data.startsWith("bizpanel:")) {
+    if (
+      !ownerId ||
+      userId !== ownerId ||
+      chat?.type !== "private" ||
+      Number(chat.id) !== ownerId
+    ) {
+      await sendAnswer("این دکمه فقط برای مالک ربات معتبر است.", true);
+      return true;
+    }
+    const actions = new Map([
+      ["bizpanel:assist:on", "/bizassist on"],
+      ["bizpanel:assist:off", "/bizassist off"],
+      ["bizpanel:read:on", "/bizreadmode on"],
+      ["bizpanel:read:off", "/bizreadmode off"],
+      ["bizpanel:afk:on", "/bizafk on"],
+      ["bizpanel:afk:off", "/bizafk off"],
+      ["bizpanel:status", "/bizstatus"],
+      ["bizpanel:quick", "/bizquick"],
+    ]);
+    const command = actions.get(data);
+    if (!command) {
+      await sendAnswer("این عملیات معتبر نیست.", true);
+      return true;
+    }
+    await sendAnswer("در حال بروزرسانی تنظیمات…");
+    await handleNativeTelegramUpdate(env, {
+      update_id: Number.isSafeInteger(update.update_id) ? update.update_id : 0,
+      message: { text: command, from: callback.from, chat },
+    }, deps);
+    return true;
+  }
   if (!ownerId || userId !== ownerId || chat?.type !== "private" || Number(chat.id) !== ownerId) {
     await sendAnswer("این دکمه فقط برای مالک ربات معتبر است.", true);
     return true;
@@ -3657,13 +3732,14 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
     } catch { /* read synchronization is best-effort */ }
   }
 
-  let suggestionResult = null;
   if (preferences?.ai_suggestions_enabled === 1) {
-    suggestionResult = await createNativeBusinessReplySuggestions(env, current, message, updateId, nowMs, deps);
+    // AI mode is draft-only and takes precedence over the static away responder.
+    // Never create a draft and send a second automatic message for the same update.
+    return createNativeBusinessReplySuggestions(env, current, message, updateId, nowMs, deps);
   }
 
   if (preferences?.enabled !== 1 || !preferences.reply_ciphertext) {
-    return suggestionResult || { status: "business_auto_reply_disabled" };
+    return { status: "business_auto_reply_disabled" };
   }
   if (!nativeBusinessHasRights(current, "can_reply")) {
     return { status: "business_reply_permission_missing" };
@@ -3786,6 +3862,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
+  if (command === "/biz") return handleNativeBusinessPanel(env, message, deps, nowMs);
   if (command === "/bizassist") return handleNativeBusinessAssistCommand(env, message, deps, nowMs);
   if (command === "/bizquick") return handleNativeBusinessQuickCommand(env, message, deps, nowMs);
   if (command === "/bizreadmode") return handleNativeBusinessReadMode(env, message, deps, nowMs);
