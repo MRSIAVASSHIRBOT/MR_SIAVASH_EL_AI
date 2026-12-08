@@ -486,7 +486,7 @@ test("public and owner dashboard widgets fit Telegram limits and keep private sh
     assert.equal(html.includes('data-action="work"'), isOwner);
     assert.equal(html.includes('data-action="owner"'), isOwner);
     assert.equal(html.includes('data-action="business"'), isOwner);
-    assert.equal(html.includes("/bizassist"), isOwner);
+    assert.equal(html.includes("/bizassist"), false);
   }
   const publicFallback = buildDashboardFallbackHtml(false);
   const ownerFallback = buildDashboardFallbackHtml(true);
@@ -1062,14 +1062,11 @@ test("public menu and sticker tools are available to non-owner private-chat user
   assert.equal(menu.status, "menu_shown");
   assert.equal(sent[0].parseMode, undefined);
   assert.equal(menu.presentation, "rich_message_fallback");
-  assert.match(sent[0].text, /مرکز فرمان/);
+  assert.match(sent[0].text, /یک پیام عادی بفرست/);
   const callbacks = sent[0].markup.inline_keyboard.flat().map(button => button.callback_data);
-  assert.equal(callbacks.includes("elai:profile"), true);
-  assert.equal(callbacks.includes("elai:tools"), true);
-  assert.equal(callbacks.includes("elai:guide:public"), true);
-  assert.equal(callbacks.includes("elai:guide:ai"), false);
-  assert.match(sent[0].text, /ابزارهای عمومی/);
-  assert.doesNotMatch(sent[0].text, /فضای اختصاصی مالک/);
+  assert.deepEqual(callbacks, ["elai:guide:public", "elai:privacy"]);
+  assert.match(sent[0].text, /راهنمای عمومی/);
+  assert.doesNotMatch(sent[0].text, /کارهای شخصی تلگرام|<code>\/task<\/code>/);
 
   const stickerSent = [];
   const sticker = await handleNativeTelegramUpdate(environment(), {
@@ -1275,8 +1272,10 @@ test("owner and public fallback dashboards have role-specific inline navigation"
   const ownerCallbacks = ownerSent[0].replyMarkup.inline_keyboard.flat().map((button) => button.callback_data);
   assert.equal(ownerCallbacks.includes("elai:guide:ai"), true);
   assert.equal(ownerCallbacks.includes("elai:guide:work"), true);
+  assert.equal(ownerCallbacks.includes("elai:business"), true);
   assert.equal(ownerSent[0].parseMode, undefined);
-  assert.match(ownerSent[0].text, /فضای اختصاصی مالک/);
+  assert.match(ownerSent[0].text, /📌 کارهای شخصی تلگرام/);
+  assert.match(ownerSent[0].text, /با حافظه و وظایف مشترک HUB همگام نیست/);
 
   const publicSent = [];
   const publicResult = await handleNativeTelegramUpdate(environment(), {
