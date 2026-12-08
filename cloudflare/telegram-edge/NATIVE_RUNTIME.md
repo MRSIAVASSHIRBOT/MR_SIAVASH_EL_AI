@@ -51,7 +51,7 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - Encrypted notes: `/memory TEXT`, `/memories`, `/forget MEMORY_ID`.
 - Reminders: `/remind ISO-8601 | TEXT`, `/reminders`, `/cancelremind REMINDER_ID`.
 - Interactive: `/poll QUESTION | OPTION 1 ; OPTION 2` and `/quiz QUESTION | CORRECT OPTION ; OTHER OPTION`.
-- Telegram Business: `/biz` panel, `/bizstatus`, `/bizassist on|off`, `/bizquick [list|add|del]`, `/bizreadmode on|off`, `/bizafk`, `/bizbio`, `/bizname`. On a replied Business customer message, `/bizsuggest`, `/bizquick KEY`, `/bizread`, and `/bizsticker` operate only on that replied message.
+- Telegram Business: `/biz` panel, `/bizpause` emergency stop, `/bizstatus`, `/bizassist on|off`, `/bizquick [list|add|del]`, `/bizreadmode on|off`, `/bizafk`, `/bizbio`, `/bizname`. On a replied Business customer message, `/bizsuggest`, `/bizquick KEY`, `/bizread`, `/bizsticker`, `/bizsummarize`, and `/biztranslate LANGUAGE` operate only on that replied message.
 
 The owner-only `/persona` command stores one fixed response-style key (`balanced`, `concise`, or `technical`) in the native D1. The setting is read only for the owner's private model context; public requests keep the unchanged baseline prompt. Unknown values fall back to `balanced`, and free-form prompt text is never persisted. Migration `0009_native_owner_preferences.sql` creates the constrained preferences table.
 
