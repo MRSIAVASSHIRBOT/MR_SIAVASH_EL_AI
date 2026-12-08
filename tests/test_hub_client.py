@@ -1307,7 +1307,6 @@ async def test_bridge_correlation_id_is_propagated_without_reusing_request_id():
         store,
         transport=httpx.MockTransport(handler),
     )
-    from uuid import UUID, uuid4, uuid4
 
     correlation_id = str(uuid4())
     with request_correlation_scope(correlation_id):
@@ -1323,7 +1322,6 @@ async def test_bridge_correlation_id_is_propagated_without_reusing_request_id():
 
 @pytest.mark.asyncio
 async def test_pairing_request_carries_a_canonical_request_id():
-    from uuid import UUID, uuid4, uuid4
 
     requests = []
 
@@ -1357,7 +1355,6 @@ async def test_pairing_request_carries_a_canonical_request_id():
 
 @pytest.mark.asyncio
 async def test_authorized_request_reuses_request_id_for_401_retry_but_refresh_gets_its_own():
-    from uuid import UUID, uuid4
 
     store = MemoryStore()
     store.save("client-correlation-retry", {
