@@ -6,6 +6,7 @@ on:
     paths:
       - "cloudflare/telegram-edge/src/**"
       - "cloudflare/telegram-edge/migrations/**"
+      - "cloudflare/telegram-edge/native-migrations/**"
       - "cloudflare/telegram-edge/test/**"
       - "cloudflare/telegram-edge/package.json"
       - "cloudflare/telegram-edge/scripts/**"
@@ -61,6 +62,7 @@ jobs:
           node --check scripts/deploy.mjs
           node --check scripts/d1-schema.mjs
           node --check scripts/d1-schema-preflight.mjs
+          node --check scripts/native-business-schema.mjs
       - name: Validate production Worker bundle
         working-directory: cloudflare/telegram-edge
         run: npx --yes esbuild@0.25.12 src/index.js --bundle --format=esm --platform=browser --target=es2022 --outfile=/tmp/el-ai-worker.js
