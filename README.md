@@ -21,11 +21,19 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 - Hub credentials are stored in an OS-backed credential manager by default. Headless deployments may explicitly select AES-256-GCM encrypted file storage with a 32-byte key injected by the host secret manager; no plaintext fallback, owner password, or unrestricted Hub session is stored by EL_AI.
 - Public website queries send only the current message to the allowlisted public Gateway; private Hub context is never forwarded.
 
-## Current deployment topology (verified 2026-12-08)
+## Current production topology (verified 2026-12-08)
 
-The Cloudflare production Worker `mr-siavash-el-ir-bot` is in Native webhook mode and serves 100% of traffic. The last live Cloudflare deployment read in this session showed Worker version `df68e0a2-ab3f-4332-91e6-2d691d2ab861`, published on 2026-12-07 at 21:12:39 UTC and annotated with source commit `10ce7c374ea8ec85bab72341b6c989aa9156e026`. The existing deployment is unchanged by the Business Companion work described below.
+The production Telegram ingress is the Cloudflare Worker `mr-siavash-el-ir-bot`, running EL_AI Native mode. The verified active version is `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), serving 100% of traffic. Deployment `11664e09-f5fe-42d5-bd81-432f8fb856aa` was created on 2026-12-08 at 00:24:17 UTC from source annotation `3f2d0240c58d560aee42218bec50b18b1d3f7d14`.
 
-The Worker has two separate D1 bindings: `NATIVE_DB` points to `mr-siavash-el-ai-native-state` (`4cb156b8-2c80-41a4-afe8-8966b04515cc`), and `DB` points to the independent legacy file-bridge store (`mr-siavash-el-ir-bot-state`, `2caf5405-9da6-48c0-b92f-d79ed40f2915`). A read-only inventory showed 14 tables in Native D1 and a successful `SELECT 1` connectivity check. Direct schema introspection through the connected Cloudflare read tool was denied (`SQLITE_AUTH`), so no unseen table or row content is claimed. The production Worker settings did not yet include `TELEGRAM_BUSINESS_UPDATES_ENABLED` at the time of this check.
+The Worker has two deliberately separate D1 bindings:
+- `NATIVE_DB`: the EL_AI Native conversation, owner context, session, productivity and Business state store (`mr-siavash-el-ai-native-state`, UUID `4cb156b8-2c80-41a4-afe8-8966b04515cc`).
+- `DB`: the isolated legacy signed file/command bridge store (`mr-siavash-el-ir-bot-state`, UUID `2caf5405-9da6-48c0-b92f-d79ed40f2915`).
+
+The Business release has `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` on the active Worker. The scheduled Worker reconciled the existing webhook/update subscription set, scheduled invocations reported `ok`, and the live `/health` and `/ready` endpoints returned `status=ok` and `status=ready`. The current release evidence and the remaining Business acceptance check are listed below.
+
+**State ownership clarification:** Native Worker `/task`, `/memory` and `/remind` records are owner-scoped Telegram-runtime records in `NATIVE_DB`. They are not synchronized with HUB's canonical cross-product tasks or private memory. Shared tasks, plans, memory, policy, approvals and audit remain HUB-owned. The separate local Python runtime uses HubClient/pairing for scoped HUB operations; it does not share the Native Worker's conversation/session database.
+
+The local Python `local_polling` mode is an alternate development/local transport. Do not run it against the same production bot token while the Cloudflare Worker owns the webhook. In `cloudflare_bridge` mode, the local consumer pulls only allowlisted, signed jobs; that is a separate adapter and does not create a second Telegram update poller.
 
 ## Current implementation and production status (verified 2026-12-08)
 
@@ -116,9 +124,17 @@ For an Agent-only profile, set `TELEGRAM_TRANSPORT=cloudflare_bridge`, `LOCAL_AG
 
 When the PC is offline, local Hub execution and inference are unavailable. The edge may buffer updates within provider limits, but this is not a 24/7 availability guarantee. Do not expose the local Hub API publicly, configure a paid Render service, or enable a paid model fallback for the zero-cost profile.
 
+## Telegram Mini App
+
+The owner-only Persian RTL workspace is served by the existing production Worker. Configure the following Main Mini App URL in BotFather:
+
+`https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app`
+
+It manages Native EL_AI tasks, encrypted notes and reminders; it does not display or modify HUB's canonical shared records. See [docs/telegram/MINI_APP.md](docs/telegram/MINI_APP.md) for functionality and security boundaries.
+
 ## Cloudflare-native Telegram interface and user guide
 
-The operational Cloudflare Worker uses the native EL_AI runtime. Its private-chat dashboard is opened with `/start` or `/menu`; `/guide` and `/help` open the Persian in-chat guide. The Telegram command menu is registered with separate scopes: public commands for all private chats and the expanded owner catalogue only for the configured owner's private chat. The server independently checks authorization; the command list is not an access-control boundary.
+The operational Cloudflare Worker uses the native EL_AI runtime. Its private-chat dashboard is opened with `/start` or `/menu`; `/guide` and `/help` open the Persian in-chat guide. The Telegram command menu is intentionally curated to 8 public and 18 owner-only primary shortcuts. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler. The server independently checks authorization; the command list is not an access-control boundary.
 
 - Complete Persian command guide: [docs/telegram/USER_GUIDE_FA.md](docs/telegram/USER_GUIDE_FA.md)
 - Telegram presentation and API compatibility: [docs/telegram/bot-api-10.5-rich-ux.md](docs/telegram/bot-api-10.5-rich-ux.md)

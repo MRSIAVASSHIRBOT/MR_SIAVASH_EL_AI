@@ -1,6 +1,6 @@
 # Native Cloudflare runtime
 
-The native runtime is selected with `TELEGRAM_RUNTIME_MODE=native`. The default remains the legacy bridge mode until the production release is explicitly approved and verified.
+The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native` (verified 2026-12-08). The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
 
 ## Required bindings
 
@@ -25,7 +25,8 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 
 - `/start` and `/menu` send the self-contained Telegram Widget dashboard. If Widget delivery or the client is unavailable, the Worker falls back to a Rich Message with inline navigation.
 - `/guide` and `/help` render the Persian command guide. Pages are `start`, `public`, `privacy`, `ai`, `work` and `tools`; owner pages are redirected to the public guide for non-owners.
-- On dashboard launch, the Worker calls Telegram `setMyCommands` with `all_private_chats` scope for public commands. In the configured owner's private chat, it applies a narrower `chat` scope containing the public and owner-only catalogue.
+- On dashboard launch, the Worker calls Telegram `setMyCommands` with `all_private_chats` scope for the curated public shortcuts. In the configured owner's private chat, it applies a narrower `chat` scope with the curated owner shortcuts as well.
+- The current menu intentionally exposes 8 public and 18 owner-only primary shortcuts. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler or grant/revoke its authorization.
 - Telegram command names follow Bot API constraints (lowercase English letters, digits and underscore, up to 32 characters). `/tools_local` is the menu-compatible name; `/tools-local` remains accepted as a backward-compatible text alias.
 - The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
 - Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.
@@ -55,7 +56,9 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 
 The owner-only `/persona` command stores one fixed response-style key (`balanced`, `concise`, or `technical`) in the native D1. The setting is read only for the owner's private model context; public requests keep the unchanged baseline prompt. Unknown values fall back to `balanced`, and free-form prompt text is never persisted. Migration `0009_native_owner_preferences.sql` creates the constrained preferences table.
 
-Owner sessions have independent encrypted context. The default session cannot be deleted or renamed. Task and note content is encrypted in the dedicated native D1. Reminder times require an explicit timezone and must be between one minute and one year in the future. Polls/quizzes accept 2–12 options; question and option lengths are bounded in UTF-16 units. Poll delivery uses a digest-only outbox and an ambiguous send is never automatically replayed.
+Owner sessions have independent encrypted context. The default session cannot be deleted or renamed. Task and note content is encrypted in the dedicated Native D1. Reminder times require an explicit timezone and must be between one minute and one year in the future. Polls/quizzes accept 2–12 options; question and option lengths are bounded in UTF-16 units. Poll delivery uses a digest-only outbox and an ambiguous send is never automatically replayed.
+
+**HUB ownership boundary:** the Native Worker's `/task`, `/tasks`, `/done`, `/memory`, `/memories`, `/forget` and reminder commands use owner-scoped Native D1 tables. They are Telegram-local records and are not synchronized with HUB's canonical cross-product task or private-memory repositories. Do not describe them as shared HUB state. The separate local Python runtime has its own paired HubClient and scope checks.
 
 ### Tool and privacy boundaries
 

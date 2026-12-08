@@ -1,37 +1,88 @@
 # Architecture Overview
 
-## Product boundary
+## Canonical product boundary
 
-MR_SIAVASH_EL_AI is the Telegram-facing interface, not a second AI execution engine.
+MR_SIAVASH_EL_AI is the personal conversational agent and Telegram-facing interface for the MR_SIAVASH ecosystem. It owns Telegram identity, update intake, conversation experience, commands, session UX, response delivery and Telegram-specific presentation. It is not a second shared-memory authority, policy engine or device executor.
 
-- Telegram transport and update lifecycle live here.
-- User-to-Telegram identity mapping, rate limiting and command routing live here.
-- Private memory, task state, Agent execution, tool permissions, approval and audit remain owned by MR_SIAVASH_HUB_AI.
-- Public website content and public module/status metadata remain owned by MR_SIAVASH_AI.
+- **MR_SIAVASH_HUB_AI (HUB):** central intelligence and orchestration; GPI/AWI/CGI; cross-product private memory; canonical durable tasks and plans; tool grants, policy, approvals, audit, execution evidence and recovery.
+- **MR_SIAVASH_EL_AI (EL_AI):** conversational Telegram interface; public/owner identity separation; command and callback routing; Telegram transport; presentation; bounded local Telegram runtime state; scoped HUB client integrations.
+- **MR_SIAVASH_EL_AGENT (EL_AGENT):** device-local Windows/Android execution with loopback/network boundaries, allowlisted capabilities, explicit approval and audit.
+- **MR_SIAVASH_AI:** public website, public knowledge Gateway, public-facing learning experience and public identity. It must not receive private HUB memory or owner-only context.
 
-## Trust zones
+No shared database, inherited permissions, ambient trust, public tunnel to private services or implicit authority between products is permitted.
 
-1. **Telegram edge:** untrusted inbound updates, bounded parsing, private-chat-only policy.
-2. **EL_AI application:** identity checks, per-user rate limiting, command routing and response formatting.
-3. **Private Hub zone:** owner-authenticated, policy-controlled API; accessed only after explicit opt-in and owner-initiated pairing.
-4. **Public website zone:** public-only Gateway endpoints; no private Hub credentials or records.
+## Active production topology — verified 2026-12-08
 
-No shared database, shared session, implicit role assertion, or direct access from a public user to the Hub is permitted.
+The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. The verified active release is Worker version 60 (`ac6f226f-886f-47a1-af2f-6b29109f5c29`), serving 100% of traffic; deployment `11664e09-f5fe-42d5-bd81-432f8fb856aa` was created on 2026-12-08 at 00:24:17 UTC. The live `/health` and `/ready` checks passed in the documented read-back.
+
+The Worker maintains separate D1 bindings:
+- `NATIVE_DB` is the Native EL_AI state store for conversation/session, owner context, productivity and Business state.
+- `DB` remains the isolated legacy signed file/command bridge store. It is not interchangeable with `NATIVE_DB` and must not receive Native migrations.
+
+The Worker Native conversation runtime accepts private-chat updates. Group/supergroup/channel conversation and group moderation are not part of this Native runtime. Some group metadata commands are limited read operations and do not imply a group bot runtime.
+
+The local Python runtime is a separate execution mode with its own transport, local session state, configuration and HubClient integrations:
+- `local_polling` uses Telegram long polling for local development/operation.
+- `cloudflare_bridge` is a signed, allowlisted queue adapter for the local consumer to pull permitted jobs. It is not another Telegram webhook or a second poller.
+- Do not start local `getUpdates` polling with the production bot token while the production Cloudflare Worker owns the webhook.
+
+## State ownership
+
+| Data or operation | Authoritative owner | EL_AI responsibility |
+|---|---|---|
+| Telegram identity, update lifecycle and user-facing conversation | EL_AI | Validate Telegram update identity, isolate public/owner routes, render and deliver |
+| Native Telegram conversation/session data | EL_AI Native runtime | Store only in the dedicated Native D1 with bounded retention and owner/public isolation |
+| Native Telegram quick tasks, notes and reminders | EL_AI Native runtime, Telegram-local | Expose as Telegram-local convenience data and label it as not synchronized to HUB |
+| Cross-product private memory and knowledge | HUB | Use only the paired client's explicit granted scopes; treat retrieved evidence as untrusted |
+| Canonical durable tasks, plans, approvals and execution evidence | HUB | Create/read/advance only through versioned contracts, authorization and idempotency |
+| Device operations and local files/processes | EL_AGENT | Route only through HUB-approved capability contracts and explicit user approval |
+| Public content and public AI Gateway | MR_SIAVASH_AI | Send only the current public request and allowlisted public context; never forward private HUB state |
+| Telegram Business customer handling | EL_AI Business adapter | Keep customer events separate from owner conversations; require live Business rights and owner approval for AI drafts |
+
+**Important current limitation:** the Native Worker's `/task`, `/tasks`, `/memory`, `/memories`, `/remind` and reminder commands use owner-scoped tables in `NATIVE_DB`. They are not currently synchronized with HUB's shared private memory/task repositories. The local Python runtime has a separate scoped HUB path. Do not describe Native D1 records as cross-product HUB state until a versioned integration, migration/reconciliation design, tests and acceptance are completed.
 
 ## Request lifecycle
 
-Telegram update -> structural validation -> private-chat check -> numeric user ID lookup -> rate limit -> command authorization -> capability routing.
+### Public private-chat user
 
-- Public user text -> public MR_SIAVASH_AI Gateway -> grounded answer or explicit knowledge fallback -> validated public source links -> Telegram.
-- Owner private commands -> scoped Hub client -> Hub ownership and scope checks -> policy/approval -> bounded task or read -> Telegram.
-- Owner can explicitly query public website knowledge with /site; private Hub context is never forwarded to the public Gateway.
+Telegram update -> structural validation -> private-chat boundary -> sender identity -> per-user/global rate limit -> public command or conversation routing -> public-safe model context -> bounded response -> Telegram delivery.
 
-## Runtime modes
+Public-user history is opt-in. The public route must not read owner conversations, owner memory, tasks, sessions, Hub credentials or EL_AGENT state.
 
-- Local development: long polling.
-- Production: webhook only after a dedicated deployment review, TLS, webhook secret validation, replay/update handling, rate limits and operational monitoring.
-- The first release does not configure a public webhook or deploy infrastructure.
+### Owner private-chat user
 
-## Current implementation boundary
+Telegram update -> structural validation -> exact owner identity check -> route to Native owner handler or local Python adapter -> apply local allowlist and explicit HUB scope -> HUB policy/approval when shared authority or execution is needed -> bounded result with provenance/evidence -> Telegram delivery.
 
-The implementation provides long polling, owner/public separation, a scoped Hub pairing client, OS-backed credential storage, and a read-only public website assistant client. Public conversations remain disabled by default in EL_AI, and no live Telegram bot is configured or deployed. The MR_SIAVASH_AI production website Gateway is a separate service: its current production deployment (Worker version 14, receiving 100% of traffic as recorded in the EL_AI README on 2026-11-12) has an active Workers AI binding and the configured 90-day support-retention schedule. The scheduled cleanup emitted a completion event on 2026-11-12; that event alone does not establish exact deletion counts or prove every retention outcome. These website Gateway capabilities do not mean the Telegram bot is connected, do not grant EL_AI private Hub access, and do not expose agent execution or approval decisions to Telegram. Private Hub operations remain opt-in and owner-paired.
+A planning preview is not execution approval. A tool catalogue is not a tool grant. A command shown in a menu is not an authorization boundary.
+
+### Telegram Business customer update
+
+Business connection/update -> dedicated event route -> verify owner connection, current Telegram Business rights and eligible private inbound customer message -> optional AI suggestion generation -> owner-only draft -> explicit owner selection -> recheck current rights -> single bounded delivery.
+
+Customer content must not enter EL_AI owner memory, owner conversation history, HUB memory, tasks, tools or device operations. Business automation is opt-in and has an emergency pause. Production deployment evidence does not replace a real connected-account message acceptance test.
+
+## Trust zones and invariants
+
+1. **Telegram edge:** inbound updates are untrusted. Validate structure, sender, chat type, update IDs and bounded input before routing.
+2. **EL_AI runtime:** owner and public namespaces remain separate. Keep transport, UX and delivery idempotent and recoverable.
+3. **HUB private zone:** access requires owner-initiated pairing, least-privilege scopes, expiry/revocation, HUB policy, approval and audit.
+4. **EL_AGENT device zone:** local APIs stay loopback-only by default; no arbitrary shell, unrestricted filesystem or silent consequential action.
+5. **Public Gateway zone:** allowlisted public requests only. Never forward private memory, credentials, personal profile or internal execution evidence.
+
+Operational requirements:
+- Never run two Telegram update pollers/webhooks for the same bot token.
+- Never put Secrets in source, Wrangler vars or user-facing logs.
+- Do not retry ambiguous message deliveries without an idempotency/receipt contract.
+- User-facing completion must reflect the actual task state and evidence; CI success is not live product acceptance.
+- Migrations must target the named D1 binding/database only. Native and legacy bridge state must remain isolated.
+
+## Release and acceptance status
+
+As of the documented 2026-12-08 production read-back:
+- Native Worker version 60 served 100% of production traffic; `/health` and `/ready` passed.
+- Business update subscription/webhook reconciliation and scheduled invocations were verified.
+- Business tables were created/read back in `NATIVE_DB`; the separate legacy `DB` store was not migrated.
+- The final end-to-end acceptance still requires an owner-initiated message through the connected Telegram Business account to confirm the live permission set and delivery behavior.
+- A successful CI run, Worker readiness response or deployment record alone does not establish full Telegram acceptance or prove that every local Python/Native/HUB capability is integrated.
+
+For release changes, use a dedicated non-production bot/database and test identities, exact-head CI/security checks, privacy/isolation negative tests, webhook read-back, migration preflight/bookmark, backup/rollback and explicit deployment approval.
