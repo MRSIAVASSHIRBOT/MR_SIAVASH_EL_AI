@@ -9,62 +9,34 @@ import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtm
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
 const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
 const PUBLIC_BOT_COMMANDS = [
-  { command: "start", description: "✨ شروع و نمایش داشبورد هوشمند" },
-  { command: "menu", description: "🏠 بازکردن مرکز ابزارها" },
-  { command: "guide", description: "🧭 راهنمای شروع سریع و فرمان‌ها" },
-  { command: "help", description: "📚 فهرست فرمان‌های عمومی" },
-  { command: "me", description: "👤 نمایش پروفایل حساب فعلی" },
-  { command: "user", description: "👤 نمایش نمایه حساب" },
-  { command: "stats", description: "📊 گزارش فعالیت گفت‌وگو با ربات" },
-  { command: "history", description: "🔐 وضعیت یا تنظیم آرشیو شخصی" },
-  { command: "search", description: "🔎 جست‌وجو در آرشیو خودت" },
-  { command: "gpinfo", description: "👥 آمار گروه با مجوز مدیریتی" },
-  { command: "uchk", description: "🔍 اطلاعات عمومی گروه یا کانال" },
-  { command: "namechk", description: "🔎 بررسی نام عمومی گروه یا کانال" },
-  { command: "number", description: "☎️ اعتبارسنجی قالب شماره E.164" },
-  { command: "sticker", description: "🎨 بررسی مشخصات استیکر" },
-  { command: "stop", description: "⏹️ توقف پاسخ در حال تولید" },
-  { command: "status", description: "🟢 بررسی آماده‌بودن سرویس" },
-  { command: "clear", description: "🧹 پاک‌سازی آرشیو شخصی" },
+  { command: "start", description: "شروع گفت‌وگو با دستیار" },
+  { command: "menu", description: "بازکردن داشبورد اصلی" },
+  { command: "guide", description: "راهنمای شروع و فرمان‌ها" },
+  { command: "help", description: "راهنمای عمومی و حریم خصوصی" },
+  { command: "history", description: "کنترل آرشیو شخصی با رضایت" },
+  { command: "search", description: "جست‌وجو در آرشیو خودت" },
+  { command: "stop", description: "توقف پاسخ در حال تولید" },
+  { command: "status", description: "بررسی آماده‌بودن سرویس" },
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
-  { command: "biz", description: "مرکز کنترل Telegram Business" },
-  { command: "bizpause", description: "توقف اضطراری تمام خودکارسازی‌های Business" },
-  { command: "bizassist", description: "پیشنهاد هوشمند پاسخ فارسی به پیام Business" },
+  { command: "task", description: "ثبت وظیفه شخصی تلگرام" },
+  { command: "tasks", description: "دیدن وظایف باز" },
+  { command: "memory", description: "ذخیره یادداشت شخصی" },
+  { command: "memories", description: "دیدن یادداشت‌های ذخیره‌شده" },
+  { command: "remind", description: "ساخت یادآوری" },
+  { command: "reminders", description: "دیدن یادآوری‌های فعال" },
+  { command: "model", description: "انتخاب مدل مجاز دستیار" },
+  { command: "session", description: "مدیریت نشست‌های گفت‌وگو" },
+  { command: "persona", description: "تنظیم سبک پاسخ‌گویی" },
+  { command: "intent", description: "تحلیل هدف و پیش‌نمایش برنامه" },
+  { command: "translate", description: "ترجمه متن" },
+  { command: "summarize", description: "خلاصه‌سازی متن" },
+  { command: "research", description: "پژوهش در موضوع‌های منتخب" },
+  { command: "biz", description: "مرکز کنترل اختیاری Telegram Business" },
+  { command: "bizpause", description: "توقف اضطراری خودکارسازی Business" },
+  { command: "bizassist", description: "پیشنهاد پاسخ با تأیید مالک" },
   { command: "bizquick", description: "مدیریت پاسخ‌های آماده Business" },
-  { command: "bizreadmode", description: "خواندن خودکار پیام‌های Business" },
-  { command: "bizstatus", description: "اتصال Business و مجوزهای حساب" },
-  { command: "bizafk", description: "پاسخ‌گوی غیبت Business با کنترل مالک" },
-  { command: "bizbio", description: "ویرایش Bio حساب Business" },
-  { command: "bizname", description: "ویرایش نام حساب Business" },
-  { command: "bizsuggest", description: "پیشنهاد پاسخ فارسی برای پیام انتخاب‌شده" },
-  { command: "bizread", description: "علامت‌گذاری پیام انتخاب‌شده به‌عنوان خوانده‌شده" },
-  { command: "bizsticker", description: "بازفرستادن استیکر موجود از پیام انتخاب‌شده" },
-  { command: "bizsummarize", description: "خلاصه فارسی پیام انتخاب‌شده برای مالک" },
-  { command: "biztranslate", description: "ترجمه پیام انتخاب‌شده برای مالک" },
-  { command: "model", description: "🧠 دیدن یا انتخاب مدل مجاز هوش مصنوعی" },
-  { command: "session", description: "🗂️ مدیریت نشست‌های گفت‌وگو" },
-  { command: "intent", description: "🧭 تحلیل هدف و پیش‌نمایش، بدون اجرا" },
-  { command: "translate", description: "🌐 ترجمه: زبان | متن" },
-  { command: "summarize", description: "📝 خلاصه‌سازی متن" },
-  { command: "tools_local", description: "🧰 فهرست ابزارهای محلی مجاز" },
-  { command: "research", description: "📖 پژوهش در موضوع‌های آموزشی منتخب" },
-  { command: "calc", description: "🧮 محاسبه قطعی یک عبارت" },
-  { command: "textstats", description: "🔤 شمارش و تحلیل ساختاری متن" },
-  { command: "jsoncheck", description: "🧾 اعتبارسنجی ساختار JSON" },
-  { command: "poll", description: "📊 ساخت نظرسنجی خصوصی" },
-  { command: "quiz", description: "❓ ساخت آزمون خصوصی" },
-  { command: "task", description: "📌 ثبت وظیفه شخصی" },
-  { command: "tasks", description: "📋 فهرست وظایف باز" },
-  { command: "done", description: "✅ تکمیل وظیفه با شناسه" },
-  { command: "memory", description: "🧠 ذخیره یادداشت رمزگذاری‌شده" },
-  { command: "memories", description: "🗃️ فهرست یادداشت‌های شخصی" },
-  { command: "forget", description: "🧹 حذف یک یادداشت با شناسه" },
-  { command: "remind", description: "⏰ ساخت یادآوری زمان‌دار" },
-  { command: "reminders", description: "🕒 فهرست یادآوری‌های فعال" },
-  { command: "cancelremind", description: "🚫 لغو یادآوری با شناسه" },
-  { command: "botsettings", description: "⚙️ گزارش فقط‌خواندنی تنظیمات رسمی ربات" },
-  { command: "botinvite", description: "🔗 نمایش لینک رسمی دعوت خصوصی ربات" },
+  { command: "bizstatus", description: "وضعیت اتصال و مجوزهای Business" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
@@ -336,7 +308,7 @@ export function authorizeNativeWidgetQuery(update) {
     typeof data !== "string" ||
     new TextEncoder().encode(data).byteLength < 1 ||
     new TextEncoder().encode(data).byteLength > 64 ||
-    !["profile", "stats", "tools", "privacy", "telegram", "help", "owner", "business"].includes(data)
+    !["profile", "stats", "tools", "privacy", "telegram", "help", "owner", "business", "work"].includes(data)
   ) return null;
   return {
     queryId,
@@ -1937,6 +1909,36 @@ async function handleNativeWidgetQuery(env, update, deps = {}) {
           ],
         }
         : { title: "🔒 دسترسی محدود", lines: ["این بخش فقط برای مالک ربات فعال است."] };
+    } else if (query.action === "work") {
+      if (!message.isOwner) {
+        response = { title: "🔒 دسترسی محدود", lines: ["فضای کار شخصی فقط برای مالک ربات فعال است."] };
+      } else if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+        response = { title: "کارهای شخصی تلگرام", lines: ["ذخیره‌سازی در دسترس نیست؛ هیچ داده‌ای تغییر نکرد."] };
+      } else {
+        const [taskSummary, memorySummary, reminderSummary] = await Promise.all([
+          env.NATIVE_DB.prepare(
+            "SELECT COUNT(*) AS count FROM native_tasks WHERE owner_scope = ? AND status = 'open'",
+          ).bind(OWNER_SCOPE).first(),
+          env.NATIVE_DB.prepare(
+            "SELECT COUNT(*) AS count FROM native_memory_items WHERE owner_scope = ?",
+          ).bind(OWNER_SCOPE).first(),
+          env.NATIVE_DB.prepare(
+            "SELECT COUNT(*) AS count FROM native_reminders WHERE owner_scope = ? AND status = 'pending'",
+          ).bind(OWNER_SCOPE).first(),
+        ]);
+        response = {
+          title: "📌 کارهای شخصی تلگرام",
+          lines: [
+            "وظایف باز: " + Math.max(0, Number(taskSummary?.count || 0)),
+            "یادداشت‌های ذخیره‌شده: " + Math.max(0, Number(memorySummary?.count || 0)),
+            "یادآوری‌های فعال: " + Math.max(0, Number(reminderSummary?.count || 0)),
+            "/task عنوان — ثبت وظیفه · /tasks — مشاهده · /done ID — تکمیل",
+            "/memory متن — ذخیره یادداشت · /memories — مشاهده · /forget ID — حذف",
+            "/remind ISO-8601 | متن — ساخت یادآوری · /reminders — مشاهده · /cancelremind ID — لغو",
+            "این داده‌ها در فضای خصوصی EL_AI ذخیره می‌شوند و با حافظه و وظایف مشترک HUB همگام نیستند.",
+          ],
+        };
+      }
     } else if (query.action === "business") {
       if (!message.isOwner) {
         response = { title: "🔒 دسترسی محدود", lines: ["مرکز Telegram Business فقط در دسترس مالک ربات است."] };
