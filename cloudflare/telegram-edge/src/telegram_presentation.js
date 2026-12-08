@@ -101,7 +101,7 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
       "<table bordered striped><tr><td>۱</td><td><code>/start</code> یا <code>/menu</code></td><td>بازکردن داشبورد</td></tr><tr><td>۲</td><td>یک فرمان از منوی تلگرام انتخاب کن</td><td>دیدن توضیح و قالب ورودی</td></tr><tr><td>۳</td><td>نمونه را با متن خودت جایگزین کن</td><td>ارسال فرمان</td></tr></table>",
       "<h2>🧭 صفحه‌های راهنما</h2>",
       "<p><code>/help public</code> — فرمان‌های عمومی</p><p><code>/help privacy</code> — حریم خصوصی</p>",
-      isOwner ? "<p><code>/help ai</code> — دستیار و هوش مصنوعی</p><p><code>/help work</code> — وظایف، حافظه و یادآوری</p><p><code>/help tools</code> — ابزارهای محاسباتی و نظرسنجی</p>" : "",
+      isOwner ? "<p><code>/help ai</code> — دستیار و هوش مصنوعی</p><p><code>/help work</code> — وظایف، حافظه و یادآوری</p><p><code>/help tools</code> — ابزارهای محاسباتی و نظرسنجی</p><p><code>/help business</code> — دستیار Telegram Business</p>" : "",
       "<h2>🔐 دو سطح دسترسی</h2>",
       "<p>ابزارهای عمومی فقط اطلاعات خودِ فرستنده یا اطلاعات فعلی و عمومی گروه را نشان می‌دهند. فرمان‌های مدیریتی مالک فقط در گفت‌وگوی خصوصی مالک فعال‌اند.</p>",
       "<blockquote>نمایش یک فرمان در رابط کاربری جایگزین کنترل دسترسی سمت سرور نیست؛ هر فرمان حساس در خود Worker نیز بررسی می‌شود.</blockquote>",
