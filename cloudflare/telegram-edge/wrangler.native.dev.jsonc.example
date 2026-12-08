@@ -24,8 +24,6 @@
     "TELEGRAM_RUNTIME_MODE": "native",
     "TELEGRAM_WEBHOOK_URL": "https://mr-siavash-el-ai-edge-dev.mrsiavashirbot.workers.dev/telegram/webhook",
     "ALLOWED_TELEGRAM_USER_ID": "REPLACE_WITH_TEST_OWNER_TELEGRAM_ID",
-    "HUB_API_BASE_URL": "https://REPLACE_WITH_YOUR_HUB_HOST",
-    "HUB_NATIVE_CLIENT_ID": "6f7853ee-5c0e-41c6-9aa4-a1b7b2c65e24",
     "AI_MODEL": "@cf/meta/llama-3.2-3b-instruct"
   },
   "ai": {
