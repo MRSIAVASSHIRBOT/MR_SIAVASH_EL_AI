@@ -42,6 +42,8 @@ class MemoryD1 {
     this.preferenceReads = 0;
     this.modelPreferences = new Map();
     this.memoryItems = [];
+    this.tasks = [];
+    this.reminders = [];
     this.sessions = new Map([["default", { session_id: "default", name: "گفت‌وگوی اصلی", created_at: 0, updated_at: 0 }]]);
     this.activeSessionId = "default";
     this.generationState = new Map();
@@ -99,6 +101,18 @@ class MemoryD1 {
         throw new Error("unexpected query");
       },
       async first() {
+        if (sql.includes("COUNT(*) AS count") && sql.includes("FROM native_tasks")) {
+          const [scope] = this.values;
+          return { count: db.tasks.filter(item => item.owner_scope === scope && item.status === "open").length };
+        }
+        if (sql.includes("COUNT(*) AS count") && sql.includes("FROM native_memory_items")) {
+          const [scope] = this.values;
+          return { count: db.memoryItems.filter(item => item.owner_scope === scope).length };
+        }
+        if (sql.includes("COUNT(*) AS count") && sql.includes("FROM native_reminders")) {
+          const [scope] = this.values;
+          return { count: db.reminders.filter(item => item.owner_scope === scope && item.status === "pending").length };
+        }
         if (sql.includes("FROM native_owner_preferences")) {
           db.preferenceReads += 1;
           const [scope] = this.values;
@@ -321,6 +335,7 @@ test("widget query authorization is limited to the invoking user's own private c
   assert.equal(accepted.chatId, 987654321);
   assert.equal(accepted.action, "profile");
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "business" } }).action, "business");
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "work" } }).action, "work");
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: -1001, type: "supergroup" } } }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: 987654322, type: "private" } } }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "/clear" } }), null);
@@ -383,6 +398,70 @@ test("widget stats never read owner archive for public user with history disable
   assert.ok(answer.lines.some(line => line.includes("/history on")));
 });
 
+test("work widget returns owner-only aggregate counts without revealing stored content", async () => {
+  const db = new MemoryD1();
+  db.tasks.push(
+    { owner_scope: "owner", status: "open", title_ciphertext: "ciphertext-task" },
+    { owner_scope: "owner", status: "done", title_ciphertext: "ciphertext-done" },
+  );
+  db.memoryItems.push({ owner_scope: "owner", content_ciphertext: "ciphertext-private-note" });
+  db.reminders.push(
+    { owner_scope: "owner", status: "pending" },
+    { owner_scope: "owner", status: "sent" },
+  );
+  const replies = [];
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 882,
+    widget_query: {
+      id: "widget-work-1",
+      from: { id: OWNER_ID },
+      chat: { id: OWNER_ID, type: "private" },
+      message_id: 47,
+      data: "work",
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      replies.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "widget_answered");
+  assert.equal(result.action, "work");
+  const payload = JSON.parse(replies[0].params.data);
+  assert.ok(payload.lines.some(line => line.includes("وظایف باز: 1")));
+  assert.ok(payload.lines.some(line => line.includes("یادداشت‌های ذخیره‌شده: 1")));
+  assert.ok(payload.lines.some(line => line.includes("یادآوری‌های فعال: 1")));
+  assert.ok(payload.lines.some(line => line.includes("همگام نیستند")));
+  assert.doesNotMatch(replies[0].params.data, /ciphertext-task|ciphertext-private-note/);
+  assert.ok(Buffer.byteLength(replies[0].params.data, "utf8") <= 1024);
+});
+
+test("non-owner cannot read the private work widget", async () => {
+  const db = new MemoryD1();
+  const replies = [];
+  const result = await handleNativeTelegramUpdate(environment(db), {
+    update_id: 883,
+    widget_query: {
+      id: "widget-work-2",
+      from: { id: 987654321 },
+      chat: { id: 987654321, type: "private" },
+      message_id: 48,
+      data: "work",
+    },
+  }, {
+    telegramMethod: async (_env, method, params) => {
+      replies.push({ method, params });
+      return true;
+    },
+  });
+  assert.equal(result.status, "widget_answered");
+  const payload = JSON.parse(replies[0].params.data);
+  assert.equal(payload.title, "🔒 دسترسی محدود");
+  assert.equal(db.tasks.length, 0);
+  assert.equal(db.memoryItems.length, 0);
+  assert.equal(db.reminders.length, 0);
+});
+
 test("public and owner dashboard widgets fit Telegram limits and keep private shortcuts scoped", async () => {
   for (const isOwner of [false, true]) {
     const html = buildDashboardWidgetHtml(isOwner);
@@ -398,26 +477,27 @@ test("public and owner dashboard widgets fit Telegram limits and keep private sh
     assert.match(html, /MR_SIAVASH_EL_AI/);
     assert.match(html, /data-action="privacy"/);
     assert.match(html, /data-action="help"/);
-    assert.match(html, /✨ خوش آمدی به فضای هوشمندت/);
-    assert.match(html, /💎 Interactive UI/);
+    assert.match(html, /از همین گفت‌وگو شروع کن/);
+    assert.match(html, /پیام عادی بفرست/);
+    assert.doesNotMatch(html, /data-action="stats"|data-action="tools"|data-action="telegram"/);
     assert.match(html, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
     assert.match(html, /prefers-reduced-motion/);
     assert.match(html, /<span class="ico">🛡️<\/span> حریم خصوصی/);
+    assert.equal(html.includes('data-action="work"'), isOwner);
     assert.equal(html.includes('data-action="owner"'), isOwner);
     assert.equal(html.includes('data-action="business"'), isOwner);
     assert.equal(html.includes("/bizassist"), isOwner);
-    assert.equal(html.includes("فضای اختصاصی مالک"), isOwner);
   }
   const publicFallback = buildDashboardFallbackHtml(false);
   const ownerFallback = buildDashboardFallbackHtml(true);
-  assert.match(publicFallback, /ابزارهای عمومی/);
-  assert.match(publicFallback, /🚀 مرکز فرمان هوشمند/);
+  assert.match(publicFallback, /یک پیام عادی بفرست/);
+  assert.match(publicFallback, /<code>\/help<\/code>/);
   assert.match(publicFallback, /<code>\/history on<\/code>/);
-  assert.doesNotMatch(publicFallback, /فضای اختصاصی مالک|<code>\/task<\/code>/);
-  assert.match(ownerFallback, /⚙️ فضای اختصاصی مالک/);
+  assert.doesNotMatch(publicFallback, /کارهای شخصی تلگرام|<code>\/task<\/code>|<code>\/biz<\/code>/);
+  assert.match(ownerFallback, /📌 کارهای شخصی تلگرام/);
   assert.match(ownerFallback, /<code>\/task<\/code>/);
   assert.match(ownerFallback, /<code>\/biz<\/code>/);
-  assert.match(ownerFallback, /<code>\/bizassist on\|off<\/code>/);
+  assert.match(ownerFallback, /با حافظه و وظایف مشترک HUB همگام نیست/);
 });
 
 test("Persian guide pages explain public and owner commands without exposing private help", () => {
@@ -1257,10 +1337,22 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   assert.deepEqual(ownerRegistrations[0].params.scope, { type: "all_private_chats" });
   assert.deepEqual(ownerRegistrations[1].params.scope, { type: "chat", chat_id: OWNER_ID });
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
-  assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "tools_local"));
-  for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizreadmode", "bizstatus", "bizafk", "bizbio", "bizname", "bizsuggest", "bizread", "bizsticker", "bizsummarize", "biztranslate"]) {
+  assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "persona"));
+  assert.deepEqual(publicRegistration[0].params.commands.map(item => item.command), [
+    "start", "menu", "guide", "help", "history", "search", "stop", "status",
+  ]);
+  assert.deepEqual(ownerRegistrations[1].params.commands.map(item => item.command), [
+    "start", "menu", "guide", "help", "history", "search", "stop", "status",
+    "task", "tasks", "memory", "memories", "remind", "reminders",
+    "model", "session", "persona", "intent", "translate", "summarize", "research",
+    "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
+  ]);
+  for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
     assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "Business command must not appear in public menu");
+  }
+  for (const command of ["number", "sticker", "gpinfo", "uchk", "namechk", "tools_local", "calc", "textstats", "jsoncheck", "botsettings", "botinvite", "bizread", "bizsticker", "biztranslate"]) {
+    assert.equal(ownerRegistrations[1].params.commands.some((item) => item.command === command), false, "low-priority command must not crowd the main menu: /" + command);
   }
 });
 
