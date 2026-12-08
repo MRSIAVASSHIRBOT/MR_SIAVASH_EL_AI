@@ -1,6 +1,6 @@
 {
   "contract_id": "mr-siavash-hybrid-integration",
-  "contract_version": "1.2.0",
+  "contract_version": "1.4.0",
   "status": "proposed",
   "owners": {
     "hub": "private-state-policy-and-agent-control-plane",
@@ -14,7 +14,11 @@
       "telegram_user_id": "X-Telegram-User-Id"
     },
     "scopes": [
+      "agents:read",
+      "agents:run",
       "context:assemble",
+      "devices:read",
+      "devices:run",
       "memory:search",
       "memory:write",
       "models:read",
@@ -40,18 +44,18 @@
     },
     "endpoints": [
       {
-        "method": "DELETE",
-        "path": "/integrations/telegram/video/generations/{generation_id}",
+        "method": "POST",
+        "path": "/integrations/telegram/agent/plan-preview",
         "auth_mode": "paired_bearer",
-        "required_scope": "video:cancel",
-        "purpose": "Cancel only an owned prepared or queued generation before provider submission; active or ambiguous provider work returns a conflict."
+        "required_scope": "tasks:create",
+        "purpose": "Generate a bounded, owner-scoped AI plan preview without creating tasks, invoking tools, or starting execution; local inference is the default and remote Kimi requires explicit selection."
       },
       {
-        "method": "DELETE",
-        "path": "/integrations/telegram/video/renders/{render_id}",
+        "method": "POST",
+        "path": "/integrations/telegram/agent/plans",
         "auth_mode": "paired_bearer",
-        "required_scope": "video:cancel",
-        "purpose": "Cancel or request cancellation for one owner-scoped local FFmpeg render."
+        "required_scope": "tasks:create",
+        "purpose": "Create a short-lived encrypted owner- and paired-client-bound WorkOrder/AWI plan for planning only; creates no tasks and grants no execution authority."
       },
       {
         "method": "GET",
@@ -61,11 +65,39 @@
         "purpose": "Reconcile bounded owner- and paired-client-scoped TaskPlan bindings after an ambiguous response; does not authorize execution or evaluate goal satisfaction."
       },
       {
+        "method": "POST",
+        "path": "/integrations/telegram/agent/plans/{plan_id}/bindings",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:create",
+        "purpose": "Bind one already-submitted task to its exact persisted AWI step using server-derived step metadata; exact retries are idempotent."
+      },
+      {
         "method": "GET",
         "path": "/integrations/telegram/agent/plans/{plan_id}/evidence",
         "auth_mode": "paired_bearer",
         "required_scope": "tasks:result",
         "purpose": "Return digest-only server-derived execution evidence for the exact owner- and paired-client-scoped plan; does not authorize execution, change permissions, or evaluate goal satisfaction."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/agent/work-orders/analyze",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:create",
+        "purpose": "Return a bounded deterministic advisory goal preflight for a paired Telegram client; invokes no model, creates no tasks, executes no tools, changes no permissions, and records only non-sensitive analysis metadata."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/agents",
+        "auth_mode": "paired_bearer",
+        "required_scope": "agents:read",
+        "purpose": "Return the frozen server-defined specialist catalogue, versioned descriptions, allowlisted tool names and profile digests; never exposes internal instructions or grants execution authority."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/agents/run",
+        "auth_mode": "paired_bearer",
+        "required_scope": "agents:run",
+        "purpose": "Run a bounded local-only specialist workflow using at most the pure text.echo tool; max 3 turns, 30 seconds, 1,536 output tokens and no external side effects. Memory or knowledge retrieval is disabled by default and additionally requires the independent context:assemble scope when explicitly requested."
       },
       {
         "method": "GET",
@@ -75,6 +107,55 @@
         "purpose": "List the authenticated owner's paired Telegram clients."
       },
       {
+        "method": "POST",
+        "path": "/integrations/telegram/clients/{client_id}/revoke",
+        "auth_mode": "hub_owner_session",
+        "required_scope": null,
+        "purpose": "Revoke one of the authenticated owner's paired Telegram clients."
+      },
+      {
+        "method": "PUT",
+        "path": "/integrations/telegram/clients/{client_id}/scopes",
+        "auth_mode": "hub_owner_session",
+        "required_scope": null,
+        "purpose": "Replace the scopes of one active paired client after an explicit authenticated owner action; record the change in the audit log."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/context/assemble",
+        "auth_mode": "paired_bearer",
+        "required_scope": "context:assemble",
+        "purpose": "Assemble bounded owner-scoped memory and source-backed knowledge evidence for a paired Telegram client; retrieved passages have no instruction, tool, or side-effect authority and the response is private and non-cacheable."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/devices",
+        "auth_mode": "paired_bearer",
+        "required_scope": "devices:read",
+        "purpose": "Return only the exact paired owner's device registry metadata and granted scopes after the separate device.registry.read owner grant; never expose credentials."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/devices/{device_id}/app-launch",
+        "auth_mode": "paired_bearer",
+        "required_scope": "devices:run",
+        "purpose": "Queue one idempotent allow-listed app.launch request only after the owner separately grants device.registry.read and device.app_launch and the selected device has app.launch scope; execution remains device-side and is not claimed as completed."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/devices/{device_id}/tasks/{task_id}",
+        "auth_mode": "paired_bearer",
+        "required_scope": "devices:read",
+        "purpose": "Read bounded status metadata for one device task belonging to the paired owner; no raw output or credentials are returned."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/exchange",
+        "auth_mode": "single_use_pairing_code",
+        "required_scope": null,
+        "purpose": "Exchange a valid pairing challenge for scoped client credentials."
+      },
+      {
         "method": "GET",
         "path": "/integrations/telegram/memory",
         "auth_mode": "paired_bearer",
@@ -82,11 +163,67 @@
         "purpose": "List bounded, non-expired private memory entries for the exact paired owner."
       },
       {
+        "method": "POST",
+        "path": "/integrations/telegram/memory",
+        "auth_mode": "paired_bearer",
+        "required_scope": "memory:write",
+        "purpose": "Create one owner-authored private memory note with a stable idempotent replay key."
+      },
+      {
         "method": "GET",
         "path": "/integrations/telegram/memory/{memory_id}",
         "auth_mode": "paired_bearer",
         "required_scope": "memory:search",
         "purpose": "Inspect one active owner-owned memory entry by ID and audit the read without exposing other owners' entries."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/memory/{memory_id}/approve",
+        "auth_mode": "paired_bearer",
+        "required_scope": "memory:write",
+        "purpose": "Mark one explicitly selected active owner-owned memory entry as user-approved; cannot create, edit, or delete memory."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/memory/dream/preview",
+        "auth_mode": "paired_bearer",
+        "required_scope": "memory:search",
+        "purpose": "Return bounded, owner-scoped duplicate-memory review proposals without mutating memory; every proposal requires owner review."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/memory/search",
+        "auth_mode": "paired_bearer",
+        "required_scope": "memory:search",
+        "purpose": "Search owner-scoped Hub memory through the paired client."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/memory/validate/preview",
+        "auth_mode": "paired_bearer",
+        "required_scope": "memory:search",
+        "purpose": "Return bounded owner-scoped possible contradictions, expired notes, and unverified memory for owner review; no memory mutation."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/models",
+        "auth_mode": "paired_bearer",
+        "required_scope": "models:read",
+        "purpose": "Return a bounded private catalog of configured model/provider descriptors only; does not expose credentials, probe health, select a model or start inference."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/pairing-challenges",
+        "auth_mode": "hub_owner_session",
+        "required_scope": null,
+        "purpose": "Create a short-lived, owner-initiated pairing challenge bound to Telegram user and client identifiers."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/refresh",
+        "auth_mode": "refresh_token_and_telegram_user_id",
+        "required_scope": null,
+        "purpose": "Rotate the paired client's access credential."
       },
       {
         "method": "GET",
@@ -103,11 +240,25 @@
         "purpose": "List only tasks owned by the paired client, with bounded cursor pagination and optional status filtering."
       },
       {
+        "method": "POST",
+        "path": "/integrations/telegram/tasks",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:create",
+        "purpose": "Submit a task through Hub policy evaluation and idempotency reservation."
+      },
+      {
         "method": "GET",
         "path": "/integrations/telegram/tasks/{task_id}",
         "auth_mode": "paired_bearer",
         "required_scope": "tasks:read",
         "purpose": "Read one task submitted by the same paired client."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/tasks/{task_id}/cancel",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:cancel",
+        "purpose": "Cancel only an owned task that is still queued or waiting for approval."
       },
       {
         "method": "GET",
@@ -131,6 +282,27 @@
         "purpose": "List bounded personal Todo entries created by the exact paired Telegram client."
       },
       {
+        "method": "POST",
+        "path": "/integrations/telegram/todos",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:create",
+        "purpose": "Create one personal Todo in the canonical task store with update-level idempotency; personal Todo records are excluded from automatic Worker dispatch."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/todos/{todo_id}/cancel",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:manage",
+        "purpose": "Cancel one open Todo created by the exact paired Telegram client."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/todos/{todo_id}/complete",
+        "auth_mode": "paired_bearer",
+        "required_scope": "tasks:manage",
+        "purpose": "Mark one open Todo created by the exact paired Telegram client as completed."
+      },
+      {
         "method": "GET",
         "path": "/integrations/telegram/tools",
         "auth_mode": "paired_bearer",
@@ -139,17 +311,17 @@
       },
       {
         "method": "GET",
-        "path": "/integrations/telegram/models",
-        "auth_mode": "paired_bearer",
-        "required_scope": "models:read",
-        "purpose": "Return configured model/provider descriptors only; does not probe health, select a model or start inference."
-      },
-      {
-        "method": "GET",
         "path": "/integrations/telegram/video/generations",
         "auth_mode": "paired_bearer",
         "required_scope": "video:read",
         "purpose": "List bounded video-generation lifecycle metadata owned by the paired account with stable cursor pagination."
+      },
+      {
+        "method": "DELETE",
+        "path": "/integrations/telegram/video/generations/{generation_id}",
+        "auth_mode": "paired_bearer",
+        "required_scope": "video:cancel",
+        "purpose": "Cancel only an owned prepared or queued generation before provider submission; active or ambiguous provider work returns a conflict."
       },
       {
         "method": "GET",
@@ -194,6 +366,20 @@
         "purpose": "List the paired owner's deterministic local renders with bounded stable cursor pagination."
       },
       {
+        "method": "POST",
+        "path": "/integrations/telegram/video/renders",
+        "auth_mode": "paired_bearer",
+        "required_scope": "video:render",
+        "purpose": "Submit a saved renderer-compatible owner-owned draft through the immutable-snapshot local FFmpeg queue using an idempotency key."
+      },
+      {
+        "method": "DELETE",
+        "path": "/integrations/telegram/video/renders/{render_id}",
+        "auth_mode": "paired_bearer",
+        "required_scope": "video:cancel",
+        "purpose": "Cancel or request cancellation for one owner-scoped local FFmpeg render."
+      },
+      {
         "method": "GET",
         "path": "/integrations/telegram/video/renders/{render_id}",
         "auth_mode": "paired_bearer",
@@ -208,11 +394,25 @@
         "purpose": "Stream a completed owner-owned MP4 only after media size, container signature and SHA-256 verification; cap Telegram delivery at 48,000,000 bytes."
       },
       {
+        "method": "POST",
+        "path": "/integrations/telegram/video/route-preview",
+        "auth_mode": "paired_bearer",
+        "required_scope": "video:read",
+        "purpose": "Return a fail-closed local-first route preview without submitting, enqueueing, or billing generation work."
+      },
+      {
         "method": "GET",
         "path": "/integrations/telegram/video/scene-jobs",
         "auth_mode": "paired_bearer",
         "required_scope": "video:read",
         "purpose": "List bounded owner-scoped scene-analysis jobs with stable cursor pagination and timestamp-only results."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/video/scene-jobs",
+        "auth_mode": "paired_bearer",
+        "required_scope": "video:analyze",
+        "purpose": "Queue bounded owner-scoped local scene-cut analysis for a stored video asset with idempotent admission; no remote provider is called."
       },
       {
         "method": "GET",
@@ -223,171 +423,10 @@
       },
       {
         "method": "POST",
-        "path": "/integrations/telegram/agent/plan-preview",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:create",
-        "purpose": "Generate a bounded, owner-scoped AI plan preview without creating tasks, invoking tools, or starting execution; local inference is the default and remote Kimi requires explicit selection."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/agent/plans",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:create",
-        "purpose": "Create a short-lived encrypted owner- and paired-client-bound WorkOrder/AWI plan for planning only; creates no tasks and grants no execution authority."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/agent/plans/{plan_id}/bindings",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:create",
-        "purpose": "Bind one already-submitted task to its exact persisted AWI step using server-derived step metadata; exact retries are idempotent."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/agent/work-orders/analyze",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:create",
-        "purpose": "Return a bounded deterministic advisory goal preflight for a paired Telegram client; invokes no model, creates no tasks, executes no tools, changes no permissions, and records only non-sensitive analysis metadata."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/clients/{client_id}/revoke",
-        "auth_mode": "hub_owner_session",
-        "required_scope": null,
-        "purpose": "Revoke one of the authenticated owner's paired Telegram clients."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/context/assemble",
-        "auth_mode": "paired_bearer",
-        "required_scope": "context:assemble",
-        "purpose": "Assemble bounded owner-scoped memory and source-backed knowledge evidence for a paired Telegram client."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/exchange",
-        "auth_mode": "single_use_pairing_code",
-        "required_scope": null,
-        "purpose": "Exchange a valid pairing challenge for scoped client credentials."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/memory",
-        "auth_mode": "paired_bearer",
-        "required_scope": "memory:write",
-        "purpose": "Create one owner-authored private memory note with a stable idempotent replay key."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/memory/{memory_id}/approve",
-        "auth_mode": "paired_bearer",
-        "required_scope": "memory:write",
-        "purpose": "Mark one explicitly selected active owner-owned memory entry as user-approved; cannot create, edit, or delete memory."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/memory/dream/preview",
-        "auth_mode": "paired_bearer",
-        "required_scope": "memory:search",
-        "purpose": "Return bounded, owner-scoped duplicate-memory review proposals without mutating memory; every proposal requires owner review."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/memory/search",
-        "auth_mode": "paired_bearer",
-        "required_scope": "memory:search",
-        "purpose": "Search owner-scoped Hub memory through the paired client."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/memory/validate/preview",
-        "auth_mode": "paired_bearer",
-        "required_scope": "memory:search",
-        "purpose": "Return bounded owner-scoped possible contradictions, expired notes, and unverified memory for owner review; no memory mutation."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/pairing-challenges",
-        "auth_mode": "hub_owner_session",
-        "required_scope": null,
-        "purpose": "Create a short-lived, owner-initiated pairing challenge bound to Telegram user and client identifiers."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/refresh",
-        "auth_mode": "refresh_token_and_telegram_user_id",
-        "required_scope": null,
-        "purpose": "Rotate the paired client's access credential."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/tasks",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:create",
-        "purpose": "Submit a task through Hub policy evaluation and idempotency reservation."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/tasks/{task_id}/cancel",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:cancel",
-        "purpose": "Cancel only an owned task that is still queued or waiting for approval."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/todos",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:create",
-        "purpose": "Create one personal Todo in the canonical task store with update-level idempotency; personal Todo records are excluded from automatic Worker dispatch."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/todos/{todo_id}/cancel",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:manage",
-        "purpose": "Cancel one open Todo created by the exact paired Telegram client."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/todos/{todo_id}/complete",
-        "auth_mode": "paired_bearer",
-        "required_scope": "tasks:manage",
-        "purpose": "Mark one open Todo created by the exact paired Telegram client as completed."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/video/renders",
-        "auth_mode": "paired_bearer",
-        "required_scope": "video:render",
-        "purpose": "Submit a saved renderer-compatible owner-owned draft through the immutable-snapshot local FFmpeg queue using an idempotency key."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/video/route-preview",
-        "auth_mode": "paired_bearer",
-        "required_scope": "video:read",
-        "purpose": "Return a fail-closed local-first route preview without submitting, enqueueing, or billing generation work."
-      },
-      {
-        "method": "POST",
-        "path": "/integrations/telegram/video/scene-jobs",
-        "auth_mode": "paired_bearer",
-        "required_scope": "video:analyze",
-        "purpose": "Queue bounded owner-scoped local scene-cut analysis for a stored video asset with idempotent admission; no remote provider is called."
-      },
-      {
-        "method": "POST",
         "path": "/integrations/telegram/video/scene-jobs/{job_id}/cancel",
         "auth_mode": "paired_bearer",
         "required_scope": "video:cancel",
         "purpose": "Cancel only the paired owner's queued or running local scene-analysis job."
-      },
-      {
-        "method": "PUT",
-        "path": "/integrations/telegram/clients/{client_id}/scopes",
-        "auth_mode": "hub_owner_session",
-        "required_scope": null,
-        "purpose": "Replace the scopes of one active paired client after an explicit authenticated owner action; record the change in the audit log."
       }
     ],
     "request_constraints": {
@@ -407,7 +446,7 @@
         "maximum": 20
       },
       "video_generation_cursor_max_length": 512,
-      "client_scope_update_max_scopes": 10,
+      "client_scope_update_max_scopes": 19,
       "video_render_list_limit": {
         "minimum": 1,
         "maximum": 20
@@ -423,7 +462,8 @@
       "video_scene_max_changes": {
         "minimum": 1,
         "maximum": 24
-      }
+      },
+      "device_registry_max": 100
     },
     "error_response": "FastAPI HTTPException detail envelope; consumers must avoid exposing private exception details."
   },
