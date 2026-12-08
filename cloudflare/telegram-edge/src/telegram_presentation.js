@@ -13,7 +13,7 @@ function safeNumber(value) {
 
 export function buildDashboardWidgetHtml(isOwner = false) {
   const ownerPanel = isOwner
-    ? '<section class="owner"><div class="section-title"><span>⚙️</span><div><b>فضای اختصاصی مالک</b><small>میانبرهای خصوصی مدیریت دستیار</small></div></div><div class="chips"><span>/task</span><span>/tasks</span><span>/memory</span><span>/remind</span><span>/session</span><span>/model</span><span>/persona</span><span>/intent</span></div><button class="owner-action" data-action="owner">بازکردن راهنمای فرمان‌های مالک <span>←</span></button></section>'
+    ? '<section class="owner"><div class="section-title"><span>⚙️</span><div><b>فضای اختصاصی مالک</b><small>میانبرهای خصوصی مدیریت دستیار</small></div></div><div class="chips"><span>/task</span><span>/tasks</span><span>/memory</span><span>/remind</span><span>/session</span><span>/model</span><span>/persona</span><span>/intent</span><span>/biz</span><span>/bizassist</span><span>/bizquick</span></div><button class="owner-action" data-action="owner">بازکردن راهنمای فرمان‌های مالک <span>←</span></button></section>'
     : "";
   return [
     '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>',
@@ -40,6 +40,7 @@ export function buildDashboardWidgetHtml(isOwner = false) {
     '<button class="tile" data-action="privacy"><b><span class="ico">🛡️</span> حریم خصوصی</b><small>مدیریت آرشیو، نگهداری و داده‌های شخصی</small></button>',
     '<button class="tile" data-action="telegram"><b><span class="ico">💬</span> تجربه تلگرام</b><small>منوهای تعاملی، پیام‌های غنی و ابزارهای Inline</small></button>',
     '<button class="tile" data-action="help"><b><span class="ico">🧭</span> راهنمای هوشمند</b><small>آموزش قدم‌به‌قدم فرمان‌ها همراه با مثال کاربردی</small></button>',
+    ...(isOwner ? ['<button class="tile" data-action="business"><b><span class="ico">🏢</span> دستیار Business</b><small>پیشنهاد پاسخ فارسی، پاسخ‌های آماده و کنترل حساب متصل</small></button>'] : []),
     '</section>',
     ownerPanel,
     '<section class="result" id="result" aria-live="polite"><h2 id="title">اطلاعات</h2><div id="body"></div></section>',
@@ -72,6 +73,8 @@ export function buildDashboardFallbackHtml(isOwner = false) {
   if (isOwner) {
     sections.push(
       "<h2>⚙️ فضای اختصاصی مالک</h2>",
+      "<h2>🏢 دستیار Telegram Business</h2>",
+      "<p><code>/biz</code> — پنل کنترل Business</p><p><code>/bizassist on|off</code> — پیشنهاد سه پاسخ فارسی با انتخاب دستی قبل از ارسال</p><p><code>/bizquick add KEY | TEXT</code> و <code>/bizquick del KEY</code> — مدیریت حداکثر ۲۰ پاسخ آماده</p><p><code>/bizreadmode on|off</code> — خواندن خودکار پیام‌های جدید با مجوز read</p><p><code>/bizstatus</code> — وضعیت اتصال و مجوزهای زنده</p><p>روی پیام مشتری Reply کن: <code>/bizsuggest</code> برای پیش‌نویس هوشمند، <code>/bizquick KEY</code> برای پاسخ آماده، <code>/bizread</code> برای خوانده‌شدن یا <code>/bizsticker</code> برای بازفرستادن استیکر موجود.</p>
       "<p><code>/task</code>، <code>/tasks</code> و <code>/done ID</code> — مدیریت وظایف</p><p><code>/memory</code>، <code>/memories</code> و <code>/forget ID</code> — یادداشت‌های رمزگذاری‌شده</p><p><code>/remind</code>، <code>/reminders</code> و <code>/cancelremind ID</code> — یادآوری‌ها</p>",
       "<p><code>/model</code> و <code>/session</code> — مدل و نشست گفت‌وگو</p><p><code>/persona</code> — سبک پاسخ‌گویی خصوصی مالک (balanced، concise، technical)</p><p><code>/intent</code> — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
       "<p><code>/translate</code>، <code>/summarize</code> و <code>/research</code> — ابزارهای متن و پژوهش</p><p><code>/tools_local</code>، <code>/calc</code>، <code>/textstats</code> و <code>/jsoncheck</code> — ابزارهای مجاز</p><p><code>/poll</code> و <code>/quiz</code> — نظرسنجی و آزمون خصوصی</p>",
@@ -89,8 +92,8 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
   const aliases = { general: "public", account: "public", security: "privacy", owner: "ai", tasks: "work", productivity: "work" };
   let selected = typeof page === "string" ? page.trim().toLowerCase() : "start";
   selected = aliases[selected] || selected;
-  if (!["start", "public", "privacy", "ai", "work", "tools"].includes(selected)) selected = "start";
-  if (!isOwner && ["ai", "work", "tools"].includes(selected)) selected = "public";
+  if (!["start", "public", "privacy", "ai", "work", "tools", "business"].includes(selected)) selected = "start";
+  if (!isOwner && ["ai", "work", "tools", "business"].includes(selected)) selected = "public";
   const content = {
     start: [
       "<p>این راهنما برای استفاده سریع و درست از ربات نوشته شده است. هر فرمان با علامت <code>/</code> شروع می‌شود.</p>",
@@ -156,6 +159,28 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
       "<p><code>/cancelremind REMINDER_ID</code> — لغو یادآوری فعال با شناسه ۸ رقمی.</p>",
       "<blockquote>وظایف، حافظه و یادآوری‌های این بخش فقط در فضای خصوصی مالک هستند.</blockquote>",
     ],
+    business: [
+      "<h2>🏢 مرکز کنترل Telegram Business</h2>",
+      "<p><code>/biz</code> — پنل تعاملی تنظیمات Business و وضعیت قابلیت‌ها.</p>",
+      "<h2>🧠 پیشنهاد هوشمند پاسخ فارسی</h2>",
+      "<p><code>/bizassist on</code> — برای پیام‌های جدید مشتری، سه پیش‌نویس فارسی (دوستانه، رسمی و کوتاه) تولید می‌کند. متن مشتری برای تولید پیشنهاد به Workers AI ارسال می‌شود؛ پاسخ فقط پس از انتخاب دکمه توسط مالک و تأیید مجدد مجوز <code>can_reply</code> به مشتری ارسال می‌شود. هیچ ارسال خودکاری در این حالت انجام نمی‌شود.</p>",
+      "<p><code>/bizassist off</code> — خاموش‌کردن پیشنهاد هوشمند. پیش‌فرض خاموش است.</p>",
+      "<h2>⚡ پاسخ‌های آماده</h2>",
+      "<p><code>/bizquick add thanks | از پیام شما سپاسگزاریم.</code> — ذخیره پاسخ رمزگذاری‌شده با کلید کوتاه. حداکثر ۲۰ مورد.</p>",
+      "<p><code>/bizquick</code> — فهرست پاسخ‌ها. <code>/bizquick del thanks</code> — حذف یک مورد.</p>",
+      "<p>در حساب Business روی پیام مشتری Reply کن و <code>/bizquick thanks</code> بفرست؛ پاسخ به همان پیام متصل خواهد بود.</p>",
+      "<h2>📬 مدیریت پیام</h2>",
+      "<p><code>/bizreadmode on</code> — علامت‌گذاری پیام‌های ورودی جدید به‌عنوان خوانده‌شده، فقط با مجوز <code>can_read_messages</code>. <code>/bizreadmode off</code> برای توقف.</p>",
+      "<p>روی یک پیام مشتری Reply کن و <code>/bizread</code> بفرست تا همان پیام خوانده‌شده علامت بخورد.</p>",
+      "<h2>🎨 استیکر</h2>",
+      "<p><code>/bizsticker</code> روی پیام استیکر موجود، همان استیکر را از حساب Business در همان گفتگو دوباره می‌فرستد. تبدیل هر متن یا تصویر به فایل استیکر WEBP واقعی هنوز جزو این نسخه نیست.</p>",
+      "<h2>⚙️ اتصال و پروفایل</h2>",
+      "<p><code>/bizstatus</code> — آخرین اتصال و مجوزهای ثبت‌شده.</p>",
+      "<p><code>/bizafk set متن</code>، <code>/bizafk on</code> و <code>/bizafk off</code> — پاسخ‌گوی ساده غیبت با محدودیت چهار ساعت برای هر مخاطب. در حالت AI روشن، پاسخ‌گوی غیبت اجرا نمی‌شود تا دو پاسخ به یک پیام ارسال نشود.</p>",
+      "<p><code>/bizbio متن</code> و <code>/bizname نام | نام خانوادگی</code> — ویرایش پروفایل Business فقط با مجوز زندهٔ متناظر.</p>",
+      "<blockquote>پیام مشتری به حافظه مالک، ابزارها، فرمان‌های خصوصی یا گفتگوهای EL_AI راه پیدا نمی‌کند. قابلیت‌های Business فقط با مجوز زنده همان اتصال انجام می‌شوند.</blockquote>",
+      "<footer>تنظیمات ذخیره‌شده رمزگذاری می‌شوند. پیشنهاد AI پیش‌فرض خاموش است و هر ارسال به انتخاب مالک نیاز دارد.</footer>",
+    ],
     tools: [
       "<h2>🧰 فهرست ابزارها</h2>",
       "<p><code>/tools_local</code> — فهرست ابزارهای ثبت‌شده، اثر و محدودیت هر کدام را نشان می‌دهد. نام قدیمی <code>/tools-local</code> نیز همچنان پذیرفته می‌شود.</p>",
@@ -180,6 +205,7 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
     ai: "🧠 دستیار و هوش مصنوعی",
     work: "📋 وظایف، حافظه و یادآوری",
     tools: "🧮 ابزارها و آزمون",
+    business: "🏢 دستیار Telegram Business",
   }[selected];
   const intro = {
     start: "🚀 از این صفحه شروع کن؛ مسیر استفاده از ربات در چند قدم ساده توضیح داده شده است.",
@@ -188,6 +214,7 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
     ai: "🧠 تنظیمات مدل و ابزارهای گفت‌وگوی هوشمند، فقط در محدوده مجاز مالک.",
     work: "📌 مدیریت وظایف، یادداشت‌های خصوصی و یادآوری‌های زمان‌دار.",
     tools: "🧰 ابزارهای قطعی و پژوهش محدود؛ همراه با ورودی نمونه و محدودیت‌ها.",
+    business: "🏢 پاسخ‌گویی هوشمند و کنترل‌شده از طریق اتصال رسمی Telegram Business.",
   }[selected];
   return [
     "<h1>📚 راهنمای MR_SIAVASH_EL_AI</h1>",
