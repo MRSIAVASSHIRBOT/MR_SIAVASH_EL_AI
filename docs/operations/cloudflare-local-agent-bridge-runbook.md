@@ -218,8 +218,18 @@ The Telegram client must separately receive `devices:read` and/or `devices:run` 
 The device must be paired directly with HUB before Telegram can target it. In the EL_AGENT repository, run its documented `device-id` command to get that installation's stable ID. Create a challenge against the local HUB from the owner's authenticated session. Keep the owner token in the PowerShell process environment; do not put it in a file, command history, repository, or chat transcript:
 
 ~~~powershell
-$env:MRHUB_OWNER_TOKEN = Read-Host -AsSecureString | ConvertFrom-SecureString
-# In a secured local session, obtain the bearer token from the owner's approved secret store.
+# Run in the EL_AGENT repository; copy only the device UUID from this output.
+.\\.venv\\Scripts\\el-agent.exe device-id
+
+# Enter the owner's bearer token through hidden input; it is not echoed or saved to the repo.
+$secureToken = Read-Host "HUB owner token" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+try {
+  $env:MRHUB_OWNER_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+}
+
 $HubUrl = "http://127.0.0.1:8000"
 $DeviceId = "PASTE_DEVICE_UUID_FROM_EL_AGENT_DEVICE_ID"
 $Payload = @{
@@ -230,6 +240,14 @@ $Payload = @{
   scopes = @("device.heartbeat", "app.launch")
 } | ConvertTo-Json
 $Challenge = Invoke-RestMethod -Uri "$HubUrl/devices/pairing-challenges" -Method Post -Headers @{ Authorization = "Bearer $env:MRHUB_OWNER_TOKEN" } -ContentType "application/json" -Body $Payload
+Write-Host "One-time device pairing code: $($Challenge.pairing_code)"
+
+# In the same local Windows account, run this and enter the one-time code at the hidden prompt.
+.\\.venv\\Scripts\\el-agent.exe pair --hub-url $HubUrl
+.\\.venv\\Scripts\\el-agent.exe hub-status
+
+Remove-Item Env:MRHUB_OWNER_TOKEN
+Remove-Variable secureToken, ptr, Challenge, Payload
 ~~~
 
 Use the returned one-time code only with the matching EL_AGENT installation's `pair` command. The sample intentionally omits `screen.capture`; add that capability and scope only after a separate review because each screenshot task requires explicit owner confirmation. Android pairing is performed in the Android companion's own pairing flow; its execution remains foreground-only and requires a separate on-device approval tap.
