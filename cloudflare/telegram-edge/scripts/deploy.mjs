@@ -14,6 +14,8 @@ const expectedBindings = [
   ["AI", "ai"],
   ["AI_MODEL", "plain_text"],
   ["ALLOWED_TELEGRAM_USER_ID", "plain_text"],
+  ["HUB_API_BASE_URL", "plain_text"],
+  ["HUB_NATIVE_CLIENT_ID", "plain_text"],
   ["BRIDGE_SHARED_SECRET", "secret_text"],
   ["DB", "d1"],
   ["NATIVE_DB", "d1"],
@@ -25,6 +27,10 @@ const expectedBindings = [
   ["TELEGRAM_WEBHOOK_URL", "plain_text"],
   ["WEBHOOK_SETUP_SECRET", "secret_text"],
 ];
+const legacyExpectedBindings = expectedBindings.filter(([name]) =>
+  name !== "HUB_API_BASE_URL" && name !== "HUB_NATIVE_CLIENT_ID"
+);
+const expectedBindingInventories = [expectedBindings, legacyExpectedBindings];
 const keepBindingTypes = ["ai", "d1", "plain_text", "secret_text"];
 
 if (!accountId || !/^[a-f0-9]{32}$/i.test(accountId)) {
@@ -60,7 +66,7 @@ async function api(method, path, body) {
 function bindingInventory(bindings) {
   return (bindings || []).map(({ name, type }) => [name, type].join(":")).sort();
 }
-function assertBindings(bindings, label, expectedInventories = [expectedBindings]) {
+function assertBindings(bindings, label, expectedInventories = expectedBindingInventories) {
   const actual = bindingInventory(bindings);
   const matches = expectedInventories.some((expectedPairs) => {
     const expected = expectedPairs.map(([name, type]) => `${name}:${type}`).sort();
@@ -81,7 +87,13 @@ function activeVersion(deployments) {
 
 const settingsBefore = await api("GET", `${basePath}/settings`);
 const preBusinessBindings = expectedBindings.filter(([name]) => name !== "TELEGRAM_BUSINESS_UPDATES_ENABLED");
-assertBindings(settingsBefore.bindings, "Pre-deploy check", [preBusinessBindings, expectedBindings]);
+const legacyPreBusinessBindings = legacyExpectedBindings.filter(([name]) => name !== "TELEGRAM_BUSINESS_UPDATES_ENABLED");
+assertBindings(settingsBefore.bindings, "Pre-deploy check", [
+  preBusinessBindings,
+  legacyPreBusinessBindings,
+  expectedBindings,
+  legacyExpectedBindings,
+]);
 const observabilityBefore = JSON.stringify(settingsBefore.observability || null);
 
 // File-bridge routes select the durable output receipt columns. Never upload
@@ -143,7 +155,35 @@ for (const tableName of businessTables) {
   );
   assertNativeBusinessTable(tableName, columns);
 }
-console.log("Native Business migration 0010 applied and verified on NATIVE_DB; the pre-migration time-travel bookmark was captured.");
+const hubCredentialMigrationSql = readFileSync(resolve("native-migrations/0011_native_hub_credentials.sql"), "utf8");
+if (!hubCredentialMigrationSql.trim()) throw new Error("Native HUB credential migration is empty.");
+const hubCredentialMigrationResult = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${nativeDatabaseId}/query`,
+  { sql: hubCredentialMigrationSql },
+);
+if (!Array.isArray(hubCredentialMigrationResult) || hubCredentialMigrationResult.some((statement) => statement?.success !== true)) {
+  throw new Error("Native HUB credential migration did not complete successfully; Worker deployment stopped safely.");
+}
+const hubCredentialSchema = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${nativeDatabaseId}/query`,
+  { sql: "PRAGMA table_info(native_hub_credentials)" },
+);
+if (
+  !Array.isArray(hubCredentialSchema) ||
+  hubCredentialSchema.length !== 1 ||
+  hubCredentialSchema[0]?.success !== true ||
+  !Array.isArray(hubCredentialSchema[0]?.results)
+) {
+  throw new Error("Native HUB credential schema read-back failed; Worker deployment stopped safely.");
+}
+const hubCredentialColumns = new Set(hubCredentialSchema[0].results.map((row) => row?.name));
+const requiredHubCredentialColumns = ["credential_id", "ciphertext", "generation", "updated_at"];
+if (requiredHubCredentialColumns.some((column) => !hubCredentialColumns.has(column))) {
+  throw new Error("Native HUB credential table is incomplete; Worker deployment stopped safely.");
+}
+console.log("Native Business migration 0010 and HUB credential migration 0011 applied and verified on NATIVE_DB; the pre-migration time-travel bookmark was captured.");
 
 const schedulesBefore = await api("GET", `${basePath}/schedules`);
 const cronBefore = (schedulesBefore.schedules || []).map((item) => item.cron).sort();
