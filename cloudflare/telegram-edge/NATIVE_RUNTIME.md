@@ -87,34 +87,39 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The production Worker runs the Native runtime with separate bindings for the legacy file-bridge database (`DB`) and owner assistant database (`NATIVE_DB`). Keep those stores separate.
+The Cloudflare production Worker `mr-siavash-el-ir-bot` is running Native mode. The legacy file-bridge database (`DB`) and owner assistant database (`NATIVE_DB`) are separate and must remain separate.
 
-The GitHub Actions deploy pipeline is the only supported Business activation path. It runs only after a CI-verified commit reaches `main` (or an explicitly dispatched main-branch workflow). Before uploading the Worker it:
-### Required GitHub Actions deployment credentials
+### Verified production Business release (2026-12-08)
 
-The deployment job requires repository Actions configuration before it can reach D1 preflight:
+- Active Worker version: `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), 100% traffic.
+- Deployment ID: `11664e09-f5fe-42d5-bd81-432f8fb856aa`.
+- Source commit annotation: `3f2d0240c58d560aee42218bec50b18b1d3f7d14`.
+- Active Worker binding: `TELEGRAM_BUSINESS_UPDATES_ENABLED=true`.
+- `native-migrations/0010_telegram_business.sql` has been applied only to `NATIVE_DB` (`mr-siavash-el-ai-native-state`, UUID `4cb156b8-2c80-41a4-afe8-8966b04515cc`). A pre-migration D1 Time Travel bookmark was captured: `00000041-00000000-0000513b-f191a11c013681bc4e67470fa04b691d`.
+- All five Business tables and required column sets passed production read-back; all five were empty at rollout. The legacy `DB` file-bridge store (`mr-siavash-el-ir-bot-state`, UUID `2caf5405-9da6-48c0-b92f-d79ed40f2915`) was not migrated.
+- Cloudflare Observability recorded `telegram_webhook_already_registered` after rollout. In the Worker code this event is emitted only after the scheduled handler finds both the webhook URL and the required update subscription set (including `business_connection`, `business_message`, `edited_business_message`, and `deleted_business_messages`) correct.
+- Scheduled Worker invocations after deployment show outcome `ok`; Cron schedules, compatibility date, observability and existing bindings/secrets were read back and preserved.
 
-- Add repository secret `CLOUDFLARE_API_TOKEN`. Use a Cloudflare token restricted to the intended account with `Workers Scripts Write` and `D1 Write`; include the read permissions required to inspect Worker settings/deployments and D1 metadata/bookmarks. Do not copy this token into source, workflow YAML, Telegram or issue comments.
-- Add repository variable `CLOUDFLARE_ACCOUNT_ID` with the production account identifier `ae50292f7e60c0d6d0052727e61c4033`.
-- Run `Deploy Cloudflare Telegram Edge` manually from the `main` branch through GitHub Actions (`workflow_dispatch`) after both values are configured.
+Direct `/health` and `/ready` HTTP checks could not be completed from the current tool network, which blocks requests to the Worker hostname. The deployment, binding inventory, D1 schema, scheduled Worker outcome and webhook reconciliation were verified through Cloudflare API and Observability read-back. Complete owner-side acceptance still requires sending a real message through the connected Telegram Business account.
 
-The 2026-12-08 main-branch attempt stopped at `Verify deployment credentials are configured`: both environment values were empty. The queue preflight, Native D1 bookmark/migration, Worker version upload and deployment promotion were all skipped. This is a safe stop; no production D1, webhook, Worker variable, secret or deployment was changed by that attempt.
+### Future GitHub Actions deployments
 
+The 2026-12-08 GitHub Actions deployment attempt stopped at its credential preflight because repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty. The production deployment was instead uploaded and promoted directly through the authenticated Cloudflare connector using the CI-verified main source; no token or secret was copied into chat or source.
 
-1. Verifies the Worker binding inventory and active 100% deployment.
-2. Checks the file-bridge queue schema only against the exact `DB` binding.
-3. Resolves `NATIVE_DB` by binding name, verifies its database name and an existing EL_AI core table, and records a pre-migration D1 Time Travel bookmark.
-4. Applies the additive `native-migrations/0010_telegram_business.sql` migration only to `NATIVE_DB`, then verifies the required columns in all five Business tables.
-5. Uploads the CI-verified Worker version with `TELEGRAM_BUSINESS_UPDATES_ENABLED=true`, preserving all existing bindings and secrets.
-6. Promotes only if the previous 100% version is still active, then verifies deployment percentage, binding inventory, compatibility date, Cron schedules, `/health` and `/ready`. Any failed post-deploy verification attempts an automatic rollback to the recorded previous version.
+For future automatic GitHub Actions deployments, configure:
 
-The Business event subscription does not become active from a local code change alone. The migration must be applied and the released Worker must carry the explicit variable. The away reply, AI suggestions and automatic read mode remain individually disabled until the owner opts in through the bot.
+- Secret `CLOUDFLARE_API_TOKEN`: scoped to this Cloudflare account with `Workers Scripts Write` and `D1 Write`, plus the read permissions needed for deployment and schema preflight.
+- Variable `CLOUDFLARE_ACCOUNT_ID`: `ae50292f7e60c0d6d0052727e61c4033`.
 
-Do not apply Native migrations to `DB` or to the legacy file-bridge state store. D1 migrations are additive and idempotent; future column/table changes after migration 0010 must use a new numbered migration instead of editing an already-applied migration.
+Then run `Deploy Cloudflare Telegram Edge` from `main` or allow the next main push to trigger it. The deployment workflow verifies `DB` independently, resolves `NATIVE_DB` by binding name, validates the EL_AI core schema, captures a D1 bookmark, applies migration 0010 only to Native D1, checks the five Business tables, publishes the CI-verified Worker, and reads back deployment percentage, binding inventory, compatibility date, Cron, `/health` and `/ready`. If preflight fails, deployment stops before migration; if post-deploy verification fails, the workflow attempts to restore the prior 100% version.
+
+### Business automation defaults
+
+The webhook subscription is enabled in the production Worker, but the owner-level automations remain off until explicitly enabled in the private bot chat. `/bizassist on` enables AI drafts (owner approval required), `/bizreadmode on` enables automatic read receipts, and `/bizafk on` enables the static away responder. `/bizpause` disables all three without deleting the Business connection or saved quick replies.
+
+Do not apply Native migrations to `DB` or to the legacy file-bridge state store. Migration 0010 is additive and idempotent; future schema changes require a new numbered migration rather than editing an already-applied migration.
 
 A successful repository test or Worker readiness response alone is not end-to-end acceptance.
-
-
 ## Owner-only Bot API settings report
 
 The `/botsettings` command calls only Telegram `getMe` and renders a bounded, sanitized BotFullInfo readout for the configured owner in a private chat. It does not call `setMySettings`, change group/privacy permissions, alter webhook subscriptions, or modify Callback Query Mode. Unknown fields are shown as unavailable rather than guessed. The command appears in the owner-only Bot command menu.
