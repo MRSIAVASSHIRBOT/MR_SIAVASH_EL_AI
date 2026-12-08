@@ -12,9 +12,7 @@ function safeNumber(value) {
 }
 
 export function buildDashboardWidgetHtml(isOwner = false) {
-  const ownerPanel = isOwner
-    ? '<section class="owner"><div class="section-title"><span>⚙️</span><div><b>فضای اختصاصی مالک</b><small>میانبرهای خصوصی مدیریت دستیار</small></div></div><div class="chips"><span>/task</span><span>/tasks</span><span>/memory</span><span>/remind</span><span>/session</span><span>/model</span><span>/persona</span><span>/intent</span><span>/biz</span><span>/bizassist</span><span>/bizquick</span></div><button class="owner-action" data-action="owner">بازکردن راهنمای فرمان‌های مالک <span>←</span></button></section>'
-    : "";
+  const ownerPanel = "";
   return [
     '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>',
     ':root{color-scheme:dark;--bg:var(--tg-theme-bg-color,#0c121b);--text:var(--tg-theme-text-color,#f3f6fb);--muted:var(--tg-theme-hint-color,#9ba9b7);--line:rgba(255,255,255,.1);--a:#65d5ca;--b:#80a9ff;--c:#b69bff}',
@@ -30,17 +28,18 @@ export function buildDashboardWidgetHtml(isOwner = false) {
     '.result{display:none;margin-top:12px;padding:12px;border:1px solid rgba(128,169,255,.28);background:rgba(48,85,119,.18);border-radius:15px;overflow-wrap:anywhere}.result.show{display:block}.result h2{font-size:13px;margin:0 0 7px}.result p{margin:5px 0;font-size:11px}.actions{display:flex;gap:8px;margin-top:10px}.actions button{min-height:36px;flex:1;text-align:center;padding:6px;background:rgba(101,213,202,.1);border:1px solid rgba(101,213,202,.22);color:var(--text);border-radius:11px;font:inherit;font-size:10px}',
     '.foot{margin:14px 2px 1px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:9px}.state{color:#8be2d5}.tile:focus-visible,button:focus-visible{outline:2px solid #8be2d5;outline-offset:3px}@media(min-width:560px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.shell{padding:19px}.hero{padding:19px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}',
     '</style><body><main class="shell">',
-    '<header class="head"><div class="logo">EL✦</div><div><h1>MR_SIAVASH_EL_AI</h1><div class="sub">✨ دستیار شخصی · مرکز فرمان هوشمند ✨</div></div><span class="version">🚀 BOT API 10.5</span></header>',
-    '<section class="hero"><b>✨ خوش آمدی به فضای هوشمندت!</b><p>یک تجربه یکپارچه برای گفت‌وگو، مدیریت کارها، دسترسی به ابزارها و کنترل داده‌های شخصی. هر بخش را انتخاب کن تا جزئیاتش را ببینی.</p><div class="quick"><span>🤖 AI Assistant</span><span>🛡️ Privacy First</span><span>⚡ Smart Tools</span><span>💎 Interactive UI</span></div></section>',
-    '<div class="section-title"><span>🧭</span><div><b>دنیای امکانات</b><small>هر کارت یک مسیر مستقل است؛ لمس کن و وارد جزئیات شو</small></div></div>',
+    '<header class="head"><div class="logo">EL✦</div><div><h1>MR_SIAVASH_EL_AI</h1><div class="sub">دستیار گفت‌وگومحور و رابط تلگرامی اکوسیستم</div></div><span class="version">🚀 BOT API 10.5</span></header>',
+    '<section class="hero"><b>از همین گفت‌وگو شروع کن</b><p>برای صحبت با دستیار، یک پیام عادی بفرست؛ لازم نیست فرمان‌ها را حفظ کنی. راهنمای استفاده و حریم خصوصی همیشه در دسترس‌اند.</p><div class="quick"><span>گفت‌وگوی مستقیم</span><span>راهنمای روشن</span><span>کنترل حریم خصوصی</span></div></section>',
+    '<div class="section-title"><span>🧭</span><div><b>مسیرهای اصلی</b><small>ابزارهای کمکی در راهنمای /help قرار دارند</small></div></div>',
     '<section class="grid">',
-    '<button class="tile" data-action="profile"><b><span class="ico">🪪</span> پروفایل من</b><small>نمایه حساب، شناسه و اطلاعات قابل مشاهده</small></button>',
-    '<button class="tile" data-action="stats"><b><span class="ico">📈</span> آمار و گزارش‌ها</b><small>نمای کلی فعالیت و آمار گفت‌وگوی همین حساب</small></button>',
-    '<button class="tile" data-action="tools"><b><span class="ico">🧰</span> جعبه‌ابزار هوشمند</b><small>ابزارهای تلگرام، متن، محاسبه و قابلیت‌های مجاز</small></button>',
-    '<button class="tile" data-action="privacy"><b><span class="ico">🛡️</span> حریم خصوصی</b><small>مدیریت آرشیو، نگهداری و داده‌های شخصی</small></button>',
-    '<button class="tile" data-action="telegram"><b><span class="ico">💬</span> تجربه تلگرام</b><small>منوهای تعاملی، پیام‌های غنی و ابزارهای Inline</small></button>',
-    '<button class="tile" data-action="help"><b><span class="ico">🧭</span> راهنمای هوشمند</b><small>آموزش قدم‌به‌قدم فرمان‌ها همراه با مثال کاربردی</small></button>',
-    ...(isOwner ? ['<button class="tile" data-action="business"><b><span class="ico">🏢</span> دستیار Business</b><small>پیشنهاد پاسخ فارسی، پاسخ‌های آماده و کنترل حساب متصل</small></button>'] : []),
+    '<button class="tile" data-action="help"><b><span class="ico">💬</span> شروع و راهنما</b><small>گفت‌وگو با دستیار و راهنمای کاربردی /help</small></button>',
+    '<button class="tile" data-action="privacy"><b><span class="ico">🛡️</span> حریم خصوصی</b><small>کنترل آرشیو شخصی و شیوه نگهداری داده‌ها</small></button>',
+    '<button class="tile" data-action="profile"><b><span class="ico">👤</span> حساب من</b><small>نمایش اطلاعات قابل مشاهده حساب تلگرام</small></button>',
+    ...(isOwner ? [
+      '<button class="tile" data-action="work"><b><span class="ico">📌</span> کارهای شخصی</b><small>نمای وظایف، یادداشت‌ها و یادآوری‌های تلگرام</small></button>',
+      '<button class="tile" data-action="owner"><b><span class="ico">⚙️</span> تنظیمات دستیار</b><small>مدل، نشست‌ها، سبک پاسخ و تحلیل هدف</small></button>',
+      '<button class="tile" data-action="business"><b><span class="ico">🏢</span> دستیار Business</b><small>ماژول اختیاری پاسخ‌گویی به مشتریان</small></button>',
+    ] : []),
     '</section>',
     ownerPanel,
     '<section class="result" id="result" aria-live="polite"><h2 id="title">اطلاعات</h2><div id="body"></div></section>',
@@ -59,33 +58,25 @@ export function buildDashboardWidgetHtml(isOwner = false) {
 export function buildDashboardFallbackHtml(isOwner = false) {
   const sections = [
     "<h1>✨ MR_SIAVASH_EL_AI</h1>",
-    "<blockquote>🚀 مرکز فرمان هوشمند · دستیار شخصی تو در تلگرام</blockquote>",
-    "<p>برای شروع یک بخش را انتخاب کن یا فرمان موردنظرت را از منوی پایین صفحه چت اجرا کن.</p>",
-    "<h2>👤 حساب و گزارش‌ها</h2>",
-    "<p><code>/me</code> و <code>/user</code> — پروفایل حساب فعلی</p><p><code>/stats</code> — گزارش فعالیت گفت‌وگوی خودت</p>",
-    "<h2>🧰 ابزارهای عمومی</h2>",
-    "<p><code>/search</code> — جست‌وجو در آرشیو شخصیِ فعال‌شده</p><p><code>/gpinfo</code> — آمار گروه با مجوز مدیریتی</p><p><code>/uchk</code> و <code>/namechk</code> — اطلاعات عمومی گروه یا کانال</p><p><code>/number</code> — بررسی قالب بین‌المللی شماره</p><p><code>/sticker</code> — مشخصات استیکر ارسالی</p>",
-    "<h2>🔐 کنترل حریم خصوصی</h2>",
-    "<p><code>/history on</code> — فعال‌کردن اختیاری آرشیو</p><p><code>/history off</code> — خاموش‌کردن و حذف آرشیو</p><p><code>/history clear</code> — پاک‌کردن آرشیو بدون تغییر تنظیم</p>",
-    "<h2>💬 گفت‌وگو و وضعیت</h2>",
-    "<p>پیام عادی — گفت‌وگو با دستیار هوشمند</p><p><code>/stop</code> — توقف پاسخ در حال تولید</p><p><code>/status</code> — بررسی وضعیت سرویس</p><p><code>/guide</code> — راهنمای شروع و استفاده</p>",
+    "<blockquote>دستیار گفت‌وگومحور و رابط تلگرامی اکوسیستم</blockquote>",
+    "<p>برای شروع، یک پیام عادی بفرست. لازم نیست فرمانی بلد باشی؛ برای دیدن راهنما <code>/help</code> را اجرا کن.</p>",
+    "<h2>🔐 حریم خصوصی</h2>",
+    "<p><code>/history</code> — مشاهده وضعیت آرشیو شخصی</p><p><code>/history on</code> — فعال‌سازی اختیاری ذخیره تاریخچه</p><p><code>/history off</code> — خاموش‌کردن و حذف آرشیو</p>",
+    "<h2>🧭 راهنمای عمومی</h2>",
+    "<p><code>/help</code> — فرمان‌ها و مثال‌ها</p><p><code>/status</code> — وضعیت سرویس</p><p><code>/stop</code> — توقف پاسخ در حال تولید</p>",
   ];
   if (isOwner) {
     sections.push(
-      "<h2>⚙️ فضای اختصاصی مالک</h2>",
+      "<h2>📌 کارهای شخصی تلگرام</h2>",
+      "<p><code>/task</code>، <code>/tasks</code> و <code>/done ID</code> — وظایف</p><p><code>/memory</code>، <code>/memories</code> و <code>/forget ID</code> — یادداشت‌ها</p><p><code>/remind</code>، <code>/reminders</code> و <code>/cancelremind ID</code> — یادآوری‌ها</p>",
+      "<blockquote>این داده‌ها در فضای خصوصی EL_AI ذخیره می‌شوند و با حافظه و وظایف مشترک HUB همگام نیستند.</blockquote>",
+      "<h2>🧠 تنظیمات دستیار</h2>",
+      "<p><code>/model</code>، <code>/session</code> و <code>/persona</code> — تنظیم گفت‌وگو</p><p><code>/intent</code> — تحلیل هدف و پیش‌نمایش، بدون اجرا</p><p><code>/translate</code>، <code>/summarize</code> و <code>/research</code> — ابزارهای متنی</p>",
       "<h2>🏢 دستیار Telegram Business</h2>",
-      "<p><code>/biz</code> — پنل کنترل Business</p><p><code>/bizassist on|off</code> — پیشنهاد سه پاسخ فارسی با انتخاب دستی قبل از ارسال</p><p><code>/bizquick add KEY | TEXT</code> و <code>/bizquick del KEY</code> — مدیریت حداکثر ۲۰ پاسخ آماده</p><p><code>/bizreadmode on|off</code> — خواندن خودکار پیام‌های جدید با مجوز read</p><p><code>/bizstatus</code> — وضعیت اتصال و مجوزهای زنده</p><p>روی پیام مشتری Reply کن: <code>/bizsuggest</code> برای پیش‌نویس هوشمند، <code>/bizquick KEY</code> برای پاسخ آماده، <code>/bizread</code> برای خوانده‌شدن یا <code>/bizsticker</code> برای بازفرستادن استیکر موجود.</p>",
-      "<p><code>/task</code>، <code>/tasks</code> و <code>/done ID</code> — مدیریت وظایف</p><p><code>/memory</code>، <code>/memories</code> و <code>/forget ID</code> — یادداشت‌های رمزگذاری‌شده</p><p><code>/remind</code>، <code>/reminders</code> و <code>/cancelremind ID</code> — یادآوری‌ها</p>",
-      "<p><code>/model</code> و <code>/session</code> — مدل و نشست گفت‌وگو</p><p><code>/persona</code> — سبک پاسخ‌گویی خصوصی مالک (balanced، concise، technical)</p><p><code>/intent</code> — تحلیل هدف و پیش‌نمایش، بدون اجرا</p>",
-      "<p><code>/translate</code>، <code>/summarize</code> و <code>/research</code> — ابزارهای متن و پژوهش</p><p><code>/tools_local</code>، <code>/calc</code>، <code>/textstats</code> و <code>/jsoncheck</code> — ابزارهای مجاز</p><p><code>/poll</code> و <code>/quiz</code> — نظرسنجی و آزمون خصوصی</p>",
-      "<blockquote>🔒 این فرمان‌ها فقط در گفت‌وگوی خصوصی مالک قابل استفاده‌اند.</blockquote>",
+      "<p><code>/biz</code> — پنل کنترل اختیاری Business</p><p><code>/bizassist on|off</code> — پیش‌نویس پاسخ فارسی با تأیید مالک</p><p><code>/bizquick</code> — پاسخ‌های آماده</p><p><code>/bizpause</code> — توقف اضطراری خودکارسازی‌ها</p>",
+      "<blockquote>فرمان‌های مالک فقط در گفت‌وگوی خصوصی مالک قابل استفاده‌اند.</blockquote>",
     );
   }
-  sections.push(
-    "<h2>✨ تجربه تعاملی</h2>",
-    "<p>داشبورد Widget، پیام‌های Rich، جدول‌ها، جزئیات بازشونده، پاسخ‌های جریانی و Inline Mode در محدوده پشتیبانی‌شده.</p>",
-    "<footer>📚 راهنمای کامل: <code>/help</code> · MR_SIAVASH_EL_AI</footer>",
-  );
   return sections.join("");
 }
 export function buildGuideRichHtml(page = "start", isOwner = false) {
@@ -144,6 +135,7 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
     ],
     work: [
       "<h2>📌 وظایف</h2>",
+      "<blockquote>وظایف، یادداشت‌ها و یادآوری‌های این بخش در فضای خصوصی EL_AI ذخیره می‌شوند و با حافظه و وظایف مشترک HUB همگام نیستند.</blockquote>",
       "<p><code>/task عنوان کار</code> — ثبت وظیفه. نمونه: <code>/task مرور درس شبکه</code></p>",
       "<p><code>/tasks</code> — نمایش حداکثر ۱۰ وظیفه باز.</p>",
       "<p><code>/done TASK_ID</code> — تکمیل وظیفه با شناسه ۸ رقمی. نمونه: <code>/done a1b2c3d4</code></p>",
