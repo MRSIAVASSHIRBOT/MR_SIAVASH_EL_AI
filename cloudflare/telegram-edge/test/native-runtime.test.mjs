@@ -1258,7 +1258,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   assert.deepEqual(ownerRegistrations[1].params.scope, { type: "chat", chat_id: OWNER_ID });
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "tools_local"));
-  for (const command of ["biz", "bizassist", "bizquick", "bizreadmode", "bizstatus", "bizafk", "bizbio", "bizname", "bizsuggest", "bizread", "bizsticker", "bizsummarize", "biztranslate"]) {
+  for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizreadmode", "bizstatus", "bizafk", "bizbio", "bizname", "bizsuggest", "bizread", "bizsticker", "bizsummarize", "biztranslate"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
     assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "Business command must not appear in public menu");
   }
