@@ -3714,7 +3714,7 @@ def test_devicestatus_returns_bounded_metadata_without_claiming_independent_veri
         hub=FakeHub(), settings=_settings(enabled=True),
     ))
     assert "reported_succeeded" in rendered
-    assert "راستی‌آزمایی مستقل نیست" in rendered
+    assert "HUB هنوز تأیید مستقل نتیجه را گزارش نکرده است." in rendered
 
 
 def test_device_bridge_commands_are_owner_only_and_edge_bridge_allowlisted():
