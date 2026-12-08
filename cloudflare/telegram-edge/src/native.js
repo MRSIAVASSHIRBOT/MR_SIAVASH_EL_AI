@@ -29,6 +29,7 @@ const PUBLIC_BOT_COMMANDS = [
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
   { command: "biz", description: "مرکز کنترل Telegram Business" },
+  { command: "bizpause", description: "توقف اضطراری تمام خودکارسازی‌های Business" },
   { command: "bizassist", description: "پیشنهاد هوشمند پاسخ فارسی به پیام Business" },
   { command: "bizquick", description: "مدیریت پاسخ‌های آماده Business" },
   { command: "bizreadmode", description: "خواندن خودکار پیام‌های Business" },
@@ -2952,6 +2953,7 @@ async function handleNativeBusinessPanel(env, message, deps, nowMs) {
         { text: afkEnabled ? "خاموش‌کردن پاسخ‌گوی غیبت" : "روشن‌کردن پاسخ‌گوی غیبت", callback_data: "bizpanel:afk:" + (afkEnabled ? "off" : "on") },
       ],
       [
+        { text: "⛔ توقف همه خودکارسازی‌ها", callback_data: "bizpanel:pause" },
         { text: "وضعیت اتصال و مجوزها", callback_data: "bizpanel:status" },
         { text: "پاسخ‌های آماده", callback_data: "bizpanel:quick" },
       ],
@@ -3323,6 +3325,7 @@ export async function handleNativeBusinessCallback(env, update, deps = {}) {
       ["bizpanel:read:off", "/bizreadmode off"],
       ["bizpanel:afk:on", "/bizafk on"],
       ["bizpanel:afk:off", "/bizafk off"],
+      ["bizpanel:pause", "/bizpause"],
       ["bizpanel:status", "/bizstatus"],
       ["bizpanel:quick", "/bizquick"],
     ]);
@@ -3540,6 +3543,25 @@ async function handleNativeBusinessReadMode(env, message, deps, nowMs) {
     deps,
   );
   return { status: action === "on" ? "business_read_mode_enabled" : "business_read_mode_disabled" };
+}
+
+async function handleNativeBusinessPauseCommand(env, message, deps, nowMs) {
+  const saved = await saveNativeBusinessPreferences(env, {
+    enabled: 0,
+    aiSuggestionsEnabled: 0,
+    autoReadEnabled: 0,
+  }, nowMs);
+  if (!saved) {
+    await reply(env, message.chatId, "ذخیره‌سازی Business در دسترس نیست؛ وضعیت تغییری نکرد.", deps);
+    return { status: "business_pause_storage_unavailable" };
+  }
+  await reply(
+    env,
+    message.chatId,
+    "توقف اضطراری انجام شد: پیشنهاد AI، پاسخ‌گوی غیبت و خواندن خودکار همگی خاموش شدند. اتصال و پاسخ‌های آماده حفظ شده‌اند. برای فعال‌سازی دوباره هر قابلیت، فرمان جداگانه همان قابلیت را اجرا کن.",
+    deps,
+  );
+  return { status: "business_automation_paused" };
 }
 
 async function handleNativeBusinessAssistCommand(env, message, deps, nowMs) {
@@ -3982,6 +4004,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     return { status: "owner_only" };
   }
   if (command === "/biz") return handleNativeBusinessPanel(env, message, deps, nowMs);
+  if (command === "/bizpause") return handleNativeBusinessPauseCommand(env, message, deps, nowMs);
   if (command === "/bizassist") return handleNativeBusinessAssistCommand(env, message, deps, nowMs);
   if (command === "/bizquick") return handleNativeBusinessQuickCommand(env, message, deps, nowMs);
   if (command === "/bizreadmode") return handleNativeBusinessReadMode(env, message, deps, nowMs);
