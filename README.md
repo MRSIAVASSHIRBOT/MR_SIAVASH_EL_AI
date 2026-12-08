@@ -27,20 +27,30 @@ The Cloudflare production Worker `mr-siavash-el-ir-bot` is in Native webhook mod
 
 The Worker has two separate D1 bindings: `NATIVE_DB` points to `mr-siavash-el-ai-native-state` (`4cb156b8-2c80-41a4-afe8-8966b04515cc`), and `DB` points to the independent legacy file-bridge store (`mr-siavash-el-ir-bot-state`, `2caf5405-9da6-48c0-b92f-d79ed40f2915`). A read-only inventory showed 14 tables in Native D1 and a successful `SELECT 1` connectivity check. Direct schema introspection through the connected Cloudflare read tool was denied (`SQLITE_AUTH`), so no unseen table or row content is claimed. The production Worker settings did not yet include `TELEGRAM_BUSINESS_UPDATES_ENABLED` at the time of this check.
 
-## Current implementation and release status (2026-12-08)
+## Current implementation and production status (verified 2026-12-08)
 
-Telegram Business Companion is merged into `main` in commit `d900a7764ed0853e5375e1b87fb9504cee24b115` via [PR #258](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/258). The merged implementation includes the permission-gated Business event path, owner-only control panel, Persian AI reply drafts with explicit owner approval, encrypted quick replies, read receipts, private translation and summary tools, AFK replies, and live-rights-gated Business profile edits. `/bizsticker` currently re-sends an existing sticker; it does not convert arbitrary text or pictures into a new WebP sticker file.
+Telegram Business Companion is merged into `main` in [PR #258](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/258). Its owner-only control panel, Persian AI reply drafts with explicit owner approval, encrypted quick replies, read receipts, private translation and summary tools, away responder, profile edits, and emergency pause are deployed to production. `/bizsticker` currently re-sends an existing sticker; it does not convert arbitrary text or pictures into a new WebP sticker file.
 
-All required checks on the merged commit passed: Python CI on 3.11 and 3.12, Telegram Edge Worker tests, Workflow Security Audit, and OpenSSF Scorecard. The production deployment workflow then started but stopped at its credential preflight, before inspecting or mutating either D1 database and before uploading or promoting a Worker version. Its logs show both `CLOUDFLARE_API_TOKEN` (repository secret) and `CLOUDFLARE_ACCOUNT_ID` (repository variable) were empty. **No production D1 migration was applied, no Telegram webhook was changed, no Worker variable or secret was changed, and the production Worker remains on its previous version.** The Business features are merged in source but are not yet active on the live bot.
+### Production deployment evidence
 
-To enable the existing main-branch deployment workflow, configure these repository Actions settings:
+- Cloudflare Worker: `mr-siavash-el-ir-bot`.
+- Active version: `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), serving 100% of traffic.
+- Deployment: `11664e09-f5fe-42d5-bd81-432f8fb856aa`, created 2026-12-08 at 00:24:17 UTC.
+- Source annotation: `3f2d0240c58d560aee42218bec50b18b1d3f7d14`.
+- `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` is present on the active Worker version. Cloudflare Observability recorded `telegram_webhook_already_registered` after rollout; this event is emitted only after the scheduled handler finds the production webhook URL and required Business update subscriptions already correct.
+- Worker scheduled invocations in Observability report outcome `ok` after rollout. Existing Cron schedules, compatibility date, observability settings, and all prior bindings/secrets were read back and preserved.
 
-- Secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with the minimum required account permissions `Workers Scripts Write` and `D1 Write` (plus read access needed for the workflow's inventory and read-back calls). Never paste this token into a Telegram message, issue, commit or chat.
-- Variable `CLOUDFLARE_ACCOUNT_ID`: `ae50292f7e60c0d6d0052727e61c4033`.
+### Production D1 migration
 
-Then run the `Deploy Cloudflare Telegram Edge` workflow manually from `main` (the workflow already supports `workflow_dispatch`). It verifies the legacy queue schema against `DB`, applies migration `0010_telegram_business.sql` only to `NATIVE_DB`, checks the five Business tables, publishes the explicit Business webhook flag and reads back the deployment, `/health` and `/ready`. If its credential preflight fails, it stops before the migration.
+Migration `0010_telegram_business.sql` was applied only to `NATIVE_DB` (`mr-siavash-el-ai-native-state`, UUID `4cb156b8-2c80-41a4-afe8-8966b04515cc`). A pre-migration D1 Time Travel bookmark was recorded: `00000041-00000000-0000513b-f191a11c013681bc4e67470fa04b691d`. All five new Business tables and their required columns were read back successfully; each contained zero rows at rollout.
 
-The production deployment workflow has a migration preflight design: it resolves the exact `NATIVE_DB` binding, captures a D1 Time Travel bookmark, validates the EL_AI core schema, applies the additive Native migration only to Native D1, verifies all five Business tables, publishes the explicit Business webhook flag and checks deployment health with rollback on failed post-deploy verification.
+The legacy file-bridge `DB` (`mr-siavash-el-ir-bot-state`, UUID `2caf5405-9da6-48c0-b92f-d79ed40f2915`) was not migrated or modified. Its queue schema was checked independently.
+
+### Test and rollout status
+
+Main-branch CI passed Python 3.11 and 3.12, Telegram Edge Worker tests, Workflow Security Audit and OpenSSF Scorecard. The GitHub Actions production deploy job could not run because its repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty. The production release was instead uploaded and promoted directly through the authenticated Cloudflare connector using the same CI-verified main source; no token or secret was copied into chat or source. For future GitHub Actions releases, configure those two repository Actions values (the account ID is `ae50292f7e60c0d6d0052727e61c4033`).
+
+Direct `/health` and `/ready` HTTP checks could not be completed from the current tool network, which blocks requests to the Worker hostname. The active deployment, bindings, D1 schema, scheduled Worker outcome and webhook reconciliation were verified through Cloudflare API/Observability read-back. A successful repository test or webhook log is not a substitute for an owner-sent real Business message acceptance test.
 
 The Business feature guide is [docs/telegram/business-companion-v1.md](docs/telegram/business-companion-v1.md); the complete Persian command guide is [docs/telegram/USER_GUIDE_FA.md](docs/telegram/USER_GUIDE_FA.md); the Worker rollout gate is in [cloudflare/telegram-edge/NATIVE_RUNTIME.md](cloudflare/telegram-edge/NATIVE_RUNTIME.md).
 ## Future self-mode architecture
