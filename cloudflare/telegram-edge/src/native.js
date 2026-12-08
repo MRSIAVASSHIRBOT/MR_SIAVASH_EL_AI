@@ -7,6 +7,7 @@ const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
+import { completeHubNativeTodo, createHubNativeMemory, createHubNativeTodo, disconnectHubNativeClient, getHubNativePairingInfo, getHubNativeStatus, listHubNativeMemories, listHubNativeTodos, pairHubNativeClient } from "./hub_native.js";
 const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
 const PUBLIC_BOT_COMMANDS = [
   { command: "start", description: "شروع گفت‌وگو با دستیار" },
@@ -37,6 +38,15 @@ const OWNER_ONLY_BOT_COMMANDS = [
   { command: "bizassist", description: "پیشنهاد پاسخ با تأیید مالک" },
   { command: "bizquick", description: "مدیریت پاسخ‌های آماده Business" },
   { command: "bizstatus", description: "وضعیت اتصال و مجوزهای Business" },
+  { command: "hubpairinfo", description: "شناسه جفت‌سازی اتصال HUB" },
+  { command: "hubpair", description: "جفت‌سازی امن با HUB" },
+  { command: "hubstatus", description: "وضعیت اتصال و مجوزهای HUB" },
+  { command: "hubtasks", description: "دیدن وظایف مشترک HUB" },
+  { command: "hubtask", description: "ثبت وظیفه مشترک در HUB" },
+  { command: "hubdone", description: "تکمیل وظیفه مشترک HUB" },
+  { command: "hubmemories", description: "دیدن یادداشت‌های مشترک HUB" },
+  { command: "hubmemory", description: "ذخیره یادداشت مشترک در HUB" },
+  { command: "hubdisconnect", description: "قطع اتصال محلی HUB" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
@@ -3944,6 +3954,150 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
   return { status: "business_auto_reply_sent" };
 }
 
+
+
+function renderHubNativeFailure(error) {
+  const messages = {
+    hub_not_paired: "این Worker هنوز به HUB جفت نشده است. ابتدا /hubpairinfo و سپس /hubpair CODE را اجرا کن.",
+    hub_already_paired: "این Worker از قبل به HUB متصل است. برای جفت‌سازی مجدد، ابتدا اتصال را از HUB لغو و سپس /hubdisconnect را اجرا کن.",
+    hub_pairing_expired: "اعتبار جفت‌سازی HUB منقضی شده است؛ باید یک کد جفت‌سازی تازه بسازی.",
+    hub_pairing_revoked_or_expired: "دسترسی این Worker در HUB منقضی یا لغو شده است. اتصال را دوباره از پنل HUB جفت کن.",
+    hub_scope_denied: "این کلاینت مجوز لازم را در HUB ندارد؛ Scopeهای آن را از پنل HUB بررسی کن.",
+    hub_unavailable: "HUB فعلاً در دسترس نیست یا زمان پاسخ آن تمام شد.",
+    hub_api_url_invalid: "نشانی امن HUB در تنظیمات Worker معتبر نیست.",
+    hub_storage_unavailable: "ذخیره‌سازی امن اطلاعات اتصال HUB در دسترس نیست.",
+    hub_pairing_code_invalid: "کد جفت‌سازی معتبر نیست. کد را دقیقاً از صفحه جفت‌سازی HUB کپی کن.",
+    hub_conflict: "درخواست با وضعیت فعلی رکورد در HUB تعارض دارد؛ فهرست را دوباره بخوان.",
+    hub_not_found: "رکورد موردنظر در HUB پیدا نشد یا به این کلاینت تعلق ندارد.",
+    hub_redirect_rejected: "HUB یک تغییر مسیر غیرمنتظره برگرداند و درخواست برای امنیت متوقف شد.",
+    hub_unauthorized: "اعتبار اتصال HUB تأیید نشد؛ اتصال نیاز به بررسی یا جفت‌سازی مجدد دارد.",
+  };
+  return messages[error?.code] || "عملیات HUB به‌دلیل خطای قراردادی یا ارتباطی انجام نشد؛ هیچ وضعیت موفقی ثبت نشده است.";
+}
+
+async function handleHubNativeCommand(env, message, deps, command, commandArgs) {
+  const hubDeps = {
+    ...(typeof deps.hubFetch === "function" ? { fetchImpl: deps.hubFetch } : {}),
+    ...(typeof deps.now === "function" ? { now: deps.now } : {}),
+  };
+  try {
+    if (command === "/hubpairinfo") {
+      const info = getHubNativePairingInfo(env);
+      await reply(
+        env,
+        message.chatId,
+        "اطلاعات جفت‌سازی EL_AI Native با HUB\n" +
+          "Telegram ID: " + info.telegram_user_id + "\n" +
+          "Client ID: " + info.client_id + "\n" +
+          "Scopeهای پیشنهادی: " + info.required_scopes.join(", ") + "\n\n" +
+          "در پنل HUB یک کد یک‌بارمصرف برای همین Telegram ID و همین Client ID بساز؛ سپس /hubpair CODE را بفرست. کد فقط یک‌بار و حداکثر پنج دقیقه معتبر است.",
+        deps,
+      );
+      return { status: "hub_pairing_info_shown" };
+    }
+    if (command === "/hubpair") {
+      if (commandArgs.length !== 1) {
+        await reply(env, message.chatId, "روش استفاده: /hubpair CODE\nابتدا اطلاعات و کد را از پنل HUB دریافت کن.", deps);
+        return { status: "hub_pairing_usage" };
+      }
+      const result = await pairHubNativeClient(env, commandArgs[0], hubDeps);
+      await reply(
+        env,
+        message.chatId,
+        "اتصال EL_AI Native به HUB برقرار شد.\nClient ID: " + result.client_id +
+          "\nScopeها: " + result.scopes.join(", ") +
+          "\nاعتبار توکن دسترسی: حدود ۱۵ دقیقه؛ نوسازی به‌صورت خودکار و با توکن چرخشی انجام می‌شود.",
+        deps,
+      );
+      return { status: "hub_paired", scopes: result.scopes };
+    }
+    if (command === "/hubstatus") {
+      const status = await getHubNativeStatus(env, message.userId, hubDeps);
+      await reply(
+        env,
+        message.chatId,
+        "اتصال HUB فعال است.\nClient ID: " + status.client_id +
+          "\nScopeها: " + status.scopes.join(", ") +
+          "\nاین اتصال از Native D1 جداست؛ /tasks و /memory همچنان داده‌های محلی تلگرام را نشان می‌دهند.",
+        deps,
+      );
+      return { status: "hub_authenticated", scopes: status.scopes };
+    }
+    if (command === "/hubdisconnect") {
+      await disconnectHubNativeClient(env);
+      await reply(
+        env,
+        message.chatId,
+        "اعتبارنامه رمز‌شده از این Worker حذف شد. این کار به‌تنهایی توکن سمت HUB را لغو نمی‌کند؛ برای قطع کامل دسترسی، همین Client ID را در پنل HUB با گزینه Revoke لغو کن.",
+        deps,
+      );
+      return { status: "hub_local_credentials_deleted" };
+    }
+    if (command === "/hubtasks") {
+      const items = await listHubNativeTodos(env, message.userId, hubDeps);
+      const text = items.length
+        ? "وظایف شخصی مشترک HUB:\n" + items.map((item, index) =>
+            (index + 1) + ") " + item.title + "\n   " + item.status + " · " + item.task_id
+          ).join("\n")
+        : "در HUB هنوز وظیفه شخصی ثبت‌شده‌ای برای این کلاینت وجود ندارد.";
+      await reply(env, message.chatId, text.slice(0, 3200), deps);
+      return { status: "hub_todos_listed", count: items.length };
+    }
+    if (command === "/hubtask") {
+      const title = commandArgumentText(message.text);
+      if (!title || title.length > 500) {
+        await reply(env, message.chatId, "روش استفاده: /hubtask عنوان وظیفه\nاین فرمان یک Todo شخصی و غیرقابل‌اجرا در HUB می‌سازد.", deps);
+        return { status: "hub_todo_usage" };
+      }
+      const result = await createHubNativeTodo(env, message.userId, title, message.updateId, hubDeps);
+      await reply(
+        env,
+        message.chatId,
+        (result.created ? "وظیفه مشترک در HUB ثبت شد." : "درخواست قبلی بازیابی شد؛ وظیفه تکراری ساخته نشد.") +
+          "\n" + result.title + "\nID: " + result.task_id,
+        deps,
+      );
+      return { status: "hub_todo_created", task_id: result.task_id, created: result.created };
+    }
+    if (command === "/hubdone") {
+      const result = await completeHubNativeTodo(env, message.userId, commandArgs[0] || "", hubDeps);
+      await reply(env, message.chatId, result.changed ? "وظیفه مشترک HUB تکمیل شد." : "این وظیفه از قبل در وضعیت مقصد بود.", deps);
+      return { status: "hub_todo_completed", task_id: result.task_id, changed: result.changed };
+    }
+    if (command === "/hubmemories") {
+      const query = commandArgumentText(message.text);
+      const items = await listHubNativeMemories(env, message.userId, query, hubDeps);
+      const heading = query ? "نتایج جست‌وجو در حافظه خصوصی HUB:" : "یادداشت‌های خصوصی مشترک HUB:";
+      const text = items.length
+        ? heading + "\n" + items.map((item, index) =>
+            (index + 1) + ") [" + item.category + "] " + item.content
+          ).join("\n")
+        : "یادداشتی مطابق درخواست در HUB پیدا نشد.";
+      await reply(env, message.chatId, text.slice(0, 3200), deps);
+      return { status: "hub_memories_listed", count: items.length, searched: Boolean(query) };
+    }
+    if (command === "/hubmemory") {
+      const content = commandArgumentText(message.text);
+      if (!content || content.length > 2000) {
+        await reply(env, message.chatId, "روش استفاده: /hubmemory متن یادداشت\nاین فرمان یادداشت را در حافظه خصوصی و canonical در HUB ذخیره می‌کند.", deps);
+        return { status: "hub_memory_usage" };
+      }
+      const result = await createHubNativeMemory(env, message.userId, content, message.updateId, hubDeps);
+      await reply(
+        env,
+        message.chatId,
+        result.created ? "یادداشت در حافظه مشترک HUB ذخیره شد." : "درخواست قبلی بازیابی شد؛ یادداشت تکراری ساخته نشد.",
+        deps,
+      );
+      return { status: "hub_memory_created", memory_id: result.memory_id, created: result.created };
+    }
+  } catch (error) {
+    await reply(env, message.chatId, renderHubNativeFailure(error), deps);
+    return { status: "hub_operation_failed", reason: typeof error?.code === "string" ? error.code : "hub_operation_failed" };
+  }
+  return { status: "unsupported_hub_command" };
+}
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
@@ -3997,6 +4151,12 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command && !message.isOwner) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
+  }
+  if ([
+    "/hubpairinfo", "/hubpair", "/hubstatus", "/hubdisconnect",
+    "/hubtasks", "/hubtask", "/hubdone", "/hubmemories", "/hubmemory",
+  ].includes(command)) {
+    return handleHubNativeCommand(env, message, deps, command, commandArgs);
   }
   if (command === "/biz") return handleNativeBusinessPanel(env, message, deps, nowMs);
   if (command === "/bizpause") return handleNativeBusinessPauseCommand(env, message, deps, nowMs);
