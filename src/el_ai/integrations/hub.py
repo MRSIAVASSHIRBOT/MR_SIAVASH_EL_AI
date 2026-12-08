@@ -170,8 +170,6 @@ class HubClient:
         device_prefix = "/integrations/telegram/devices/"
         if path_only.startswith(device_prefix):
             suffix = path_only[len(device_prefix):].split("/")
-            if len(suffix) == 1 and suffix[0] and suffix[0] == "tasks":
-                return "unknown"
             if len(suffix) == 2 and suffix[0] and suffix[1] == "app-launch":
                 try:
                     UUID(suffix[0])
@@ -179,11 +177,10 @@ class HubClient:
                     return "unknown"
                 return f"{device_prefix}{{device_id}}/app-launch"
             if (
-                len(suffix) == 4
+                len(suffix) == 3
                 and suffix[0]
                 and suffix[1] == "tasks"
                 and suffix[2]
-                and suffix[3]
             ):
                 try:
                     UUID(suffix[0])
