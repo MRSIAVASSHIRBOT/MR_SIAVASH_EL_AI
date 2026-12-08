@@ -692,3 +692,53 @@ test("Business summary and translation actions return private owner-only results
     call.params.chat_id === CUSTOMER_ID
   ), false);
 });
+
+
+test("Business emergency pause disables every automation without deleting connections or quick replies", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  db.preferences = {
+    owner_scope: "owner",
+    enabled: 1,
+    reply_ciphertext: "encrypted-away-message",
+    cooldown_seconds: 14400,
+    ai_suggestions_enabled: 1,
+    auto_read_enabled: 1,
+    updated_at: 100,
+  };
+  db.connections.set("business-connection-1", {
+    connection_id: "business-connection-1",
+    business_user_id: OWNER_ID,
+    user_chat_id: OWNER_ID,
+    connected_at: 1_800_000_000,
+    updated_at: 1_800_000_000,
+    last_update_id: 50,
+    is_enabled: 1,
+    rights_json: JSON.stringify({ can_read_messages: true, can_reply: true }),
+  });
+  db.quickReplies.set("owner:thanks", {
+    owner_scope: "owner",
+    shortcut_key: "thanks",
+    text_ciphertext: "encrypted-quick-reply",
+    created_at: 100,
+    updated_at: 100,
+  });
+  const replies = [];
+  const result = await handleNativeTelegramUpdate(
+    env,
+    ownerUpdate("/bizpause"),
+    {
+      now: () => NOW,
+      sendMessage: async (_env, _chatId, text) => replies.push(text),
+    },
+  );
+
+  assert.equal(result.status, "business_automation_paused");
+  assert.equal(db.preferences.enabled, 0);
+  assert.equal(db.preferences.ai_suggestions_enabled, 0);
+  assert.equal(db.preferences.auto_read_enabled, 0);
+  assert.equal(db.preferences.reply_ciphertext, "encrypted-away-message");
+  assert.equal(db.connections.size, 1);
+  assert.equal(db.quickReplies.size, 1);
+  assert.match(replies[0], /توقف اضطراری انجام شد/);
+});
