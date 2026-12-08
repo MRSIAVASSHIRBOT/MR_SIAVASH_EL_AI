@@ -74,6 +74,7 @@ const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
     [
       { text: "🌐 راهنمای عمومی", callback_data: "elai:guide:public" },
       ...(isOwner ? [{ text: "⚙️ راهنمای مالک", callback_data: "elai:guide:ai" }] : []),
+      ...(isOwner ? [{ text: "🏢 دستیار Business", callback_data: "elai:business" }] : []),
     ],
     ...(isOwner ? [[
       { text: "📋 وظایف و حافظه", callback_data: "elai:guide:work" },
@@ -94,6 +95,7 @@ const GUIDE_INLINE_MARKUP = (isOwner) => ({
         { text: "📋 وظایف و حافظه", callback_data: "elai:guide:work" },
       ],
       [{ text: "🧮 ابزارها و آزمون", callback_data: "elai:guide:tools" }],
+      [{ text: "🏢 دستیار Business", callback_data: "elai:guide:business" }],
     ] : []),
     [{ text: "🏠 بازگشت به داشبورد", callback_data: "elai:menu" }],
   ],
@@ -1929,6 +1931,26 @@ async function handleNativeWidgetQuery(env, update, deps = {}) {
           ],
         }
         : { title: "🔒 دسترسی محدود", lines: ["این بخش فقط برای مالک ربات فعال است."] };
+    } else if (query.action === "business") {
+      if (!message.isOwner) {
+        response = { title: "🔒 دسترسی محدود", lines: ["مرکز Telegram Business فقط در دسترس مالک ربات است."] };
+      } else {
+        const [preferences, connections] = await Promise.all([
+          readNativeBusinessPreferences(env),
+          listNativeBusinessConnections(env),
+        ]);
+        response = {
+          title: "🏢 دستیار Telegram Business",
+          lines: [
+            "اتصال‌های ثبت‌شده: " + connections.length,
+            "پیشنهاد فارسی: " + (preferences?.ai_suggestions_enabled === 1 ? "روشن" : "خاموش"),
+            "خواندن خودکار: " + (preferences?.auto_read_enabled === 1 ? "روشن" : "خاموش"),
+            "پاسخ‌گوی غیبت: " + (preferences?.enabled === 1 ? "روشن" : "خاموش"),
+            "/biz — پنل تنظیمات",
+            "/help business — راهنمای کامل",
+          ],
+        };
+      }
     } else if (query.action === "privacy") {
       const enabled = message.isOwner || await isPublicHistoryEnabled(env, publicUserScope(message));
       response = {
@@ -2707,9 +2729,9 @@ function normalizeGuidePage(value, isOwner) {
   const page = typeof value === "string" ? value.trim().toLowerCase() : "start";
   const aliases = { general: "public", account: "public", security: "privacy", owner: "ai", tasks: "work", productivity: "work" };
   const normalized = aliases[page] || page;
-  const allowed = new Set(["start", "public", "privacy", "ai", "work", "tools"]);
+  const allowed = new Set(["start", "public", "privacy", "ai", "work", "tools", "business"]);
   if (!allowed.has(normalized)) return "start";
-  if (!isOwner && ["ai", "work", "tools"].includes(normalized)) return "public";
+  if (!isOwner && ["ai", "work", "tools", "business"].includes(normalized)) return "public";
   return normalized;
 }
 
@@ -4034,6 +4056,8 @@ export async function handleNativeTelegramCallback(env, update, deps = {}) {
     ["elai:guide:ai", "/help ai"],
     ["elai:guide:work", "/help work"],
     ["elai:guide:tools", "/help tools"],
+    ["elai:guide:business", "/help business"],
+    ["elai:business", "/biz"],
   ]);
   const command = routes.get(callback.data);
   const userId = Number(callback.from?.id);
