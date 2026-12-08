@@ -38,8 +38,19 @@ Production deployment is not included in the bootstrap. Before webhook deploymen
 
 
 
-## Telegram Business update subscription
+## Legacy local-polling Telegram Business update subscription
 
-Business updates are disabled by default. The parser and isolated processor support connection lifecycle events and metadata-only customer context resolution, but they do not create customer conversations, invoke models, access Hub, download media or send customer replies.
+This section describes the separate Python local-polling processor only. It is not the Cloudflare Native Worker implementation and does not control the production Worker webhook. Business updates for that legacy runtime remain disabled by default. Its parser and isolated processor handle connection lifecycle events and metadata-only customer context resolution; they do not create customer conversations, invoke models, access Hub, download media or send customer replies.
 
-Keep `TELEGRAM_BUSINESS_UPDATES_ENABLED=false` until the negative authorization matrix and a dedicated non-production Business-account acceptance have passed. When deliberately enabled, this setting is supported only with `TELEGRAM_TRANSPORT=local_polling` and a non-empty `TELEGRAM_OWNER_IDS` allowlist. It adds only the four normalized Business update types to `getUpdates`; it does not enable reply or media capabilities. Production activation remains a separate release decision.
+Keep `TELEGRAM_BUSINESS_UPDATES_ENABLED=false` for local polling unless the negative authorization matrix and a dedicated non-production Business-account acceptance have passed. This setting is supported only with `TELEGRAM_TRANSPORT=local_polling` and a non-empty `TELEGRAM_OWNER_IDS` allowlist. It adds only the four normalized Business update types to `getUpdates` and does not enable replies or media.
+
+
+## Cloudflare Native Telegram Business Companion
+
+The production Cloudflare Worker uses a separate webhook path and a dedicated `NATIVE_DB` binding. The production deploy workflow applies and verifies `native-migrations/0010_telegram_business.sql` only against that database, then publishes `TELEGRAM_BUSINESS_UPDATES_ENABLED=true`. Never apply this migration to the legacy `DB` file-bridge binding.
+
+Owner commands: `/biz` for the control panel, `/bizstatus` for connection permissions, `/bizassist on|off` for Persian AI reply drafts, `/bizquick` for encrypted quick replies, `/bizreadmode on|off` for optional automatic read receipts, and `/bizafk set|on|off` for a static away reply. The AI assistant only creates drafts; the owner must select a reply button before any Business message is sent. AI suggestions take precedence over static away replies, preventing duplicate responses. Profile edits require live `can_edit_bio` or `can_edit_name` rights.
+
+On a customer message, use Telegram Reply with `/bizsuggest` for AI suggestions, `/bizquick KEY` to send a saved reply, `/bizread` to mark that one message read, or `/bizsticker` to resend an existing sticker. The last command does not convert arbitrary text or images into a new sticker file.
+
+Business customer message bodies are not stored in Native D1 conversation history and are not passed into owner memory, tasks, Hub, or device tools. The only customer-specific value retained for away-reply cooldown is a keyed HMAC digest with update/timestamp/delivery metadata. Keep AI suggestions and read mode off until explicitly enabled by the owner.

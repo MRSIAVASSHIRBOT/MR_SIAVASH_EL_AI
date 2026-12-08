@@ -51,6 +51,7 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - Encrypted notes: `/memory TEXT`, `/memories`, `/forget MEMORY_ID`.
 - Reminders: `/remind ISO-8601 | TEXT`, `/reminders`, `/cancelremind REMINDER_ID`.
 - Interactive: `/poll QUESTION | OPTION 1 ; OPTION 2` and `/quiz QUESTION | CORRECT OPTION ; OTHER OPTION`.
+- Telegram Business: `/biz` panel, `/bizstatus`, `/bizassist on|off`, `/bizquick [list|add|del]`, `/bizreadmode on|off`, `/bizafk`, `/bizbio`, `/bizname`. On a replied Business customer message, `/bizsuggest`, `/bizquick KEY`, `/bizread`, and `/bizsticker` operate only on that replied message.
 
 The owner-only `/persona` command stores one fixed response-style key (`balanced`, `concise`, or `technical`) in the native D1. The setting is read only for the owner's private model context; public requests keep the unchanged baseline prompt. Unknown values fall back to `balanced`, and free-form prompt text is never persisted. Migration `0009_native_owner_preferences.sql` creates the constrained preferences table.
 
@@ -62,6 +63,7 @@ Owner sessions have independent encrypted context. The default session cannot be
 - `/calc`, `/textstats` and `/jsoncheck` are bounded deterministic tools. The registry does not expose arbitrary code execution or a state-changing external action.
 - Public conversation archives are opt-in, AES-GCM encrypted, per-user scoped and retained for at most 30 days. Owner context, notes, tasks, reminders and session history are never read for public requests.
 - Owner AI and tool requests have request limits, bounded context/output and audit records. Partial AI output is not saved as a completed conversation.
+- Business updates use a separate event route. Customer updates are never parsed as owner commands or stored in the assistant conversation tables. The AI suggestion path sends the message text/caption to Workers AI only when `/bizassist on` is enabled; encrypted reply drafts contain only connection/chat/message identifiers and generated suggestions. No customer message body is persisted in EL_AI.
 - The local Python polling runtime has a broader, separate command catalogue. Do not copy its commands into this Cloudflare Native menu unless the Native Worker dispatcher and tests are updated too.
 
 ### Explicitly not enabled
@@ -85,18 +87,20 @@ For remote development, create a dedicated development database and test bot fir
 
 ## Production release gate
 
-The production Worker now has the Workers AI binding, the verified webhook URL variable, and a dedicated native D1 binding. Apply every SQL file under `native-migrations/` in filename order to that dedicated database only; do not migrate or repurpose the legacy bridge database. This includes the additive session migration, which preserves existing conversation rows in the default session. Before each subsequent production release:
+The production Worker runs the Native runtime with separate bindings for the legacy file-bridge database (`DB`) and owner assistant database (`NATIVE_DB`). Keep those stores separate.
 
-1. Verify the exact production Worker name and current deployment version.
-2. Create a dedicated D1 database for native conversations and apply all files under `native-migrations/` in filename order to that database only.
-3. Add `NATIVE_DB` and `AI` bindings plus non-secret runtime/webhook vars while preserving all current secret bindings by inheritance.
-4. Deploy the exact CI-verified commit with `TELEGRAM_RUNTIME_MODE=legacy_bridge` first.
-5. Verify `/health`, `/ready`, the current webhook URL, and legacy bridge routes before switching modes.
-6. Enable native mode only after the new bindings and D1 schema have been read back successfully.
-7. Verify an owner-only private-message round-trip while the PC is offline, and confirm non-owner/group messages are ignored and `/clear` works.
-8. Retain the previous Worker version and legacy bridge mode as rollback.
+The GitHub Actions deploy pipeline is the only supported Business activation path. It runs only after a CI-verified commit reaches `main` (or an explicitly dispatched main-branch workflow). Before uploading the Worker it:
 
-The current production Worker uses the native runtime and preserves the existing D1/secret bindings across version uploads. Apply only new additive migrations after a verified backup and schema preflight.
+1. Verifies the Worker binding inventory and active 100% deployment.
+2. Checks the file-bridge queue schema only against the exact `DB` binding.
+3. Resolves `NATIVE_DB` by binding name, verifies its database name and an existing EL_AI core table, and records a pre-migration D1 Time Travel bookmark.
+4. Applies the additive `native-migrations/0010_telegram_business.sql` migration only to `NATIVE_DB`, then verifies the required columns in all five Business tables.
+5. Uploads the CI-verified Worker version with `TELEGRAM_BUSINESS_UPDATES_ENABLED=true`, preserving all existing bindings and secrets.
+6. Promotes only if the previous 100% version is still active, then verifies deployment percentage, binding inventory, compatibility date, Cron schedules, `/health` and `/ready`. Any failed post-deploy verification attempts an automatic rollback to the recorded previous version.
+
+The Business event subscription does not become active from a local code change alone. The migration must be applied and the released Worker must carry the explicit variable. The away reply, AI suggestions and automatic read mode remain individually disabled until the owner opts in through the bot.
+
+Do not apply Native migrations to `DB` or to the legacy file-bridge state store. D1 migrations are additive and idempotent; future column/table changes after migration 0010 must use a new numbered migration instead of editing an already-applied migration.
 
 A successful repository test or Worker readiness response alone is not end-to-end acceptance.
 

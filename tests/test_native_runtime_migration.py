@@ -38,6 +38,11 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_generation_state",
             "native_tool_audit",
             "native_owner_preferences",
+            "native_business_connections",
+            "native_business_auto_reply_preferences",
+            "native_business_auto_reply_attempts",
+            "native_business_reply_drafts",
+            "native_business_quick_replies",
         }
 
         conversation_columns = {
@@ -78,7 +83,62 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_conversation_session_created",
             "idx_native_generation_state_updated",
             "idx_native_tool_audit_scope_created",
+            "idx_native_business_connections_owner",
+            "idx_native_business_auto_reply_attempts_expiry",
+            "idx_native_business_reply_drafts_expiry",
         }
+
+        business_connection_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_business_connections)")
+        }
+        assert business_connection_columns == {
+            "connection_id", "business_user_id", "user_chat_id", "connected_at",
+            "updated_at", "last_update_id", "is_enabled", "rights_json",
+        }
+
+        business_preferences_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_business_auto_reply_preferences)")
+        }
+        assert business_preferences_columns == {
+            "owner_scope", "enabled", "reply_ciphertext", "cooldown_seconds", "ai_suggestions_enabled", "auto_read_enabled", "updated_at",
+        }
+
+        business_attempt_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_business_auto_reply_attempts)")
+        }
+        assert business_attempt_columns == {
+            "connection_id", "customer_chat_hash", "last_update_id", "attempted_at", "outcome",
+        }
+
+        business_draft_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_business_reply_drafts)")
+        }
+        assert business_draft_columns == {
+            "draft_id", "owner_scope", "update_id", "payload_ciphertext",
+            "status", "expires_at", "created_at", "updated_at",
+        }
+
+        quick_reply_columns = {
+            row[1]
+            for row in database.execute("PRAGMA table_info(native_business_quick_replies)")
+        }
+        assert quick_reply_columns == {
+            "owner_scope", "shortcut_key", "text_ciphertext", "created_at", "updated_at",
+        }
+
+        database.execute(
+            "INSERT INTO native_business_auto_reply_preferences VALUES (?, 0, NULL, 14400, 0, 0, ?)",
+            ("owner", 100),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "INSERT INTO native_business_auto_reply_preferences VALUES (?, 1, NULL, 14400, 0, 0, ?)",
+                ("other", 100),
+            )
 
         database.execute(
             "INSERT INTO native_tasks VALUES (?, ?, ?, ?, ?, ?)",

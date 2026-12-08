@@ -320,6 +320,7 @@ test("widget query authorization is limited to the invoking user's own private c
   assert.equal(accepted.userId, 987654321);
   assert.equal(accepted.chatId, 987654321);
   assert.equal(accepted.action, "profile");
+  assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "business" } }).action, "business");
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: -1001, type: "supergroup" } } }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, chat: { id: 987654322, type: "private" } } }), null);
   assert.equal(authorizeNativeWidgetQuery({ widget_query: { ...base, data: "/clear" } }), null);
@@ -403,6 +404,8 @@ test("public and owner dashboard widgets fit Telegram limits and keep private sh
     assert.match(html, /prefers-reduced-motion/);
     assert.match(html, /<span class="ico">🛡️<\/span> حریم خصوصی/);
     assert.equal(html.includes('data-action="owner"'), isOwner);
+    assert.equal(html.includes('data-action="business"'), isOwner);
+    assert.equal(html.includes("/bizassist"), isOwner);
     assert.equal(html.includes("فضای اختصاصی مالک"), isOwner);
   }
   const publicFallback = buildDashboardFallbackHtml(false);
@@ -413,6 +416,8 @@ test("public and owner dashboard widgets fit Telegram limits and keep private sh
   assert.doesNotMatch(publicFallback, /فضای اختصاصی مالک|<code>\/task<\/code>/);
   assert.match(ownerFallback, /⚙️ فضای اختصاصی مالک/);
   assert.match(ownerFallback, /<code>\/task<\/code>/);
+  assert.match(ownerFallback, /<code>\/biz<\/code>/);
+  assert.match(ownerFallback, /<code>\/bizassist on\|off<\/code>/);
 });
 
 test("Persian guide pages explain public and owner commands without exposing private help", () => {
@@ -421,7 +426,9 @@ test("Persian guide pages explain public and owner commands without exposing pri
   const privacy = buildGuideRichHtml("privacy", false);
   const ownerWork = buildGuideRichHtml("work", true);
   const ownerTools = buildGuideRichHtml("tools", true);
+  const ownerBusiness = buildGuideRichHtml("business", true);
   const blockedOwnerPage = buildGuideRichHtml("work", false);
+  const blockedBusinessPage = buildGuideRichHtml("business", false);
   assert.match(start, /شروع در سه قدم/);
   assert.match(start, /🚀 از این صفحه شروع کن/);
   assert.match(publicGuide, /🌍 فرمان‌هایی که برای استفاده عمومی/);
@@ -436,6 +443,10 @@ test("Persian guide pages explain public and owner commands without exposing pri
   assert.match(ownerWork, /\/forget MEMORY_ID/);
   assert.match(ownerTools, /\/tools_local/);
   assert.match(ownerTools, /\/quiz/);
+  assert.match(ownerBusiness, /\/bizassist on/);
+  assert.match(ownerBusiness, /\/bizquick add thanks/);
+  assert.match(ownerBusiness, /bizsticker/);
+  assert.doesNotMatch(blockedBusinessPage, /bizassist on/);
   assert.doesNotMatch(blockedOwnerPage, /\/task عنوان/);
   assert.match(blockedOwnerPage, /فرمان‌های عمومی/);
 });

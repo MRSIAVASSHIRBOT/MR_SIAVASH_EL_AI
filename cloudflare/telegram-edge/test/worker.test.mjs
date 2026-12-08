@@ -1739,3 +1739,70 @@ test("webhook dispatches inline queries to the native inline answer path", async
     "سلام از وبهوک",
   );
 });
+
+
+test("Business webhook updates are subscribed only for an explicitly enabled native Worker", async () => {
+  const env = createEnv();
+  env.TELEGRAM_RUNTIME_MODE = "native";
+  env.TELEGRAM_BUSINESS_UPDATES_ENABLED = "true";
+  const requests = [];
+
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const body = JSON.parse(init.body);
+      requests.push({ url, body });
+      if (url.endsWith("/setWebhook")) return Response.json({ ok: true, result: true });
+      if (url.endsWith("/getWebhookInfo")) {
+        return Response.json({
+          ok: true,
+          result: { url: WEBHOOK_URL, pending_update_count: 0 },
+        });
+      }
+      throw new Error("unexpected Telegram endpoint");
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(registrationRequest(env), env);
+    assert.equal(response.status, 200);
+  });
+
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0].body.allowed_updates, [
+    "message",
+    "inline_query",
+    "callback_query",
+    "widget_query",
+    "business_connection",
+    "business_message",
+    "edited_business_message",
+    "deleted_business_messages",
+  ]);
+
+  const disabled = createEnv();
+  disabled.TELEGRAM_RUNTIME_MODE = "native";
+  disabled.TELEGRAM_BUSINESS_UPDATES_ENABLED = "false";
+  const disabledRequests = [];
+  await withRuntimeMocks({
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const body = JSON.parse(init.body);
+      disabledRequests.push({ url, body });
+      if (url.endsWith("/setWebhook")) return Response.json({ ok: true, result: true });
+      if (url.endsWith("/getWebhookInfo")) {
+        return Response.json({ ok: true, result: { url: WEBHOOK_URL } });
+      }
+      throw new Error("unexpected Telegram endpoint");
+    },
+    logImpl: () => {},
+  }, async () => {
+    const response = await worker.fetch(registrationRequest(disabled), disabled);
+    assert.equal(response.status, 200);
+  });
+  assert.deepEqual(disabledRequests[0].body.allowed_updates, [
+    "message",
+    "inline_query",
+    "callback_query",
+    "widget_query",
+  ]);
+});
