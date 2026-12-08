@@ -16,6 +16,7 @@ on:
     paths:
       - "cloudflare/telegram-edge/src/**"
       - "cloudflare/telegram-edge/migrations/**"
+      - "cloudflare/telegram-edge/native-migrations/**"
       - "cloudflare/telegram-edge/test/**"
       - "cloudflare/telegram-edge/package.json"
       - "cloudflare/telegram-edge/scripts/**"
