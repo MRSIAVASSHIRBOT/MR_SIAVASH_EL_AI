@@ -14,6 +14,7 @@
 - `/bizafk set TEXT`, `/bizafk on` and `/bizafk off` configure an encrypted, static away response. The responder is off by default and enforces a four-hour per-customer cooldown. AI suggestion mode takes precedence over away replies so a customer never receives both for the same update.
 - `/bizbio TEXT`, `/bizbio reset` and `/bizname FIRST | LAST` update the connected Business profile only after checking the matching live profile-edit permission.
 - `/bizsticker` on a replied-to existing sticker re-sends that sticker through the same Business connection. It does not convert arbitrary text or images into a new sticker file in this release.
+- `/bizsummarize` and `/biztranslate LANGUAGE` operate on a message the owner replied to from the connected Business account. They use Workers AI and send the summary/translation only to the owner's private bot chat; they do not send a customer reply and do not persist the customer message body.
 
 ## Owner command workflow
 
