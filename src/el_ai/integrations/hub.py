@@ -923,7 +923,7 @@ class HubClient:
             telegram_user_id,
             max_bytes=MAX_TELEGRAM_HANDOFF_BYTES,
             expected_content_type="application/zip",
-            signature=b"PK\\x03\\x04",
+            signature=b"PK" + bytes((3, 4)),
             signature_offset=0,
             file_label="OpenMontage handoff",
         )
