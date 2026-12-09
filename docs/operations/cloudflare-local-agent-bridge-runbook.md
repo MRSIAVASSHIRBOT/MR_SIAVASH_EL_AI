@@ -185,13 +185,15 @@ Restart the EL_AI bridge consumer. HUB remains a separate optional adapter; if i
 
 ### 3. Create an owner-approved pairing challenge
 
-In the EL_AI repository root, run:
+After the Cloudflare bridge consumer is running, send `/pairinfo` in the owner's private Telegram chat. In Native Worker mode this command is routed through the encrypted, signed Bridge queue to the local EL_AI consumer. The response is generated from the same persistent `state_dir/client-id` identity that `HubClient` uses; it is not a Worker-side placeholder UUID.
+
+For an independent local comparison, in the EL_AI repository root run:
 
 ~~~powershell
 .\\.venv\\Scripts\\el-ai.exe client-id
 ~~~
 
-This prints the stable EL_AI installation UUID. It is an identifier, not a credential. Obtain the numeric Telegram owner ID from the local TELEGRAM_OWNER_IDS setting; use the same ID already configured in Cloudflare ALLOWED_TELEGRAM_USER_ID. Never send either value to ChatGPT or a public issue.
+This prints the same stable EL_AI installation UUID returned by Telegram `/pairinfo`. It is an identifier, not a credential. Obtain the numeric Telegram owner ID from the local `TELEGRAM_OWNER_IDS` setting; use the same ID already configured in Cloudflare `ALLOWED_TELEGRAM_USER_ID`. Never send either value to ChatGPT or a public issue. If the CLI and Telegram values differ, stop before creating the HUB challenge and inspect the consumer's `EL_AI_STATE_DIR`; do not pair a second identity by guesswork.
 
 In the authenticated HUB UI, open the **اتصال امن ربات تلگرام** panel. Enter the numeric Telegram owner ID, the EL_AI client UUID, and a recognizable connection label. Start with only the capabilities actually needed:
 
@@ -208,7 +210,7 @@ Create the one-time pairing code in that panel. It is bound to the exact Telegra
 /pair CODE
 ~~~
 
-The local EL_AI consumer exchanges the code with HUB and stores the short-lived access credential and refresh credential in the Windows Credential Manager. Do not paste the pairing code, access token, refresh token, or Hub owner password into ChatGPT, a public channel, or GitHub.
+The Cloudflare Worker encrypts the one-time pairing command into its existing Bridge queue. The local EL_AI consumer pulls it over outbound HTTPS, exchanges the code with HUB at `127.0.0.1:8000`, and stores the short-lived access credential and refresh credential in the Windows Credential Manager. HUB is never exposed to the public internet and the Worker never receives HUB tokens. Do not paste the pairing code, access token, refresh token, or Hub owner password into ChatGPT, a public channel, or GitHub.
 
 Confirm the new client appears in the HUB UI's paired-client list with only the selected scopes. The owner can change scopes or revoke that client there. If a device is lost or replaced, revoke it before pairing a replacement.
 
