@@ -1,5 +1,7 @@
 # EL_AI Roadmap Completion Checkpoint — 2026-12-09
 
+> Historical checkpoint: this snapshot predates PR #264 merge and Worker v62 deployment. The later verified state is in [the production release checkpoint](production-release-checkpoint-2026-12-09.md) and [the refreshed E0–E21 audit](../roadmap/EL_AI_E0_E21_PHASE_AUDIT_2026-12-09.md).
+
 **Repository:** `MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI`  
 **Main reviewed at:** `1728e2355acebc357dcbb7d200631719628e283c`  
 **Scope:** EL_AI only; cross-project interfaces are treated as dependencies, not permission to change the other repositories.  
