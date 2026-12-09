@@ -11,9 +11,9 @@ MR_SIAVASH_EL_AI is the personal conversational agent and Telegram-facing interf
 
 No shared database, inherited permissions, ambient trust, public tunnel to private services or implicit authority between products is permitted.
 
-## Active production topology — verified 2026-12-08
+## Active production topology — verified 2026-12-09
 
-The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. The verified active release is Worker version 61 (`5d2b9914-3197-43cc-b422-6eb204a30edb`), serving 100% of traffic; deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82` was created on 2026-12-08 at 16:29:56 UTC from main commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`. The preceding version 60 release had successful `/health` and `/ready` HTTP checks. Version 61 is verified through Cloudflare's deployment API at 100% traffic; its `/app` HTTP and owner-device acceptance checks remain pending.
+The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. The verified active release is Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), serving 100% of traffic; deployment `77b32ef1-a673-4055-994f-c0a0467a887e` was created on 2026-12-09 at 2026-12-09T18:18:59.544051Z from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Post-deploy smoke checks returned `/health` = `status=ok`, `/ready` = `status=ready`, and `/app` served the Persian RTL Main Mini App. PR #264 also merged the owner-allowlisted signed/encrypted Native HUB Bridge relay through the local consumer; real owner pairing and scope/revocation acceptance remain open.
 
 The Worker maintains separate D1 bindings:
 - `NATIVE_DB` is the Native EL_AI state store for conversation/session, owner context, productivity and Business state.
@@ -84,8 +84,8 @@ Operational requirements:
 
 ## Release and acceptance status
 
-As of the documented 2026-12-08 production read-back:
-- Native Worker version 61 serves 100% of production traffic; Cloudflare API read-back confirms the deployment and binding set. `/app` HTTP and owner-device acceptance remain pending.
+As of the documented 2026-12-09 production read-back:
+- Native Worker version 62 serves 100% of production traffic; Cloudflare API read-back confirms the deployment and unchanged binding set. `/health`, `/ready` and `/app` HTTP smoke checks passed; owner-device and owner Telegram acceptance remain pending.
 - Business update subscription/webhook reconciliation and scheduled invocations were verified.
 - Business tables were created/read back in `NATIVE_DB`; the separate legacy `DB` store was not migrated.
 - The final end-to-end acceptance still requires an owner-initiated message through the connected Telegram Business account to confirm the live permission set and delivery behavior.
