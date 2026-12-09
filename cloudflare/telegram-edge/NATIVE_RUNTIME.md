@@ -1,6 +1,6 @@
 # Native Cloudflare runtime
 
-The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native`. Cloudflare's live deployment API read-back on 2026-12-08 confirms Worker version 61 (`5d2b9914-3197-43cc-b422-6eb204a30edb`) serving 100% of traffic from main commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`. The owner-focused Main Mini App is served at `/app`. The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
+The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native`. Cloudflare's live deployment API read-back on 2026-12-09 confirms Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) serving 100% of traffic from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129` in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`. The owner-focused Main Mini App is served at `/app`. PR #264 adds the owner-only signed/encrypted HUB Bridge command relay; live local pairing and scoped-operation acceptance remain open. The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
 
 ## Required bindings
 
@@ -111,7 +111,7 @@ The Cloudflare production Worker `mr-siavash-el-ir-bot` is running Native mode. 
 
 ### Historical production Business release (2026-12-08)
 
-The following version 60 record documents the Business Companion rollout at 00:24 UTC. It was superseded later on 2026-12-08 by Native Worker version 61; it is retained below as rollout history, not as the current active deployment.
+The following version 60 record documents the Business Companion rollout at 00:24 UTC. It was superseded later on 2026-12-08 by Native Worker version 61, which was itself superseded on 2026-12-09 by version 62; it is retained below as rollout history, not as the current active deployment.
 
 - Historical Worker version: `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), 100% traffic at that rollout.
 - Deployment ID: `11664e09-f5fe-42d5-bd81-432f8fb856aa`.
@@ -126,7 +126,7 @@ Live `/health` and `/ready` checks now pass: `/health` returned `status=ok` and 
 
 ### Future GitHub Actions deployments
 
-The 2026-12-08 GitHub Actions deployment attempt stopped at its credential preflight because repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty. The production deployment was instead uploaded and promoted directly through the authenticated Cloudflare connector using the CI-verified main source; no token or secret was copied into chat or source.
+The 2026-12-08 GitHub Actions deployment attempt and the 2026-12-09 run #101 stopped at the credential preflight because repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` are not configured. For the 2026-12-09 release, the CI-verified main source was uploaded and promoted directly through the authenticated Cloudflare connector; no token or secret value was copied into chat or source.
 
 For future automatic GitHub Actions deployments, configure:
 
@@ -137,7 +137,11 @@ Then run `Deploy Cloudflare Telegram Edge` from `main` or allow the next main pu
 
 ### Current production read-back (2026-12-09)
 
-A read-only Cloudflare API check on 2026-12-09 confirmed the latest deployment is Worker version 61 (5d2b9914-3197-43cc-b422-6eb204a30edb), with deployment ID 04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82, serving 100% of traffic. Its Worker annotation identifies source commit 629b8fcf334de0921ed8cbec1c584039c57cef6f; the version was created at 2026-12-08T16:29:31Z and the deployment at 2026-12-08T16:29:56Z. The same read-back confirmed TELEGRAM_RUNTIME_MODE=native, separate DB and NATIVE_DB bindings, and the expected AI/Bridge bindings. Secret values were not read or exposed. This API read-back does not itself constitute an owner Telegram end-to-end test or a fresh /health or /ready probe.
+Cloudflare API read-back on 2026-12-09 confirms the active deployment is Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), deployment ID `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% of traffic. Its Worker annotation identifies source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; the version was created at 2026-12-09T18:17:36.191059Z and deployment at 2026-12-09T18:18:59.544051Z. The version exposes both `fetch` and `scheduled` handlers. The 13-entry binding inventory, Native runtime mode, Business updates flag, compatibility date `2026-11-30`, existing Cron schedules and observability setting were preserved. The D1 `DB` schema contains `output_delivered_at` and `output_sha256`; the separate `NATIVE_DB` contains `native_owner_preferences` and all five Business tables. A fresh public HTTP smoke test returned `/health` = `status=ok`, `/ready` = `status=ready`, and `/app` served the Persian RTL Main Mini App. Secret values were not read or changed. This does not constitute a real owner Telegram message, Mini App CRUD session, or local HUB pairing acceptance.
+
+### Native HUB Bridge integration (PR #264)
+
+PR #264 is merged into `main`. The Native Worker forwards only allowlisted owner commands through the existing signed/encrypted Bridge queue; the local EL_AI consumer pulls over signed outbound HTTPS and uses its scoped HubClient to contact the loopback HUB. The Worker does not connect to HUB directly and never receives HUB access or refresh tokens. Native D1 tasks, notes and reminders remain separate from canonical HUB records. `/pairinfo` and `/pair` are source-integrated and covered by automated Worker/Python CI, but live owner pairing, scoped command acceptance, scope-denial, refresh/revocation, Bridge replay/lease/idempotency and offline recovery are still unverified.
 
 ### Business automation defaults
 
