@@ -88,6 +88,23 @@ def test_static_hub_route_templates_exist_in_the_contract() -> None:
     assert models_endpoint["required_scope"] == "models:read"
 
 
+def test_pairing_and_refresh_routes_use_the_expected_non_bearer_auth_modes():
+    endpoints = {
+        (item["method"], item["path"]): item
+        for item in _contract()["hub_telegram"]["endpoints"]
+    }
+    expected = {
+        ("POST", "/integrations/telegram/pairing-challenges"): "hub_owner_session",
+        ("POST", "/integrations/telegram/exchange"): "single_use_pairing_code",
+        ("POST", "/integrations/telegram/refresh"): "refresh_token_and_telegram_user_id",
+        ("POST", "/integrations/telegram/clients/{client_id}/revoke"): "hub_owner_session",
+    }
+    for route, auth_mode in expected.items():
+        assert route in endpoints
+        assert endpoints[route]["auth_mode"] == auth_mode
+        assert endpoints[route]["required_scope"] is None
+
+
 def test_canonical_request_observability_contract_includes_bounded_duration():
     request_id = _contract()["observability"]["request_id"]
     expected = ["request_id", "method", "route_template", "status_code", "duration_ms", "outcome"]
