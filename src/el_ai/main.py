@@ -644,6 +644,21 @@ async def _owner_hub_command(
             "\nکد یک‌بارمصرف را فقط برای همین Telegram ID و Client ID در پنل HUB بساز."
         )
 
+    if command == "/pairinfo":
+        if argument:
+            return "روش استفاده: /pairinfo"
+        try:
+            client_id = load_or_create_client_id(settings.state_dir)
+        except InstanceIdentityError:
+            return "شناسهٔ نصب EL_AI در ذخیره‌ساز محلی قابل خواندن یا ایجاد نیست؛ اتصال انجام نشد."
+        return (
+            "اطلاعات جفت‌سازی اتصال محلی EL_AI با HUB\\n"
+            f"Telegram User ID: {telegram_user_id}\\n"
+            f"EL_AI Client ID: {client_id}\\n"
+            "این شناسه محرمانه نیست؛ کد جفت‌سازی یک‌بارمصرف را فقط از پنل HUB بگیر و در گفت‌وگوی خصوصی بفرست.\\n"
+            "برای تکمیل اتصال، HUB_INTEGRATION_ENABLED باید فعال و HUB محلی در دسترس باشد."
+        )
+
     if command == "/pair":
         if not settings.hub_integration_enabled:
             return "اتصال Hub غیرفعال است؛ برای فعال‌سازی، HUB_INTEGRATION_ENABLED=true را آگاهانه تنظیم کن."
