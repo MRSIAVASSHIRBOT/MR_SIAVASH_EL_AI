@@ -1481,3 +1481,143 @@ test("bridge output accepts signature-checked WAV and sends it as audio/wav", as
     assert.equal(uploaded.upload.bytes.length, wav.length);
   });
 });
+
+
+test("bridge refuses an expired lease and permits only a fresh lease token to complete the job", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+
+  await withTelegramFetchMock(async (sentMessages) => {
+    const update = {
+      update_id: 9901,
+      message: {
+        message_id: 71,
+        from: { id: OWNER_ID },
+        chat: { id: OWNER_ID, type: "private" },
+        text: "/status",
+      },
+    };
+    const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(update),
+    }), env);
+    assert.equal(ingress.status, 200);
+    assert.equal(db.jobs.length, 1);
+
+    const firstPull = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "lease-expiry-pull-nonce-0001"),
+      env,
+    );
+    assert.equal(firstPull.status, 200);
+    const firstJob = (await firstPull.json()).job;
+    assert.ok(firstJob);
+    assert.equal(firstJob.attempts, 1);
+
+    db.jobs[0].leaseUntil = Math.floor(Date.now() / 1000) - 1;
+    const staleCompletion = await worker.fetch(
+      await signedBridgeRequest("/bridge/complete", {
+        job_id: firstJob.job_id,
+        lease_token: firstJob.lease_token,
+        reply: "stale reply must not be delivered",
+      }, "lease-expiry-complete-nonce-01"),
+      env,
+    );
+    assert.equal(staleCompletion.status, 409);
+    assert.deepEqual(sentMessages, []);
+
+    const secondPull = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "lease-expiry-pull-nonce-0002"),
+      env,
+    );
+    assert.equal(secondPull.status, 200);
+    const secondJob = (await secondPull.json()).job;
+    assert.ok(secondJob);
+    assert.equal(secondJob.job_id, firstJob.job_id);
+    assert.equal(secondJob.attempts, 2);
+    assert.notEqual(secondJob.lease_token, firstJob.lease_token);
+
+    const completion = await worker.fetch(
+      await signedBridgeRequest("/bridge/complete", {
+        job_id: secondJob.job_id,
+        lease_token: secondJob.lease_token,
+        reply: "fresh lease accepted",
+      }, "lease-expiry-complete-nonce-02"),
+      env,
+    );
+    assert.equal(completion.status, 200);
+    assert.equal(db.jobs[0].state, "done");
+    assert.deepEqual(sentMessages, [{
+      chat_id: OWNER_ID,
+      text: "fresh lease accepted",
+      disable_web_page_preview: true,
+    }]);
+  });
+});
+
+test("bridge quarantines a job after the bounded maximum number of lease attempts", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+  };
+
+  const update = {
+    update_id: 9902,
+    message: {
+      message_id: 72,
+      from: { id: OWNER_ID },
+      chat: { id: OWNER_ID, type: "private" },
+      text: "/status",
+    },
+  };
+  const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+    },
+    body: JSON.stringify(update),
+  }), env);
+  assert.equal(ingress.status, 200);
+  assert.equal(db.jobs.length, 1);
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, `attempt-limit-pull-nonce-${String(attempt).padStart(4, "0")}`),
+      env,
+    );
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.ok(result.job);
+    assert.equal(result.job.attempts, attempt);
+    db.jobs[0].leaseUntil = Math.floor(Date.now() / 1000) - 1;
+  }
+
+  const exhausted = await worker.fetch(
+    await signedBridgeRequest("/bridge/pull", {}, "attempt-limit-pull-nonce-final"),
+    env,
+  );
+  assert.equal(exhausted.status, 200);
+  assert.deepEqual(await exhausted.json(), { job: null });
+  assert.equal(db.jobs[0].state, "pending");
+  assert.ok(db.jobs[0].quarantined_at);
+  assert.equal(db.jobs[0].quarantine_reason, "attempt_limit_exceeded");
+  assert.equal(db.jobs[0].lease_token_hash, null);
+});
