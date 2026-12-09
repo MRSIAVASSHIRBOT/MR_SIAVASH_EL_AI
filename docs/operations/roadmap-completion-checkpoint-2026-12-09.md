@@ -1,7 +1,7 @@
 # EL_AI Roadmap Completion Checkpoint — 2026-12-09
 
 **Repository:** `MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI`  
-**Main reviewed at:** `8128572767639c74a0711ab8bee3704aef2b57d1` (after merge of PR #280)  
+**Main reviewed at:** `80b376cc8931c0f67e9402b775698e8eb3987c59` (after merge of PR #281)  
 **Scope:** EL_AI only; cross-project interfaces are treated as dependencies, not permission to change the other repositories.  
 **Evidence boundary:** GitHub source, PR metadata, exact-main CI/security/Scorecard checks, Cloudflare version/deployment/binding read-back, D1 schema queries and PR #271 public HTTP smoke evidence inspected on 2026-12-09. No local Windows/Android runtime, owner Telegram client or live HUB instance was exercised. No secret values were read.
 
@@ -121,8 +121,16 @@ These were test/documentation-only changes; Worker runtime code did not change. 
 
 ## Latest continuation — 2026-12-09 (PR #280)
 
-- PR #280 adds Worker E2E coverage for expired lease rejection/fresh-token retry and the five-attempt quarantine limit. Exact-head Python 3.11/3.12 CI, Worker tests and Workflow Security Audit passed; post-merge main checks are running at the time of this checkpoint update.
+- PR #280 adds Worker E2E coverage for expired lease rejection/fresh-token retry and the five-attempt quarantine limit. Exact-head Python 3.11/3.12 CI, Worker tests and Workflow Security Audit passed. Post-merge main Python 3.11/3.12 CI and Workflow Security Audit also passed; OpenSSF Scorecard run #240 was still running at the last read.
 - This is test-only. It does not change Worker source, D1 schema/data, bindings, webhook, secrets or production release. The active runtime source remains Worker v62 from commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; do not redeploy an unchanged Worker bundle just because tests/docs changed.
 - PR #277 OpenMontage handoff is blocked: its proposed HUB export route is absent from HUB main and the published manifest. Keep Draft pending a producer-side contract and cross-project tests.
 - PR #174 is closed as incompatible with the accepted Native Worker → local consumer Bridge. PR #279 is closed as superseded by current-main PR #280.
 - PR #259 remains Draft because it is a product strategy proposal requiring owner acceptance. PR #262 remains blocked on a valid HUB/EL_AGENT device contract and physical-device acceptance. PRs #183/#185 remain Draft on the EL_AGENT upstream contract and device acceptance.
+
+
+## Final deployment verification — 2026-12-09
+
+- Main is `80b376cc8931c0f67e9402b775698e8eb3987c59` after PR #281. Python 3.11/3.12 CI and Workflow Security Audit passed. OpenSSF Scorecard #240 was still in progress at the last check.
+- Deployment workflow run #104 completed test and Worker bundle validation, then failed the credential preflight (`CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` missing). Production D1 preflight and deployment were skipped. This is not a successful GitHub Actions deployment.
+- Read-only Cloudflare API verification confirms existing Worker v62 is still active at 100% from runtime source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; deployment ID `77b32ef1-a673-4055-994f-c0a0467a887e`. Binding names/types are present; secret values were not read.
+- PR #280/#281 changed only tests and documentation, not the Worker bundle. Re-deploying unchanged code was not necessary. The current production version remains v62; a future runtime release must pass the repository credential preflight before any deployment is claimed.
