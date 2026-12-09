@@ -31,6 +31,18 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
 - Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.
 
+### Optional Native Worker to local HUB Bridge
+
+PR [#264](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/264) is merged and included in Worker version 62. Native Worker owner commands are routed only through the allowlisted signed/encrypted D1 Bridge queue. The local EL_AI consumer pulls jobs using signed outbound HTTPS and uses the existing scoped HubClient to contact the HUB bound to loopback. The Worker does not hold HUB access or refresh tokens and does not connect directly to HUB.
+
+- `/pairinfo` returns the stable client UUID from the local consumer, the same identity used by HubClient.
+- `/pair CODE` sends a dedicated encrypted one-time pairing payload; only the local consumer exchanges it with HUB.
+- HUB use remains opt-in: the local consumer must be running, `HUB_INTEGRATION_ENABLED=true`, the owner must complete pairing, and each required Hub scope must be granted separately.
+- Native `/task`, `/tasks`, `/memory`, notes and reminders are not aliases for HUB canonical records. Native D1 and HUB state remain distinct.
+- Do not run local Telegram polling while the production webhook owns the same bot token.
+
+A successful Worker deployment proves only that the edge runtime is updated. It does not prove local consumer availability, HUB pairing, owner scopes, refresh/revocation, Bridge replay/lease/idempotency or physical EL_AGENT acceptance.
+
 ### Owner Main Mini App
 
 - Production URL: `https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app`.
