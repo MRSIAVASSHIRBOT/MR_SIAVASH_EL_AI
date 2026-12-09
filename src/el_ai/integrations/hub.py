@@ -546,7 +546,7 @@ class HubClient:
                     async for chunk in response.aiter_bytes():
                         if len(data) + len(chunk) > max_bytes:
                             self._log_request(request_id, "GET", path, response_status_code, "http_error", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
-                            raise HubClientError("Video exceeds the Telegram upload limit", status_code=413)
+                            raise HubClientError(f"{file_label} exceeds the Telegram upload limit", status_code=413)
                         data.extend(chunk)
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
