@@ -26,7 +26,7 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - `/start` and `/menu` send the self-contained Telegram Widget dashboard. If Widget delivery or the client is unavailable, the Worker falls back to a Rich Message with inline navigation.
 - `/guide` and `/help` render the Persian command guide. Pages are `start`, `public`, `privacy`, `ai`, `work` and `tools`; owner pages are redirected to the public guide for non-owners.
 - On dashboard launch, the Worker calls Telegram `setMyCommands` with `all_private_chats` scope for the curated public shortcuts. In the configured owner's private chat, it applies a narrower `chat` scope with the curated owner shortcuts as well.
-- The current menu intentionally exposes 8 public and 18 owner-only primary shortcuts. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler or grant/revoke its authorization.
+- The current menu intentionally exposes 8 public and 23 owner-only primary shortcuts. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler or grant/revoke its authorization.
 - Telegram command names follow Bot API constraints (lowercase English letters, digits and underscore, up to 32 characters). `/tools_local` is the menu-compatible name; `/tools-local` remains accepted as a backward-compatible text alias.
 - The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
 - Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.
@@ -46,6 +46,7 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 
 ### Owner-only commands
 
+- Local Bridge and HUB: `/pairinfo` shows the local EL_AI installation identity, `/pair CODE` completes one-time HUB pairing through the local consumer, and `/queue` shows aggregate queue counts. `/winstatus` and `/wintasks` are read-only EL_AGENT checks relayed through the same local consumer.
 - Conversation: `/model`, `/session`, `/persona [balanced|concise|technical|reset]`, `/intent GOAL`, `/translate LANGUAGE | TEXT`, `/summarize TEXT`.
 - Allowlisted tools: `/tools_local` (legacy `/tools-local` alias), `/research`, `/calc`, `/textstats`, `/jsoncheck`.
 - Tasks: `/task TITLE`, `/tasks`, `/done TASK_ID`.
