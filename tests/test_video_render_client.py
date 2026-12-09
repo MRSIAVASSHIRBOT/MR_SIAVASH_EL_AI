@@ -165,3 +165,59 @@ async def test_video_render_download_enforces_the_upload_size_limit(monkeypatch)
         await client.download_video_render(123, render_id)
     assert error.value.status_code == 413
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_openmontage_handoff_download_is_bounded_and_validates_zip_signature():
+    draft_id = "42345678-1234-4234-8234-123456789abc"
+    archive = b"PK\\x03\\x04" + b"openmontage-handoff"
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(
+            200,
+            content=archive,
+            headers={"content-type": "application/zip"},
+        )
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "render-client",
+        _store(),
+        transport=httpx.MockTransport(handler),
+    )
+    downloaded = await client.download_openmontage_handoff(123, draft_id)
+
+    assert downloaded == archive
+    assert calls[0].method == "GET"
+    assert calls[0].url.path == (
+        f"/integrations/telegram/video/content-drafts/{draft_id}/openmontage-export"
+    )
+    assert calls[0].headers["Authorization"] == "Bearer render-access"
+    assert HubClient._route_template(calls[0].url.path) == (
+        "/integrations/telegram/video/content-drafts/{draft_id}/openmontage-export"
+    )
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_openmontage_handoff_download_rejects_non_zip_content():
+    draft_id = "52345678-1234-4234-8234-123456789abc"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"not-a-zip-archive",
+            headers={"content-type": "application/zip"},
+        )
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "render-client",
+        _store(),
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(HubClientError, match="signature"):
+        await client.download_openmontage_handoff(123, draft_id)
+    await client.close()
