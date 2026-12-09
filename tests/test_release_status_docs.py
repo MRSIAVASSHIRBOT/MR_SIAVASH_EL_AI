@@ -12,7 +12,7 @@ def test_readme_records_the_active_production_worker_v63():
     assert "serving 100% of traffic" in readme
     assert "CLOUDFLARE_API_TOKEN" in readme
     assert "CLOUDFLARE_ACCOUNT_ID" in readme
-    assert "a separate direct Cloudflare API upload/deployment succeeded" in readme
+    assert "a separate direct Cloudflare API version upload and traffic deployment succeeded" in readme
 
 
 def test_phase_audit_separates_failed_actions_preflight_from_successful_cloudflare_release():
