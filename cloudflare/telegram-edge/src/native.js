@@ -43,6 +43,11 @@ const OWNER_ONLY_BOT_COMMANDS = [
   { command: "bizassist", description: "پیشنهاد پاسخ با تأیید مالک" },
   { command: "bizquick", description: "مدیریت پاسخ‌های آماده Business" },
   { command: "bizstatus", description: "وضعیت اتصال و مجوزهای Business" },
+  { command: "pairinfo", description: "شناسه جفت‌سازی اتصال امن EL_AI با HUB" },
+  { command: "pair", description: "اتصال EL_AI محلی به HUB با کد یک‌بارمصرف" },
+  { command: "queue", description: "وضعیت صف اتصال محلی" },
+  { command: "winstatus", description: "وضعیت فقط‌خواندنی EL_AGENT روی Windows" },
+  { command: "wintasks", description: "فهرست فقط‌خواندنی وظایف زمان‌بندی‌شده Windows" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
