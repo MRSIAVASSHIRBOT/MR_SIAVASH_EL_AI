@@ -1346,6 +1346,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "task", "tasks", "memory", "memories", "remind", "reminders",
     "model", "session", "persona", "intent", "translate", "summarize", "research",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
+    "pairinfo", "pair", "queue", "winstatus", "wintasks",
   ]);
   for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
