@@ -13,8 +13,8 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E4 | Partial | Intent preview exists; no complete general intent model. |
 | E5 | Partial | No unified Telegram private knowledge/context interface. |
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
-| E7 | Partial, expanded | PR #264 integrates owner-only pairing/command relay through the signed/encrypted Bridge and local scoped HubClient; live pairing, approval/delegation lifecycle and revocation tests remain. |
-| E8 | Partial | Catalogue exists; EL_AI tool invocation lifecycle is missing. |
+| E7 | Partial, expanded | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
+| E8 | Partial | Read-only catalogue and selected HUB operations exist; general ToolRegistry invocation through current owner grants/approval is not integrated. |
 | E9 | Partial, production release verified | Worker v62 is deployed at 100%; `/health`, `/ready` and `/app` smoke checks pass. Owner Telegram, Mini App CRUD and Business message acceptance remain open. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
@@ -22,7 +22,7 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E13 | Partial | Curated research/public Gateway; private knowledge workflow incomplete. |
 | E14 | Partial | Tasks/notes/reminders exist in distinct Native D1 and HUB stores. |
 | E15 | Not implemented | No EL_AI curriculum, exercises, progress or assessment. |
-| E16 | Not implemented in main | Device PRs remain draft; PR #262 uses HUB routes not found in HUB main. |
+| E16 | Not implemented in main | PR #262 remains Draft and calls direct HUB device routes not present in HUB main; the supported ToolRegistry path still needs a versioned EL_AI adapter and owner approval integration. |
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
