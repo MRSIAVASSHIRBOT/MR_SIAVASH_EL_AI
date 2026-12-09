@@ -25,7 +25,7 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
 | E7 | Partial | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
 | E8 | Partial, contract-boundary verified | Paired Telegram can read the versioned catalog with `tools:read` only (`execution_authorized=false`). Generic `/tools/*` grants/approval/invoke endpoints require a HUB owner web session (`require_user`); no Telegram-scoped invocation/approval adapter is published. |
-| E9 | Partial; production Worker v62 last verified before PR #283 | Worker v62 was last read back at 100% for runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; `/health`, `/ready` and `/app` public HTTP smoke checks passed on that release. PR #283's `/website` command is merged to main but not verified in the active Worker. |
+| E9 | Partial; production Worker v63 verified | Worker v63 is active at 100% for source commit `cde975493cb8958a8b5e09369d9cc984eeb24460`, which includes PR #283's `/website` command. `/health`, `/ready` and `/app` smoke checks were previously verified on v62; a fresh v63 owner Telegram acceptance is still separate. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
 | E12 | Partial | Owner-consented transcription merged; no TTS or voice conversation. |
@@ -36,15 +36,15 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
-| E20 | Partial, release gate open for latest main | Production Worker v62 and public HTTP readiness were last read back on 2026-12-09. PR #283 changed main but its post-merge deployment failed credential preflight; latest main is not proven deployed. Real owner pairing, Telegram/Business acceptance and device acceptance remain. |
+| E20 | Partial, owner acceptance gates remain | Production Worker v63 is active at 100% from PR #283 source commit `cde975493cb8958a8b5e09369d9cc984eeb24460`; main's only later commit is documentation. Real owner pairing, Telegram/Business acceptance and device acceptance remain. GitHub Actions automatic deployment still lacks its Cloudflare credential configuration. |
 | E21 | Planned / gated | No accepted Digital Twin or personal knowledge graph. Define data provenance, ownership, retention, export/deletion, consent and privacy boundaries before implementation. |
 
 ## Post-merge update — PR #283 (2026-12-10)
 
 - PR [#283](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/283) merged the public Telegram `/website` command, its localized guide/fallback entry and regression coverage. Main baseline is `cde975493cb8958a8b5e09369d9cc984eeb24460`.
 - Exact-head tests before merge passed: Telegram Edge Worker tests, Python CI, Workflow Security Audit and the PR's other applicable checks. Post-merge main CI, Worker tests, Workflow Security Audit and OpenSSF Scorecard passed.
-- Post-merge deployment run [48403087904](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48403087904) failed at credential preflight because `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` were empty. D1 preflight and Worker deployment were skipped. Do not mark the new command as production-deployed.
-- The last independent Cloudflare read-back remains Worker v62 sourced from `23b9fb5057814f897f7da7e0402fd618ee1eb129`. No post-PR #283 production read-back is available in this audit.
+- Post-merge GitHub Actions deployment run [48403087904](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48403087904) failed at credential preflight because `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` were empty; its D1 and deploy steps were skipped.
+- A separate direct Cloudflare API upload and traffic deployment succeeded. Read-back on 2026-12-10 confirms Worker v63 (`4743a19b-c909-4ac9-b7e6-29a5366a430a`), deployment `94010af9-cdd3-48c1-aa31-8668e8b49d41`, serving 100% of traffic from PR #283 source commit `cde975493cb8958a8b5e09369d9cc984eeb24460`. The only later main commit is documentation. PR #283 changes no D1 schema, so no migration was required.
 
 ## Evidence updates
 
@@ -76,7 +76,7 @@ Keep Draft and reconcile it against current main, ADR-0051 and the latest Native
 - PR #275 added a negative compatibility regression test ensuring generic owner-web ToolRegistry routes and unpublished direct Telegram device routes remain absent from the pinned Telegram manifest and unknown to HubClient route-template logging. Exact-head Python 3.11/3.12 CI and Workflow Security Audit passed; main commit `f6dd4d431b5e4ddfde1fd687d2c981e42d5aee1c` merged the test.
 - PR #276 updated the Persian user guide with owner-only Native Bridge commands, one-time pairing safeguards, HUB/Native D1 separation and current read-only EL_AGENT boundaries. Exact-head Python 3.11/3.12 CI and Workflow Security Audit passed; merged main is `5807bd9328f40b753c13cc338ec9ef31a79582aa`.
 - Post-merge main CI #3253, Workflow Security Audit #1173 and OpenSSF Scorecard #237 passed. These were test/documentation changes only; they did not change Worker runtime code or require another deployment.
-- Cloudflare Worker v62 remains active at 100% for runtime source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; public `/health`, `/ready` and `/app` smoke checks are documented as passed. Owner pairing, owner Mini App CRUD and Business account acceptance remain open.
+- At the 2026-12-09 PRs #274–#276 checkpoint, Cloudflare Worker v62 remained active at 100% for runtime source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; public `/health`, `/ready` and `/app` smoke checks were documented as passed. PR #283 later advanced the active Worker to v63. Owner pairing, owner Mini App CRUD and Business account acceptance remain open.
 
 ## E8 / E16 ToolRegistry authorization boundary
 
@@ -93,11 +93,11 @@ For E16, HUB's existing `device.registry.list` and `device.app_launch.submit` to
 ## Important discrepancies and limits
 
 - `src/el_ai/capabilities.py` has 61 catalogue rows including two aliases; hard-coded counts are 2 configured, 12 implemented, 13 partial and 34 planned. These labels are not runtime evidence.
-- A read-only Cloudflare API read-back on 2026-12-09 confirms Worker v62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) is the latest deployment, ID `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% traffic from source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Version 61 is now historical. The expected 13 binding names/types, compatibility date, observability settings and Cron schedules were preserved; D1 read-back confirmed the Bridge output columns and Native core/productivity/Business tables.
+- A read-only Cloudflare API read-back on 2026-12-10 confirms Worker v63 (`4743a19b-c909-4ac9-b7e6-29a5366a430a`) is the latest deployment, ID `94010af9-cdd3-48c1-aa31-8668e8b49d41`, serving 100% of traffic from source commit `cde975493cb8958a8b5e09369d9cc984eeb24460`. Version 62 is the prior Bridge release. The expected 13 binding names/types, compatibility date, observability settings and Cron schedules were preserved; D1 read-back confirmed the Bridge output columns and Native core/productivity/Business tables. PR #283 introduced no D1 schema changes.
 - The 2026-12-08 production documentation says the connected Business webhook and D1 schema were read back, but still requires an owner-initiated test message through the connected Business account.
-- GitHub Actions post-merge deploy run #101 failed at its explicit credential preflight because the Cloudflare Actions secret and variable were empty; D1 and deployment steps were skipped. Cloudflare API read-back separately confirms that version 62 for the exact merged commit is active. Configure repository Actions credentials for future automated releases; never put credentials in source or chat.
+- GitHub Actions post-merge deploy run #101 (PR #264) failed at its explicit credential preflight because the Cloudflare Actions secret and variable were empty; D1 and deployment steps were skipped. A separate direct Cloudflare API deployment later published PR #264's bridge source as v62, then PR #283's `/website` source as v63. Configure repository Actions credentials for future automated releases; never put credentials in source or chat.
 - GitHub branch metadata reports `main` as unprotected (`protected=false`) on 2026-12-09. No repository protection settings were changed; require current-head CI and appropriate review rules before treating `main` as guarded.
-- No local Windows/Android runtime, owner Telegram account or live HUB instance was exercised. Cloudflare production deployment and D1 schema were read back without reading secret values. Fresh public HTTP `/health`, `/ready` and `/app` smoke checks on version 62 passed; live owner pairing, Telegram command, Business message and device acceptance remain unverified.
+- No local Windows/Android runtime, owner Telegram account or live HUB instance was exercised. Cloudflare production Worker v63 and existing D1 schema were read back without reading secret values. Public HTTP `/health`, `/ready` and `/app` smoke checks were verified on v62 before the `/website`-only release; live owner pairing, `/website` Telegram command, Business message and device acceptance remain unverified.
 
 ## Completion standard
 
@@ -117,13 +117,13 @@ PR [#280](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/280) merged a
 - An expired lease cannot complete or deliver a reply; the retry receives a fresh lease token, and only that token can complete the job.
 - A job is quarantined after the configured five lease attempts; a sixth lease is not issued.
 
-Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed. These tests use the in-memory D1 adapter and do not prove live Cloudflare D1 concurrency, local HUB pairing, or Telegram owner acceptance. The production Worker source did not change; a fresh Cloudflare API read-back confirms version 62 remains active at 100% traffic from runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
+Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed. These tests use the in-memory D1 adapter and do not prove live Cloudflare D1 concurrency, local HUB pairing, or Telegram owner acceptance. At that PR #280 checkpoint, the production Worker source did not change and version 62 remained active at 100% traffic from runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; PR #283 later deployed v63.
 
 
 ## Remaining owner/environment gates — refreshed 2026-12-10
 
-- Configure the repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` through GitHub's secret-management UI. Values were not read or changed. Only then rerun the rollback-safe deployment workflow and verify the exact active Worker version, traffic allocation, bindings, D1 schema and public endpoints.
-- The active production Worker remains last evidenced at v62 / source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; the new main `/website` command must not be claimed as live until deployed and read back.
+- Configure the repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` through GitHub's secret-management UI. Values were not read or changed. This is required for future automatic deployments; the current Worker v63 was published separately and read back at 100%.
+- The active production Worker is v63 / source commit `cde975493cb8958a8b5e09369d9cc984eeb24460`; the `/website` code is deployed, but actual owner Telegram invocation/acceptance has not been independently exercised.
 - Live local HUB pairing, actual Telegram owner acceptance, Business account message acceptance and physical Windows/Android acceptance remain separate gates.
 - PR #262 remains Draft because it requests direct HUB device routes not published on HUB main; PR #277 remains Draft until HUB publishes/tests the owner-scoped OpenMontage export contract and manifest entry.
 
@@ -138,5 +138,5 @@ Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed
 
 - PR #281 merged as `80b376cc8931c0f67e9402b775698e8eb3987c59`; main CI Python 3.11/3.12 and Workflow Security Audit passed. OpenSSF Scorecard run #240 was still running at the last read.
 - Post-merge deployment workflow run #104 completed its test/bundle jobs successfully, but the `Deploy production Worker` job failed at `Verify deployment credentials are configured`. The subsequent D1 preflight and Worker deploy steps were skipped. The repository Actions Cloudflare token/Account ID configuration is still missing; no secret values were read.
-- This main delta contains only test/documentation changes, so no new Worker bundle was required. Independent Cloudflare API GET read-back confirms Worker v62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) still serves 100% traffic in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, sourced from runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Bindings and secret names/types remain intact; secret values were not accessed.
+- At the PR #281 checkpoint, this main delta contained only test/documentation changes, so no new Worker bundle was required. The then-current Cloudflare API GET read-back confirmed Worker v62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) served 100% traffic in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, sourced from runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. PR #283 later advanced production to v63. Bindings and secret names/types remained intact; secret values were not accessed.
 - Do not claim run #104 deployed the Worker. A future code-changing release requires fixing the repository deployment credential preflight through the approved secret-management UI, then re-running the rollback-safe deployment workflow and reading back the exact new version.
