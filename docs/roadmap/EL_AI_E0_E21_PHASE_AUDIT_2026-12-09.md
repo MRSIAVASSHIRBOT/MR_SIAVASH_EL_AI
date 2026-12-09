@@ -1,6 +1,6 @@
 # Audit refresh
 
-Current baseline: `b4b4fdbaee3a4656c35d5ea7239087fb483edf99`.
+Initial audit baseline: `b4b4fdbaee3a4656c35d5ea7239087fb483edf99`. Latest reviewed main after PR #264 and production release: `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
 
@@ -13,9 +13,9 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E4 | Partial | Intent preview exists; no complete general intent model. |
 | E5 | Partial | No unified Telegram private knowledge/context interface. |
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
-| E7 | Partial | HUB primitives exist; Telegram delegation lifecycle is missing. |
+| E7 | Partial, expanded | PR #264 integrates owner-only pairing/command relay through the signed/encrypted Bridge and local scoped HubClient; live pairing, approval/delegation lifecycle and revocation tests remain. |
 | E8 | Partial | Catalogue exists; EL_AI tool invocation lifecycle is missing. |
-| E9 | Partial | Production Worker documented; owner live acceptance remains open. |
+| E9 | Partial, production release verified | Worker v62 is deployed at 100%; `/health`, `/ready` and `/app` smoke checks pass. Owner Telegram, Mini App CRUD and Business message acceptance remain open. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
 | E12 | Partial | Owner-consented transcription merged; no TTS or voice conversation. |
@@ -26,7 +26,7 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
-| E20 | Partial, release open | Pairing, Business and production read-back gates remain. |
+| E20 | Partial, release evidence updated | Worker v62 deployment and HTTP readiness are verified; real owner pairing, Telegram/Business acceptance and device acceptance remain. |
 | E21 | Not implemented | No Digital Twin or personal knowledge graph. |
 
 ## Evidence updates
@@ -38,12 +38,14 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 - PR #253 merged: rollback-aware deployment workflow; production deploy still depends on credential preflight.
 - PR #261 merged: reconciled production and architecture documentation.
 - PR #265 merged as `b4b4fdbaee3a4656c35d5ea7239087fb483edf99`; post-merge Python 3.11/3.12 CI, security audit and Scorecard passed.
+- PR #267 reconciled the production read-back; PR #268 synced the pinned HUB hybrid manifest fixture to canonical v1.2.0 and added pairing/refresh route contract assertions.
+- PR #264 merged the Native HUB Bridge source integration; its live acceptance and deployment evidence are recorded below.
 
 ## Open integration PRs
 
-### PR #264
+### PR #264 — merged
 
-Current head `9a0581107187a69500ade49d8e410fababf6f292` is based on current main (41 ahead, 0 behind, no force push). Python 3.11/3.12 CI, Telegram Edge Worker Tests and Workflow Security Audit passed. Deployment workflow bundle validation passed; the actual production deployment job was skipped. Keep Draft until real local consumer/HUB pairing, scope denial, refresh/revocation, Bridge replay/lease and owner Telegram acceptance are completed.
+PR #264 merged as `23b9fb5057814f897f7da7e0402fd618ee1eb129`. It integrates owner-only Native HUB pairing and allowlisted command relay through the signed/encrypted Bridge and local scoped HubClient. Its exact-head CI and security checks passed; post-merge Python 3.11/3.12 CI, Worker tests, Workflow Security Audit and OpenSSF Scorecard also passed. The same main source is deployed as Worker v62 at 100% traffic. Automated tests and HTTP smoke checks do not prove live local consumer/HUB pairing, scope denial, refresh/revocation, Bridge replay/lease/idempotency or owner Telegram acceptance; these remain live release-acceptance gates.
 
 ### PR #262
 
@@ -56,11 +58,11 @@ Keep Draft and reconcile it against current main, ADR-0051 and the latest Native
 ## Important discrepancies and limits
 
 - `src/el_ai/capabilities.py` has 61 catalogue rows including two aliases; hard-coded counts are 2 configured, 12 implemented, 13 partial and 34 planned. These labels are not runtime evidence.
-- A read-only Cloudflare API read-back on 2026-12-09 resolved the apparent version discrepancy: Worker v61 (5d2b9914-3197-43cc-b422-6eb204a30edb) is the latest deployment, ID 04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82, serving 100% traffic from source commit 629b8fcf334de0921ed8cbec1c584039c57cef6f. Version 60 (ac6f226f-886f-47a1-af2f-6b29109f5c29, deployment 11664e09-f5fe-42d5-bd81-432f8fb856aa) is the earlier Business rollout and was superseded later on 2026-12-08. The Native runtime document now distinguishes historical and active records.
+- Cloudflare read-back after PR #264 confirms Worker v62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) is the latest deployment, ID `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% traffic from source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Version 61 (`5d2b9914-3197-43cc-b422-6eb204a30edb`) is now historical; version 60 remains the earlier Business rollout. The 13-entry binding inventory, Native runtime mode, Business updates flag, compatibility date and existing Cron schedules were preserved.
 - The 2026-12-08 production documentation says the connected Business webhook and D1 schema were read back, but still requires an owner-initiated test message through the connected Business account.
-- GitHub Actions production deployment credential preflight was previously skipped because Cloudflare Action credentials were absent. Do not put credentials in source or chat.
+- GitHub Actions production deployment run #101 passed its test jobs but stopped at credential preflight because the repository Cloudflare Action secret/variable were not configured. The same CI-verified source was directly deployed through the authenticated Cloudflare API and read back at 100% traffic; no secret values were read or exposed.
 - Branch-protection state remains unverified because the connected GitHub integration could not read it (403).
-- No local Windows/Android runtime, owner Telegram account, or live HUB instance was exercised during this audit. A read-only Cloudflare API read-back confirmed the production Worker deployment and non-secret settings/binding inventory; no production mutation was performed, and health/readiness endpoints were not freshly probed.
+- No local Windows/Android runtime, owner Telegram account or live HUB instance was exercised. The Worker source was deployed to production, but no production webhook, secret, binding, Cron or D1 schema mutation was made. `/health`, `/ready` and `/app` HTTP smoke checks were freshly run and passed; live owner pairing, Telegram command, Business message and device acceptance remain unverified.
 
 ## Completion standard
 
