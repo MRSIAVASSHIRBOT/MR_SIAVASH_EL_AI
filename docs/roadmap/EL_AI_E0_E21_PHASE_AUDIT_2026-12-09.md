@@ -1,6 +1,6 @@
 # Audit refresh
 
-Current baseline: `435ec7af37cebe3a79f69c191c1bbd00be3013e6` (refreshed after PR #271 merged on 2026-12-09).
+Current baseline: `5807bd9328f40b753c13cc338ec9ef31a79582aa` (refreshed after PRs #274, #275 and #276 merged on 2026-12-09).
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
 
@@ -62,6 +62,14 @@ Keep Draft and do not merge as written. HUB main exposes `device.registry.list` 
 ### PR #259
 
 Keep Draft and reconcile it against current main, ADR-0051 and the latest Native runtime. Its proposed role separation is useful, but it explicitly lacks real user/retention evidence.
+
+## Latest main refresh — PRs #274–#276
+
+- PR #274 merged the explicit HUB ToolRegistry / Telegram authentication boundary. The paired Telegram client can read only the metadata-only catalogue through `tools:read`; generic owner-web `/tools/*` grant, approval and invocation endpoints require the separate HUB owner web session. Do not send the paired Telegram token to those routes.
+- PR #275 added a negative compatibility regression test ensuring generic owner-web ToolRegistry routes and unpublished direct Telegram device routes remain absent from the pinned Telegram manifest and unknown to HubClient route-template logging. Exact-head Python 3.11/3.12 CI and Workflow Security Audit passed; main commit `f6dd4d431b5e4ddfde1fd687d2c981e42d5aee1c` merged the test.
+- PR #276 updated the Persian user guide with owner-only Native Bridge commands, one-time pairing safeguards, HUB/Native D1 separation and current read-only EL_AGENT boundaries. Exact-head Python 3.11/3.12 CI and Workflow Security Audit passed; merged main is `5807bd9328f40b753c13cc338ec9ef31a79582aa`.
+- Post-merge main CI #3253, Workflow Security Audit #1173 and OpenSSF Scorecard #237 passed. These were test/documentation changes only; they did not change Worker runtime code or require another deployment.
+- Cloudflare Worker v62 remains active at 100% for runtime source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; public `/health`, `/ready` and `/app` smoke checks are documented as passed. Owner pairing, owner Mini App CRUD and Business account acceptance remain open.
 
 ## E8 / E16 ToolRegistry authorization boundary
 
