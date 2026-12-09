@@ -93,7 +93,7 @@ OWNER_HUB_COMMANDS = frozenset({
     "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
     "/videorenderdownload", "/videorendercancel",
     "/videoscenes", "/videoscenestatus", "/videoscenecancel",
-    "/videoscenehistory", "/videosceneexport",
+    "/videoscenehistory", "/videosceneexport", "/openmontage",
 })
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
@@ -2225,6 +2225,39 @@ async def _owner_hub_command(
                     return "رندر پیدا نشد یا متعلق به حساب متصل نیست."
                 raise
 
+        if command == "/openmontage":
+            if not argument:
+                return "روش استفاده: /openmontage CONTENT_DRAFT_ID"
+            try:
+                draft_id = str(UUID(argument))
+            except ValueError:
+                return "شناسه پیش‌نویس محتوا باید یک UUID معتبر باشد."
+            if api is None or chat_id is None:
+                return "ارسال فایل در این محیط تلگرام فعال نیست."
+            try:
+                handoff = await hub.download_openmontage_handoff(
+                    telegram_user_id, draft_id
+                )
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز video:read برای این ربات فعال نیست."
+                if exc.status_code == 404:
+                    return "پیش‌نویس ویدیویی پیدا نشد یا متعلق به حساب متصل نیست."
+                if exc.status_code == 409:
+                    return "رسانهٔ پیوست‌شده معتبر نیست یا دیگر در دسترس نیست."
+                if exc.status_code == 413:
+                    return "بسته از سقف ارسال تلگرام بزرگ‌تر است؛ آن را از داشبورد خصوصی Hub دریافت کن."
+                if exc.status_code == 422:
+                    return "این پیش‌نویس از نوع ویدیویی پشتیبانی‌شده نیست."
+                raise
+            await api.send_document(
+                chat_id,
+                handoff,
+                filename=f"openmontage-{draft_id[:8]}.zip",
+                caption="بستهٔ تحویل تولید محتوا به OpenMontage · بدون اجرای خودکار یا مجوز انتشار",
+            )
+            return "بستهٔ تحویل OpenMontage در همین گفت‌وگوی خصوصی ارسال شد."
+
         if command == "/videoscenes":
             parts = argument.split()
             if not parts or len(parts) > 3:
@@ -2449,6 +2482,7 @@ OWNER_BOT_COMMANDS = (
     {"command": "videoscenecancel", "description": "لغو تحلیل صحنه"},
     {"command": "videoscenehistory", "description": "تاریخچه تحلیل صحنه"},
     {"command": "videosceneexport", "description": "خروجی CSV زمان‌های صحنه"},
+    {"command": "openmontage", "description": "بستهٔ تحویل پیش‌نویس ویدیو به OpenMontage"},
     {"command": "health", "description": "سلامت و آمار ربات"},
     {"command": "analytics", "description": "گزارش تجمیعی استفاده، فقط مالک"},
     {"command": "site", "description": "پرسش از دانش سایت"},
