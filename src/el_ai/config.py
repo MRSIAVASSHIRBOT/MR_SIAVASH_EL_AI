@@ -13,11 +13,13 @@ class ConfigurationError(ValueError):
     """Raised when runtime configuration is missing or invalid."""
 
 
-def _telegram_bot_token(raw: str | None) -> str:
-    """Validate the local Bot API token shape without contacting Telegram."""
+def _telegram_bot_token(
+    raw: str | None, *, name: str = "TELEGRAM_BOT_TOKEN"
+) -> str:
+    """Validate a local Bot API token shape without contacting Telegram."""
     token = (raw or "").strip()
     if not token:
-        raise ConfigurationError("TELEGRAM_BOT_TOKEN is required")
+        raise ConfigurationError(f"{name} is required")
     bot_id, separator, secret = token.partition(":")
     if (
         not separator
@@ -27,7 +29,7 @@ def _telegram_bot_token(raw: str | None) -> str:
         or any(character.isspace() for character in token)
     ):
         raise ConfigurationError(
-            "TELEGRAM_BOT_TOKEN must contain a numeric bot ID and a non-empty token"
+            f"{name} must contain a numeric bot ID and a non-empty token"
         )
     return token
 
@@ -208,6 +210,7 @@ def _hub_url(
 class Settings:
     telegram_bot_token: str | None = field(repr=False)
     owner_ids: frozenset[int]
+    telegram_outbound_bot_token: str | None = field(default=None, repr=False)
     telegram_transport: str = "local_polling"
     telegram_bridge_url: str | None = None
     telegram_bridge_shared_secret: str | None = field(default=None, repr=False)
@@ -241,6 +244,14 @@ class Settings:
             if transport == "local_polling"
             else None
         )
+        outbound_token = None
+        if transport == "cloudflare_bridge":
+            raw_outbound_token = os.getenv("TELEGRAM_OUTBOUND_BOT_TOKEN")
+            if raw_outbound_token and raw_outbound_token.strip():
+                outbound_token = _telegram_bot_token(
+                    raw_outbound_token,
+                    name="TELEGRAM_OUTBOUND_BOT_TOKEN",
+                )
         bridge_url = None
         bridge_secret = None
         bridge_timeout = 8
@@ -305,6 +316,7 @@ class Settings:
         return cls(
             telegram_bot_token=token,
             owner_ids=owner_ids,
+            telegram_outbound_bot_token=outbound_token,
             telegram_transport=transport,
             telegram_bridge_url=bridge_url,
             telegram_bridge_shared_secret=bridge_secret,
