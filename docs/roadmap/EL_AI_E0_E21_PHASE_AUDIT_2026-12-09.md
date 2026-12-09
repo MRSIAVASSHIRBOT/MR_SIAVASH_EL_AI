@@ -1,6 +1,6 @@
 # Audit refresh
 
-Current baseline: `80b376cc8931c0f67e9402b775698e8eb3987c59` (refreshed after PR #281 merged on 2026-12-09).
+Current baseline: `cde975493cb8958a8b5e09369d9cc984eeb24460` (`main`, refreshed 2026-12-10 after PR #283 merged).
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
 
@@ -25,7 +25,7 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
 | E7 | Partial | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
 | E8 | Partial, contract-boundary verified | Paired Telegram can read the versioned catalog with `tools:read` only (`execution_authorized=false`). Generic `/tools/*` grants/approval/invoke endpoints require a HUB owner web session (`require_user`); no Telegram-scoped invocation/approval adapter is published. |
-| E9 | Partial, production release verified | Worker v62 is deployed at 100%; `/health`, `/ready` and `/app` public HTTP smoke checks pass. Owner Telegram, Mini App CRUD and Business message acceptance remain open. |
+| E9 | Partial; production Worker v62 last verified before PR #283 | Worker v62 was last read back at 100% for runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; `/health`, `/ready` and `/app` public HTTP smoke checks passed on that release. PR #283's `/website` command is merged to main but not verified in the active Worker. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
 | E12 | Partial | Owner-consented transcription merged; no TTS or voice conversation. |
@@ -36,8 +36,15 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
-| E20 | Partial, release evidence updated | Worker v62 deployment and public HTTP readiness are verified; real owner pairing, Telegram/Business acceptance and device acceptance remain. |
+| E20 | Partial, release gate open for latest main | Production Worker v62 and public HTTP readiness were last read back on 2026-12-09. PR #283 changed main but its post-merge deployment failed credential preflight; latest main is not proven deployed. Real owner pairing, Telegram/Business acceptance and device acceptance remain. |
 | E21 | Planned / gated | No accepted Digital Twin or personal knowledge graph. Define data provenance, ownership, retention, export/deletion, consent and privacy boundaries before implementation. |
+
+## Post-merge update — PR #283 (2026-12-10)
+
+- PR [#283](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/283) merged the public Telegram `/website` command, its localized guide/fallback entry and regression coverage. Main baseline is `cde975493cb8958a8b5e09369d9cc984eeb24460`.
+- Exact-head tests before merge passed: Telegram Edge Worker tests, Python CI, Workflow Security Audit and the PR's other applicable checks. Post-merge main CI, Worker tests, Workflow Security Audit and OpenSSF Scorecard passed.
+- Post-merge deployment run [48403087904](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48403087904) failed at credential preflight because `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` were empty. D1 preflight and Worker deployment were skipped. Do not mark the new command as production-deployed.
+- The last independent Cloudflare read-back remains Worker v62 sourced from `23b9fb5057814f897f7da7e0402fd618ee1eb129`. No post-PR #283 production read-back is available in this audit.
 
 ## Evidence updates
 
@@ -111,6 +118,14 @@ PR [#280](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/280) merged a
 - A job is quarantined after the configured five lease attempts; a sixth lease is not issued.
 
 Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed. These tests use the in-memory D1 adapter and do not prove live Cloudflare D1 concurrency, local HUB pairing, or Telegram owner acceptance. The production Worker source did not change; a fresh Cloudflare API read-back confirms version 62 remains active at 100% traffic from runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
+
+
+## Remaining owner/environment gates — refreshed 2026-12-10
+
+- Configure the repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` through GitHub's secret-management UI. Values were not read or changed. Only then rerun the rollback-safe deployment workflow and verify the exact active Worker version, traffic allocation, bindings, D1 schema and public endpoints.
+- The active production Worker remains last evidenced at v62 / source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; the new main `/website` command must not be claimed as live until deployed and read back.
+- Live local HUB pairing, actual Telegram owner acceptance, Business account message acceptance and physical Windows/Android acceptance remain separate gates.
+- PR #262 remains Draft because it requests direct HUB device routes not published on HUB main; PR #277 remains Draft until HUB publishes/tests the owner-scoped OpenMontage export contract and manifest entry.
 
 ## Remaining integration dependencies
 
