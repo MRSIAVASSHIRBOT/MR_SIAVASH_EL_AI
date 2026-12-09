@@ -54,6 +54,7 @@ A successful Worker deployment proves only that the edge runtime is updated. It 
 ### Public commands
 
 - `/start`, `/menu`, `/guide`, `/help`: dashboard and guide.
+- `/website`: return the official public MR_SIAVASH_AI website as a fixed Telegram URL button; it does not establish a website account, shared session, or identity link.
 - Voice transcription: send a voice/audio file and choose **تبدیل به متن**; transcription is owner-private, one-use, and limited to 2 MB. Audio is sent to Cloudflare Workers AI only after the owner selects transcription; the Worker persists neither audio contents nor the resulting transcript. Encrypted file metadata expires after 10 minutes and is removed by the minute maintenance job.
 - `/me`, `/user`, `/stats`: the invoking user's own Telegram profile fields and this bot's per-user conversation counts. Public history is off by default.
 - `/history on|off|clear`: opt-in, disable-and-delete, or clear the current per-user public archive.
