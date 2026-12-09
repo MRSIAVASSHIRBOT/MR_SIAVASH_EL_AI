@@ -13,7 +13,7 @@ No shared database, inherited permissions, ambient trust, public tunnel to priva
 
 ## Active production topology — verified 2026-12-09
 
-The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. Cloudflare's latest deployment read-back confirms Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), serving 100% of traffic from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129` in deployment `77b32ef1-a673-4055-994f-c0a0467a887e` (2026-12-09 18:18:59 UTC). Version 61 is historical; fresh `/health`, `/ready`, `/app` HTTP and owner-device acceptance checks for version 62 remain pending.
+The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. Cloudflare's latest deployment read-back confirms Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), serving 100% of traffic from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129` in deployment `77b32ef1-a673-4055-994f-c0a0467a887e` (2026-12-09 18:18:59 UTC). Fresh public HTTP smoke checks returned `/health` = `status=ok`, `/ready` = `status=ready`, and `/app` served the Persian RTL Main Mini App. PR #264 also merged the owner-allowlisted signed/encrypted Native HUB Bridge relay through the local consumer; real owner pairing and scope/revocation acceptance remain open.
 
 The Worker maintains separate D1 bindings:
 - `NATIVE_DB` is the Native EL_AI state store for conversation/session, owner context, productivity and Business state.
@@ -85,7 +85,7 @@ Operational requirements:
 ## Release and acceptance status
 
 As of the documented 2026-12-09 production read-back:
-- Native Worker version 62 serves 100% of production traffic for EL_AI main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; Cloudflare API read-back confirms deployment, binding inventory, compatibility date, observability and Cron settings. `/health`, `/ready`, `/app` HTTP and owner-device acceptance remain pending.
+- Native Worker version 62 serves 100% of production traffic for EL_AI main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; Cloudflare API read-back confirms deployment, binding inventory, compatibility date, observability and Cron settings. `/health`, `/ready` and `/app` public HTTP smoke checks passed; owner-device and owner Telegram acceptance remain pending.
 - Business update subscription/webhook reconciliation and scheduled invocations were verified.
 - Business tables were created/read back in `NATIVE_DB`; the separate legacy `DB` store was not migrated.
 - The final end-to-end acceptance still requires an owner-initiated message through the connected Telegram Business account to confirm the live permission set and delivery behavior.

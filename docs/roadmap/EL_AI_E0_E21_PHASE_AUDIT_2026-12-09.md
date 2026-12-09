@@ -15,7 +15,7 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
 | E7 | Partial | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
 | E8 | Partial | Read-only catalogue and selected HUB operations exist; general ToolRegistry invocation through current owner grants/approval is not integrated. |
-| E9 | Partial | Production Worker documented; owner live acceptance remains open. |
+| E9 | Partial, production release verified | Worker v62 is deployed at 100%; `/health`, `/ready` and `/app` public HTTP smoke checks pass. Owner Telegram, Mini App CRUD and Business message acceptance remain open. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
 | E12 | Partial | Owner-consented transcription merged; no TTS or voice conversation. |
@@ -26,7 +26,7 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
-| E20 | Partial, release open | Worker v62 and Native-to-local Bridge are deployed; live pairing/revocation, Business account acceptance and fresh HTTP health checks remain open. |
+| E20 | Partial, release evidence updated | Worker v62 deployment and public HTTP readiness are verified; real owner pairing, Telegram/Business acceptance and device acceptance remain. |
 | E21 | Not implemented | No Digital Twin or personal knowledge graph. |
 
 ## Evidence updates
@@ -60,7 +60,7 @@ Keep Draft and reconcile it against current main, ADR-0051 and the latest Native
 - The 2026-12-08 production documentation says the connected Business webhook and D1 schema were read back, but still requires an owner-initiated test message through the connected Business account.
 - GitHub Actions post-merge deploy run #101 failed at its explicit credential preflight because the Cloudflare Actions secret and variable were empty; D1 and deployment steps were skipped. Cloudflare API read-back separately confirms that version 62 for the exact merged commit is active. Configure repository Actions credentials for future automated releases; never put credentials in source or chat.
 - GitHub branch metadata reports `main` as unprotected (`protected=false`) on 2026-12-09. No repository protection settings were changed; require current-head CI and appropriate review rules before treating `main` as guarded.
-- No local Windows/Android runtime, owner Telegram account, or live HUB instance was exercised during this refresh. Cloudflare production deployment and D1 schema were read back without reading secret values. Fresh HTTP `/health`, `/ready` and `/app` checks on version 62 were not completed; no live owner Telegram acceptance is claimed.
+- No local Windows/Android runtime, owner Telegram account or live HUB instance was exercised. Cloudflare production deployment and D1 schema were read back without reading secret values. Fresh public HTTP `/health`, `/ready` and `/app` smoke checks on version 62 passed; live owner pairing, Telegram command, Business message and device acceptance remain unverified.
 
 ## Completion standard
 
