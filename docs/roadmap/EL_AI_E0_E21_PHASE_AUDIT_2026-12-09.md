@@ -1,6 +1,6 @@
 # Audit refresh
 
-Current baseline: `8128572767639c74a0711ab8bee3704aef2b57d1` (refreshed after PR #280 merged on 2026-12-09).
+Current baseline: `80b376cc8931c0f67e9402b775698e8eb3987c59` (refreshed after PR #281 merged on 2026-12-09).
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
 
@@ -110,10 +110,18 @@ PR [#280](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/280) merged a
 - An expired lease cannot complete or deliver a reply; the retry receives a fresh lease token, and only that token can complete the job.
 - A job is quarantined after the configured five lease attempts; a sixth lease is not issued.
 
-Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed. These tests use the in-memory D1 adapter and do not prove live Cloudflare D1 concurrency, local HUB pairing, or Telegram owner acceptance. The production Worker source did not change; version 62 remains the active runtime release pending a fresh Cloudflare read-back.
+Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed. These tests use the in-memory D1 adapter and do not prove live Cloudflare D1 concurrency, local HUB pairing, or Telegram owner acceptance. The production Worker source did not change; a fresh Cloudflare API read-back confirms version 62 remains active at 100% traffic from runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
 
 ## Remaining integration dependencies
 
 - PR [#277](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/277) proposes `/openmontage`, but its HUB endpoint `GET /integrations/telegram/video/content-drafts/{draft_id}/openmontage-export` is absent from HUB main and the published hybrid manifest. Keep Draft until HUB publishes and tests the owner-scoped `video:read` export contract, archive bounds/integrity rules, and manifest entry. Do not treat MockTransport as cross-repository proof.
 - PR #174 was closed as incompatible with the merged Native Worker → signed/encrypted Bridge → local EL_AI consumer architecture: its production guard would disable the `cloudflare_bridge` local consumer. No source from that PR was merged.
 - PR #279 was superseded by PR #280 because its branch was behind current main; the rebuilt current-main test PR is the only accepted test change.
+
+
+## Post-merge verification and deployment boundary — PR #281
+
+- PR #281 merged as `80b376cc8931c0f67e9402b775698e8eb3987c59`; main CI Python 3.11/3.12 and Workflow Security Audit passed. OpenSSF Scorecard run #240 was still running at the last read.
+- Post-merge deployment workflow run #104 completed its test/bundle jobs successfully, but the `Deploy production Worker` job failed at `Verify deployment credentials are configured`. The subsequent D1 preflight and Worker deploy steps were skipped. The repository Actions Cloudflare token/Account ID configuration is still missing; no secret values were read.
+- This main delta contains only test/documentation changes, so no new Worker bundle was required. Independent Cloudflare API GET read-back confirms Worker v62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) still serves 100% traffic in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, sourced from runtime commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Bindings and secret names/types remain intact; secret values were not accessed.
+- Do not claim run #104 deployed the Worker. A future code-changing release requires fixing the repository deployment credential preflight through the approved secret-management UI, then re-running the rollback-safe deployment workflow and reading back the exact new version.
