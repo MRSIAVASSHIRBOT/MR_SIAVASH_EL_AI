@@ -21,9 +21,9 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 - Hub credentials are stored in an OS-backed credential manager by default. Headless deployments may explicitly select AES-256-GCM encrypted file storage with a 32-byte key injected by the host secret manager; no plaintext fallback, owner password, or unrestricted Hub session is stored by EL_AI.
 - Public website queries send only the current message to the allowlisted public Gateway; private Hub context is never forwarded.
 
-## Current production topology (verified 2026-12-08)
+## Current production topology (verified 2026-12-09)
 
-The production Telegram ingress is the Cloudflare Worker `mr-siavash-el-ir-bot`, running EL_AI Native mode. The verified active version is `5d2b9914-3197-43cc-b422-6eb204a30edb` (version 61), serving 100% of traffic. Deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82` was created on 2026-12-08 at 16:29:56 UTC from source annotation `629b8fcf334de0921ed8cbec1c584039c57cef6f`.
+The production Telegram ingress is the Cloudflare Worker `mr-siavash-el-ir-bot`, running EL_AI Native mode. Cloudflare API read-back on 2026-12-09 confirms active Worker version `5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd` (version 62), deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% of traffic from EL_AI main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
 
 The Worker has two deliberately separate D1 bindings:
 - `NATIVE_DB`: the EL_AI Native conversation, owner context, session, productivity and Business state store (`mr-siavash-el-ai-native-state`, UUID `4cb156b8-2c80-41a4-afe8-8966b04515cc`).
@@ -35,18 +35,20 @@ The Business release has `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` on the active 
 
 The local Python `local_polling` mode is an alternate development/local transport. Do not run it against the same production bot token while the Cloudflare Worker owns the webhook. In `cloudflare_bridge` mode, the local consumer pulls only allowlisted, signed jobs; that is a separate adapter and does not create a second Telegram update poller.
 
-## Current implementation and production status (verified 2026-12-08)
+The optional Native-to-local HUB Bridge was merged in [PR #264](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/264) and is included in Worker version 62. The Native Worker forwards only its allowlisted owner commands through the existing signed/encrypted D1 Bridge queue. The owner-controlled local EL_AI consumer pulls the jobs over signed outbound HTTPS, exchanges a one-time pairing code with the loopback HUB, and stores HUB credentials in the OS credential vault. The Worker never holds HUB access/refresh tokens and never connects directly to HUB. The local consumer must be running, and HUB integration and each scope remain explicit opt-ins. Native D1 tasks, notes and reminders stay separate from HUB canonical state. Live pairing, refresh/revocation and owner Telegram acceptance remain open.
+
+## Current implementation and production status (verified 2026-12-09)
 
 Telegram Business Companion is merged into `main` in [PR #258](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/258) and its Worker code and Native D1 schema are deployed. Its owner-only control panel, Persian AI reply drafts with explicit owner approval, encrypted quick replies, read receipts, private translation and summary tools, away responder, profile edits, and emergency pause are available in production. Real connected-account message acceptance is still a separate owner-side test. `/bizsticker` currently re-sends an existing sticker; it does not convert arbitrary text or pictures into a new WebP sticker file.
 
-The owner-focused Persian RTL Main Mini App was added in [PR #260](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/260) and is included in active Worker version 61. It opens at `/app` and manages Native EL_AI tasks, encrypted notes and reminders. Its data remains Telegram-runtime-local; it is not HUB shared memory or task state. BotFather configuration and owner-device visual/CRUD acceptance remain separate checks.
+The owner-focused Persian RTL Main Mini App was added in [PR #260](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/260) and remains included in active Worker version 62. It opens at `/app` and manages Native EL_AI tasks, encrypted notes and reminders. Its data remains Telegram-runtime-local; it is not HUB shared memory or task state. BotFather configuration and owner-device visual/CRUD acceptance remain separate checks.
 
 ### Production deployment evidence
 
 - Cloudflare Worker: `mr-siavash-el-ir-bot`.
-- Active version: `5d2b9914-3197-43cc-b422-6eb204a30edb` (version 61), serving 100% of traffic.
-- Deployment: `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82`, created 2026-12-08 at 16:29:56 UTC.
-- Source annotation: `629b8fcf334de0921ed8cbec1c584039c57cef6f`.
+- Active version: `5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd` (version 62), serving 100% of traffic.
+- Deployment: `77b32ef1-a673-4055-994f-c0a0467a887e`, created 2026-12-09 at 18:18:59 UTC.
+- Source annotation: `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
 - `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` is present on the active Worker version. Cloudflare Observability recorded `telegram_webhook_already_registered` after rollout; this event is emitted only after the scheduled handler finds the production webhook URL and required Business update subscriptions already correct.
 - Worker scheduled invocations in Observability report outcome `ok` after rollout. Existing Cron schedules, compatibility date, observability settings, and all prior bindings/secrets were read back and preserved.
 
@@ -58,9 +60,9 @@ The legacy file-bridge `DB` (`mr-siavash-el-ir-bot-state`, UUID `2caf5405-9da6-4
 
 ### Test and rollout status
 
-On commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`, main-branch CI passed Python 3.11 and 3.12, Telegram Edge Worker tests, Workflow Security Audit and OpenSSF Scorecard. GitHub Actions deploy run [#80](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48105990683) stopped at its explicit credential preflight because the repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty; the deployment steps were therefore skipped. The exact log confirms the missing secret. The same CI-verified main source was instead uploaded and promoted directly through the authenticated Cloudflare API connector; no token or secret was copied into chat or source. Future automated releases still require the owner to configure those two repository Actions values (account ID: `ae50292f7e60c0d6d0052727e61c4033`).
+On merged commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`, GitHub Actions CI run [#3227](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48371529578) passed Python 3.11 and 3.12; Telegram Edge Worker tests [#1098](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48371529736), Workflow Security Audit [#1157](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48371529792), and OpenSSF Scorecard [#231](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48371529853) also passed. GitHub Actions deployment run [#101](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48371529746) stopped at credential preflight because `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` were empty; its D1 and deployment steps were skipped. A separate Cloudflare API read-back confirms that version 62 for this exact commit is nevertheless active at 100% traffic. Configure the GitHub Actions secret and variable before relying on future automatic deployments; never place the token in source or chat.
 
-The Cloudflare API read-back confirms deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82`, version 61, commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`, and 100% traffic allocation. The Native D1 schema read-back confirms the existing owner task, note and reminder tables are present. The previously recorded `/health` and `/ready` HTTP checks belong to the preceding Business release (version 60); an HTTP smoke test of `/app` on version 61 and owner-device visual/CRUD acceptance have not yet been verified. The remaining owner-side release checks are Mini App open/render/create-update-delete flows and a real connected-account Business message test.
+Cloudflare API read-back on 2026-12-09 confirms deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`, and 100% traffic allocation. All 13 expected binding names/types, compatibility date `2026-11-30`, observability settings and both Cron schedules were preserved. The independent DB read-back confirms `telegram_jobs.output_delivered_at` and `telegram_jobs.output_sha256`; Native D1 contains the existing owner tasks, notes/reminders, Business and core tables. Secret values were not read. No fresh HTTP `/health`, `/ready`, or `/app` smoke test was completed on version 62, and no owner-device visual/CRUD, real Business message, or live HUB pairing acceptance is claimed.
 
 The Business feature guide is [docs/telegram/business-companion-v1.md](docs/telegram/business-companion-v1.md); the complete Persian command guide is [docs/telegram/USER_GUIDE_FA.md](docs/telegram/USER_GUIDE_FA.md); the Worker rollout gate is in [cloudflare/telegram-edge/NATIVE_RUNTIME.md](cloudflare/telegram-edge/NATIVE_RUNTIME.md).
 ## Future self-mode architecture

@@ -1,9 +1,9 @@
 # EL_AI Roadmap Completion Checkpoint — 2026-12-09
 
 **Repository:** `MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI`  
-**Main reviewed at:** `1728e2355acebc357dcbb7d200631719628e283c`  
+**Main reviewed at:** `23b9fb5057814f897f7da7e0402fd618ee1eb129` (after merge of PR #264)  
 **Scope:** EL_AI only; cross-project interfaces are treated as dependencies, not permission to change the other repositories.  
-**Evidence boundary:** GitHub source, PR metadata, PR file diffs, and exact-head GitHub Actions checks inspected on 2026-12-09. No local Windows/Android runtime, owner Telegram client, HUB instance, or Cloudflare production configuration was operated in this checkpoint.
+**Evidence boundary:** GitHub source, PR metadata, exact-main GitHub Actions checks, Cloudflare version/deployment/binding read-back and D1 schema queries inspected on 2026-12-09. No local Windows/Android runtime, owner Telegram client, or live HUB instance was exercised. No secret values were read.
 
 ## 1. Verified progress since the 2026-11-29 E0–E21 audit
 
@@ -11,7 +11,7 @@ The 2026-11-29 audit is now stale and must not be used as the current implementa
 
 | Area | Verified source / integration evidence | Remaining acceptance |
 |---|---|---|
-| Telegram production ingress | Native Cloudflare Worker is documented as active version 61 at 100% traffic, sourced from main `629b8fcf334de0921ed8cbec1c584039c57cef6f`. PR #261 reconciled README, architecture, pairing ADR and Mini App docs. | Version 61 `/app` HTTP smoke and owner-device visual/CRUD acceptance remain unverified. |
+| Telegram production ingress | Cloudflare API read-back confirms Native Worker v62 at 100% traffic, sourced from main `23b9fb5057814f897f7da7e0402fd618ee1eb129`. All 13 expected binding names/types, Cron schedules, compatibility date and observability settings remain intact. | Fresh v62 `/health`, `/ready` and `/app` HTTP checks and owner-device visual/CRUD acceptance remain unverified. |
 | Main Mini App | PR #260 merged. Owner-authenticated Persian RTL workspace and task, memory and reminder API are present in source. | BotFather Open App configuration and owner-device acceptance. Mini App data remains Native D1 and is not HUB shared state. |
 | Voice transcription | PR #255 merged. Owner-consented, one-use Telegram voice/audio transcription through Workers AI Whisper; bounded input and short-lived encrypted metadata. | Real owner-device transcription acceptance; this does not implement TTS or a full voice conversation. |
 | Owner response persona | PR #254 merged. Fixed allowlisted owner response styles in Native runtime. | Align preference behavior across Native Worker and local Python runtime; do not imply a full personality engine exists. |
@@ -21,22 +21,22 @@ The 2026-11-29 audit is now stale and must not be used as the current implementa
 
 ## 2. Open integration work
 
-### PR #264 — Native Telegram to local HUB Bridge pairing
+### PR #264 — merged Native Telegram to local HUB Bridge
 
-- Head: `0e694be3539167d4ce1453aa98bc76d96246124c`.
-- State: open, Draft.
-- Exact-head Python 3.11, Python 3.12, Worker tests and workflow-security audit report success; production deploy job is skipped.
-- Adds owner-only Bridge routing for `/pairinfo` and HUB commands through the existing signed/encrypted queue to the local EL_AI consumer.
+- Merged on 2026-12-09 as `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
+- Adds owner-only Native Bridge routing for `/pairinfo`, encrypted one-time `/pair CODE`, and allowlisted HUB commands through the signed/encrypted queue to the local EL_AI consumer.
 - Preserves HUB loopback binding; the Worker does not receive HUB credentials.
-- Requires a real local consumer + HUB pairing, scoped command and revocation acceptance. No such acceptance is claimed here.
+- Exact-main Python 3.11/3.12 CI, Worker tests, Workflow Security Audit and OpenSSF Scorecard all passed.
+- Cloudflare API read-back confirms Worker v62 with this commit is active at 100% traffic.
+- Live consumer availability, owner pairing, scoped command, refresh/revocation, Bridge replay/lease/idempotency and owner Telegram acceptance are still open.
 
 ### PR #262 — EL_AGENT paired-device interface
 
 - Head: `34cca788d43e44b5f2bf77b7d9f0f1f424d5d505`.
 - State: open, Draft.
 - Exact-head Python 3.11, Python 3.12, Worker tests and workflow-security audit report success; production deploy job is skipped.
-- Adds a scoped device registry, bounded application-launch admission and task-status interface through HUB. Application aliases are fixed; no arbitrary shell, script, screenshot or file operation is introduced.
-- Requires physical Windows/Android device pairing and acceptance, scope-denial, idempotency and revocation tests.
+- Adds direct `/integrations/telegram/devices...` routes that are not present in current HUB main or the published hybrid contract. Its FakeHub/MockTransport tests do not prove interoperability. HUB instead exposes authenticated ToolRegistry tools `device.registry.list` and `device.app_launch.submit` with distinct owner grants, device scope and action-bound approval.
+- Rework this integration against the actual ToolRegistry invocation/approval contract before merge. Physical Windows/Android acceptance is still required; do not bypass HUB policy.
 
 ### PR #259 — Product strategy alignment
 
@@ -46,7 +46,7 @@ The 2026-11-29 audit is now stale and must not be used as the current implementa
 
 ### Other open items
 
-- The repository has an open issue for protecting `main` and requiring current-head CI. The connected GitHub integration could not read branch-protection settings (403), so current rules are not verified.
+- GitHub branch metadata reports `main` as unprotected (`protected=false`) on 2026-12-09. No branch protection settings were changed. The repository should require current-head CI and suitable review rules before future merges.
 - Live Business account acceptance remains a distinct gate; the existence of Business Companion code and deployment is not proof of an end-to-end account test.
 - The E0–E21 phase audit dated 2026-11-29 needs a complete source-level refresh before any phase is marked complete.
 
@@ -101,3 +101,10 @@ Work is ordered by dependency and acceptance evidence. A green CI run is necessa
 EL_AI has materially advanced beyond the 2026-11-29 audit: production Native ingress, a Main Mini App, owner-consented transcription, owner persona controls, a scoped model catalogue and a rollback-aware deployment workflow are present. The next critical dependency is the local HUB pairing path, followed by the paired-device interface.
 
 **EL_AI is not declared fully complete or fully production-accepted.** The current blockers are live local HUB pairing/revocation, physical device acceptance, Mini App owner-device acceptance, Business account acceptance, a fresh complete E0–E21 audit, branch governance verification and release evidence for the exact current source.
+
+
+## 4. Post-merge and production refresh — 2026-12-09
+
+PR #264 is merged. Main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129` passed CI run #3227, Telegram Edge Worker Tests #1098, Workflow Security Audit #1157 and OpenSSF Scorecard #231. GitHub Actions deployment run #101 failed only at its Cloudflare credential preflight because the repository Secret and Variable were empty; its D1 and deploy steps were skipped. Cloudflare's live API independently reports Worker v62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% traffic from this exact commit. Read-back confirmed binding inventory, compatibility date, observability and schedules; read-only D1 queries confirmed required Bridge output columns and current Native tables. Secret values were not read.
+
+A fresh HTTP smoke test of `/health`, `/ready` and `/app` could not be completed in this environment, so version 62 HTTP health and Mini App browser acceptance remain open. The local HUB consumer is not running here; owner pairing, token refresh/revocation, scope denial and Bridge lifecycle acceptance are not claimed. `main` branch metadata currently reports branch protection disabled; no repository settings were changed. PR #262 remains Draft because it calls unsupported direct HUB device routes; PR #259 remains Draft because its proposal is not an accepted product decision.

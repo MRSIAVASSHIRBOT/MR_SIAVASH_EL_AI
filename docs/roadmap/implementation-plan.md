@@ -1,5 +1,7 @@
 # Implementation Plan
 
+> **Current delivery checkpoint — 2026-12-09:** Main is `23b9fb5057814f897f7da7e0402fd618ee1eb129`. PR #264 (Native Telegram to local HUB signed/encrypted Bridge) is merged; Cloudflare API read-back confirms Worker v62 for this exact commit at 100% traffic. Exact-main Python 3.11/3.12 CI, Worker tests, Workflow Security Audit and OpenSSF Scorecard passed. GitHub Actions automatic deployment still fails its Cloudflare credential preflight; the live Worker was independently confirmed by Cloudflare read-back. Fresh HTTP health probes, live owner HUB pairing, Business acceptance and physical device acceptance remain open. Earlier dated notes below are historical snapshots; use the latest [E0–E21 phase audit](EL_AI_E0_E21_PHASE_AUDIT_2026-12-09.md) for current status.
+
 > **Portfolio alignment — 2026-11-27:** The current canonical architecture is four products. EL_AI owns the ecosystem Telegram bot end to end; a separate EL_IR_BOT repository/Bridge is not an active dependency. Use [ADR-0051](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/architecture/decisions/ADR-0051-four-product-ecosystem-scope-and-telegram-ownership.md), the [G0–G12 baseline](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/GOVERNANCE_PRODUCT_STRATEGY_G0_G12.md), and the [E0–E14 technical phase gates](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/roadmap/FOUR_PRODUCT_TECHNICAL_PHASES.md). Historical Bridge/edge notes below remain historical and must not be counted as current EL_AI completion.
 
 

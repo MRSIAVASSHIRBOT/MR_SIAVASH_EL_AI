@@ -1,6 +1,6 @@
 # Audit refresh
 
-Current baseline: `b4b4fdbaee3a4656c35d5ea7239087fb483edf99`.
+Current baseline: `23b9fb5057814f897f7da7e0402fd618ee1eb129` (refreshed after PR #264 merge on 2026-12-09).
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
 
@@ -13,8 +13,8 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E4 | Partial | Intent preview exists; no complete general intent model. |
 | E5 | Partial | No unified Telegram private knowledge/context interface. |
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
-| E7 | Partial | HUB primitives exist; Telegram delegation lifecycle is missing. |
-| E8 | Partial | Catalogue exists; EL_AI tool invocation lifecycle is missing. |
+| E7 | Partial | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
+| E8 | Partial | Read-only catalogue and selected HUB operations exist; general ToolRegistry invocation through current owner grants/approval is not integrated. |
 | E9 | Partial | Production Worker documented; owner live acceptance remains open. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
@@ -22,11 +22,11 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E13 | Partial | Curated research/public Gateway; private knowledge workflow incomplete. |
 | E14 | Partial | Tasks/notes/reminders exist in distinct Native D1 and HUB stores. |
 | E15 | Not implemented | No EL_AI curriculum, exercises, progress or assessment. |
-| E16 | Not implemented in main | Device PRs remain draft; PR #262 uses HUB routes not found in HUB main. |
+| E16 | Not implemented in main | PR #262 remains Draft and calls direct HUB device routes not present in HUB main; the supported ToolRegistry path still needs a versioned EL_AI adapter and owner approval integration. |
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
-| E20 | Partial, release open | Pairing, Business and production read-back gates remain. |
+| E20 | Partial, release open | Worker v62 and Native-to-local Bridge are deployed; live pairing/revocation, Business account acceptance and fresh HTTP health checks remain open. |
 | E21 | Not implemented | No Digital Twin or personal knowledge graph. |
 
 ## Evidence updates
@@ -35,19 +35,19 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 - PR #255 merged: owner-consented, one-use Telegram voice transcription through Workers AI Whisper with bounded input. This upgrades E12 from the old not-implemented status to partial; it does not add TTS.
 - PR #254 merged: fixed allowlisted owner response styles (`balanced`, `concise`, `technical`), not a full personality engine.
 - PR #252 merged: read-only HUB model catalogue, not inference health or execution.
-- PR #253 merged: rollback-aware deployment workflow; production deploy still depends on credential preflight.
+- PR #253 merged: rollback-aware deployment workflow; GitHub Actions deployment still requires its Cloudflare credential preflight, while a separate Cloudflare API read-back now confirms Worker v62 for the merged bridge commit.
 - PR #261 merged: reconciled production and architecture documentation.
 - PR #265 merged as `b4b4fdbaee3a4656c35d5ea7239087fb483edf99`; post-merge Python 3.11/3.12 CI, security audit and Scorecard passed.
 
 ## Open integration PRs
 
-### PR #264
+### PR #264 — merged
 
-Current head `9a0581107187a69500ade49d8e410fababf6f292` is based on current main (41 ahead, 0 behind, no force push). Python 3.11/3.12 CI, Telegram Edge Worker Tests and Workflow Security Audit passed. Deployment workflow bundle validation passed; the actual production deployment job was skipped. Keep Draft until real local consumer/HUB pairing, scope denial, refresh/revocation, Bridge replay/lease and owner Telegram acceptance are completed.
+PR [#264](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/264) merged on 2026-12-09 as `23b9fb5057814f897f7da7e0402fd618ee1eb129`. It integrates owner-only Native Worker routing through the signed/encrypted Bridge to the local EL_AI consumer, including `/pairinfo` and encrypted one-time `/pair CODE`. The Worker never receives HUB credentials and does not connect directly to the loopback HUB. Exact-main Python 3.11/3.12 CI, Worker tests, Workflow Security Audit and OpenSSF Scorecard passed. Live local pairing, scopes, refresh/revocation, replay/lease/idempotency and owner Telegram acceptance remain unverified.
 
 ### PR #262
 
-Keep Draft. HUB main exposes `device.registry.list` and `device.app_launch.submit` through authenticated ToolRegistry and separate owner grants/device scope. The direct Telegram routes that this PR calls (`/integrations/telegram/devices...`) were not found in HUB main or the published hybrid contract. FakeHub/MockTransport tests do not establish interoperability. A review comment records the required HUB-owned contract work. Do not bypass HUB policy or add unrestricted device control.
+Keep Draft and do not merge as written. HUB main exposes `device.registry.list` and `device.app_launch.submit` through authenticated ToolRegistry and owner grants/device scope; the PR calls direct Telegram device routes (`/integrations/telegram/devices...`) that are not present in HUB main or the published hybrid contract. FakeHub/MockTransport tests do not establish interoperability. Rework EL_AI against the actual ToolRegistry invocation/approval contract, preserving separate Telegram scope, owner grant, device scope and action-bound approval. Do not bypass HUB policy or add unrestricted device control.
 
 ### PR #259
 
@@ -56,11 +56,11 @@ Keep Draft and reconcile it against current main, ADR-0051 and the latest Native
 ## Important discrepancies and limits
 
 - `src/el_ai/capabilities.py` has 61 catalogue rows including two aliases; hard-coded counts are 2 configured, 12 implemented, 13 partial and 34 planned. These labels are not runtime evidence.
-- A read-only Cloudflare API read-back on 2026-12-09 resolved the apparent version discrepancy: Worker v61 (5d2b9914-3197-43cc-b422-6eb204a30edb) is the latest deployment, ID 04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82, serving 100% traffic from source commit 629b8fcf334de0921ed8cbec1c584039c57cef6f. Version 60 (ac6f226f-886f-47a1-af2f-6b29109f5c29, deployment 11664e09-f5fe-42d5-bd81-432f8fb856aa) is the earlier Business rollout and was superseded later on 2026-12-08. The Native runtime document now distinguishes historical and active records.
+- A read-only Cloudflare API read-back on 2026-12-09 confirms Worker v62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) is the latest deployment, ID `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% traffic from source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Version 61 is now historical. The expected 13 binding names/types, compatibility date, observability settings and Cron schedules were preserved; D1 read-back confirmed the Bridge output columns and Native core/productivity/Business tables.
 - The 2026-12-08 production documentation says the connected Business webhook and D1 schema were read back, but still requires an owner-initiated test message through the connected Business account.
-- GitHub Actions production deployment credential preflight was previously skipped because Cloudflare Action credentials were absent. Do not put credentials in source or chat.
-- Branch-protection state remains unverified because the connected GitHub integration could not read it (403).
-- No local Windows/Android runtime, owner Telegram account, or live HUB instance was exercised during this audit. A read-only Cloudflare API read-back confirmed the production Worker deployment and non-secret settings/binding inventory; no production mutation was performed, and health/readiness endpoints were not freshly probed.
+- GitHub Actions post-merge deploy run #101 failed at its explicit credential preflight because the Cloudflare Actions secret and variable were empty; D1 and deployment steps were skipped. Cloudflare API read-back separately confirms that version 62 for the exact merged commit is active. Configure repository Actions credentials for future automated releases; never put credentials in source or chat.
+- GitHub branch metadata reports `main` as unprotected (`protected=false`) on 2026-12-09. No repository protection settings were changed; require current-head CI and appropriate review rules before treating `main` as guarded.
+- No local Windows/Android runtime, owner Telegram account, or live HUB instance was exercised during this refresh. Cloudflare production deployment and D1 schema were read back without reading secret values. Fresh HTTP `/health`, `/ready` and `/app` checks on version 62 were not completed; no live owner Telegram acceptance is claimed.
 
 ## Completion standard
 
