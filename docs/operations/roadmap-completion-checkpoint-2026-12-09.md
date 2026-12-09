@@ -1,7 +1,7 @@
 # EL_AI Roadmap Completion Checkpoint — 2026-12-09
 
 **Repository:** `MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI`  
-**Main reviewed at:** `23b9fb5057814f897f7da7e0402fd618ee1eb129` (after merge of PR #264)  
+**Main reviewed at:** `435ec7af37cebe3a79f69c191c1bbd00be3013e6` (after merge of PR #271)  
 **Scope:** EL_AI only; cross-project interfaces are treated as dependencies, not permission to change the other repositories.  
 **Evidence boundary:** GitHub source, PR metadata, exact-main GitHub Actions checks, Cloudflare version/deployment/binding read-back and D1 schema queries inspected on 2026-12-09. No local Windows/Android runtime, owner Telegram client, or live HUB instance was exercised. No secret values were read.
 
@@ -17,7 +17,7 @@ The 2026-11-29 audit is now stale and must not be used as the current implementa
 | Owner response persona | PR #254 merged. Fixed allowlisted owner response styles in Native runtime. | Align preference behavior across Native Worker and local Python runtime; do not imply a full personality engine exists. |
 | HUB model catalogue | PR #252 merged. Owner-only, read-only model catalogue with independent `models:read` scope. | Real paired-client scope grant and live HUB response acceptance. |
 | Production deployment workflow | PR #253 merged. Rollback-aware Worker deployment workflow exists. | GitHub Actions production deploy preflight currently skips because `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are not configured in repository Actions. Do not copy secrets into source or chat. |
-| Production documentation | PR #261 merged as `1728e2355acebc357dcbb7d200631719628e283c`. | Its deployment facts are source documentation backed by Cloudflare read-back recorded in the PR; they are not fresh live endpoint checks from this checkpoint. |
+| Production documentation | PR #261, docs reconciliation PR #270, and HTTP smoke evidence PR #271 are merged. | Public `/health`, `/ready`, and `/app` smoke checks on v62 succeeded; owner-device and owner-account acceptance remain separate. |
 
 ## 2. Open integration work
 
@@ -40,28 +40,29 @@ The 2026-11-29 audit is now stale and must not be used as the current implementa
 
 ### PR #259 — Product strategy alignment
 
-- State: open, Draft; its base is behind current main.
-- Contains product-level reassessment: EL_AI is the Telegram-facing personal assistant, HUB owns canonical private state and orchestration, EL_AGENT owns device-local execution, and the website owns public knowledge.
-- Must be rebased and reconciled with current source before it can become an authoritative product specification.
+- State: open, Draft. Its body was refreshed on 2026-12-09 with PR #264/#270, Worker v62 and current phase/contract status.
+- It remains a proposal, not an accepted product decision; do not merge until the owner accepts the product direction and priorities.
+- Its branch is behind current main and must be rebuilt from the latest baseline before it can become authoritative.
 
 ### Other open items
 
 - GitHub branch metadata reports `main` as unprotected (`protected=false`) on 2026-12-09. No branch protection settings were changed. The repository should require current-head CI and suitable review rules before future merges.
 - Live Business account acceptance remains a distinct gate; the existence of Business Companion code and deployment is not proof of an end-to-end account test.
-- The E0–E21 phase audit dated 2026-11-29 needs a complete source-level refresh before any phase is marked complete.
+- The E0–E21 audit is refreshed at current main. It distinguishes compact EL_AI E0–E14 from expanded E15–E21 crosswalk capabilities and their cross-product ownership.
 
 ## 3. Completion sequence
 
 Work is ordered by dependency and acceptance evidence. A green CI run is necessary but does not close live/device gates.
 
-1. **Reconcile current PRs and contracts**
-   - Rebase or rebuild #259 from current main and review it against ADR-0051 and the actual source.
-   - Review #264 and #262 for exact command parity, scope boundaries, replay/idempotency behavior, failure handling and docs.
-   - Keep both Draft until their stated live acceptance criteria are met; do not silently promote them or claim production acceptance.
-2. **Complete HUB pairing path**
+1. **Reconcile remaining PRs and contracts**
+   - PR #264 is already merged. Keep its real pairing, scope, refresh/revocation and Bridge lifecycle acceptance open until exercised on the owner's local HUB.
+   - Rebuild #259 from current main only after the owner accepts its product proposal.
+   - Keep #262 Draft/blocked until a valid HUB-owned Telegram device contract or separately approved EL_AGENT local contract exists; do not merge its current direct route calls.
+   - Keep #174 Draft: its current `cloudflare_bridge` production guard would disable the local consumer required by the merged #264 path. #214 and #168/#182 were closed as superseded by merged persona and current E3 session implementations.
+2. **Accept the merged HUB pairing path on the owner runtime**
    - Verify stable client UUID continuity between `state_dir/client-id` and HubClient.
-   - Verify pairing challenge expiry, one-time use, owner binding, token storage, scope denial, refresh and revocation.
-   - Verify signed Bridge pull/complete, lease expiry, replay rejection, bounded payloads and sanitized failures.
+   - Verify pairing challenge expiry, one-time use, owner binding, OS-vault token storage, scope denial, refresh and revocation.
+   - Verify signed Bridge pull/complete, lease expiry, replay rejection, bounded payloads, idempotency and sanitized failures.
 3. **Complete EL_AGENT path**
    - Verify device registry and device identity separation.
    - Verify only fixed application aliases can be admitted; unsupported operation types fail closed.
@@ -77,9 +78,10 @@ Work is ordered by dependency and acceptance evidence. A green CI run is necessa
    - Exercise public/owner/session isolation, export/deletion, credential lifecycle, log/query redaction, data retention and rate limits.
    - Resolve main branch governance with owner/admin access; require current-head CI and security checks.
    - Run dependency and supply-chain review and document backup/restore and incident response.
-7. **Refresh E0–E21 audit**
-   - For every phase, separately record source implementation, cross-project integration, automated tests, live acceptance and production deployment evidence.
-   - Mark a phase complete only when all of its declared acceptance criteria are met. Preserve explicit partial/not-implemented states.
+7. **Maintain the phase audit**
+   - The latest E0–E21 audit is refreshed at current main. Keep source implementation, cross-project integration, automated tests, live acceptance and production deployment evidence separate.
+   - Treat E0–E14 as the compact EL_AI execution baseline. Treat E15–E21 as expanded crosswalk capabilities with cross-product ownership and acceptance gates.
+   - Mark a phase complete only when all declared criteria are met; preserve explicit partial/planned/blocked states.
 8. **Release and closeout**
    - Require exact-head Python 3.11/3.12, Worker, security and deployment-bundle checks.
    - Apply production migrations only after a read-only schema preflight and verified backup; no migration is implied by a merged PR.
@@ -98,7 +100,7 @@ Work is ordered by dependency and acceptance evidence. A green CI run is necessa
 
 ## 5. Current conclusion
 
-EL_AI has materially advanced beyond the 2026-11-29 audit: production Native ingress, a Main Mini App, owner-consented transcription, owner persona controls, a scoped model catalogue and a rollback-aware deployment workflow are present. The next critical dependency is the local HUB pairing path, followed by the paired-device interface.
+EL_AI has materially advanced beyond the 2026-11-29 audit: production Native ingress, a Main Mini App, owner-consented transcription, owner persona controls, a scoped model catalogue, a rollback-aware deployment workflow and the Native Worker-to-local-HUB Bridge are present in source; Worker v62 is active at 100% and `/health`, `/ready`, `/app` public HTTP smoke checks passed. The next critical acceptance gate is owner-initiated local HUB pairing and Bridge lifecycle testing. Device execution remains blocked on a valid producer-side contract and physical-device acceptance.
 
 **EL_AI is not declared fully complete or fully production-accepted.** The current blockers are live local HUB pairing/revocation, physical device acceptance, Mini App owner-device acceptance, Business account acceptance, a fresh complete E0–E21 audit, branch governance verification and release evidence for the exact current source.
 
