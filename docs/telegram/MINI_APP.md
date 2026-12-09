@@ -10,6 +10,10 @@ The Main Mini App is the personal workspace opened from the bot profile's **Open
 
 This route is served by the existing `mr-siavash-el-ir-bot` Worker. It does not create a second Telegram update consumer, change the webhook, add a Worker binding, or require a D1 migration.
 
+## Production release status
+
+Cloudflare's deployment API confirms Worker version `61` (`5d2b9914-3197-43cc-b422-6eb204a30edb`) is serving 100% of traffic in deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82`, sourced from main commit `629b8fcf334de0921ed8cbec1c584039c57cef6f` on 2026-12-08. This verifies the active release assignment, not a successful owner-device browser session. HTTP smoke testing of `/app` and owner-side visual/CRUD acceptance remain outstanding.
+
 ## Initial capabilities
 
 - Read the owner's open Native EL_AI tasks; create and complete a task.

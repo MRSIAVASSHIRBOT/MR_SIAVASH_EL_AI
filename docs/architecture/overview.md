@@ -13,7 +13,7 @@ No shared database, inherited permissions, ambient trust, public tunnel to priva
 
 ## Active production topology — verified 2026-12-08
 
-The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. The verified active release is Worker version 60 (`ac6f226f-886f-47a1-af2f-6b29109f5c29`), serving 100% of traffic; deployment `11664e09-f5fe-42d5-bd81-432f8fb856aa` was created on 2026-12-08 at 00:24:17 UTC. The live `/health` and `/ready` checks passed in the documented read-back.
+The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. The verified active release is Worker version 61 (`5d2b9914-3197-43cc-b422-6eb204a30edb`), serving 100% of traffic; deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82` was created on 2026-12-08 at 16:29:56 UTC from main commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`. The preceding version 60 release had successful `/health` and `/ready` HTTP checks. Version 61 is verified through Cloudflare's deployment API at 100% traffic; its `/app` HTTP and owner-device acceptance checks remain pending.
 
 The Worker maintains separate D1 bindings:
 - `NATIVE_DB` is the Native EL_AI state store for conversation/session, owner context, productivity and Business state.
@@ -25,6 +25,12 @@ The local Python runtime is a separate execution mode with its own transport, lo
 - `local_polling` uses Telegram long polling for local development/operation.
 - `cloudflare_bridge` is a signed, allowlisted queue adapter for the local consumer to pull permitted jobs. It is not another Telegram webhook or a second poller.
 - Do not start local `getUpdates` polling with the production bot token while the production Cloudflare Worker owns the webhook.
+
+## Native Worker to HUB boundary
+
+The production Native Worker does not hold a HUB pairing credential and does not connect directly to the owner's loopback HUB. Its signed, encrypted D1 bridge can forward an allowlisted set of owner commands to the optional local Python EL_AI consumer. That consumer uses the existing HubClient, OS credential store, owner pairing and HUB-granted scopes when `TELEGRAM_TRANSPORT=cloudflare_bridge` and `HUB_INTEGRATION_ENABLED=true` are configured. The local consumer and HUB must be running on the owner-controlled host. This path does not proxy ordinary Native Worker conversation text to HUB.
+
+The Native Worker's `/task`, `/tasks`, `/memory`, `/memories`, and reminder flows, including Mini App records, remain EL_AI-local in `NATIVE_DB`. They are not synchronized to HUB. HUB-backed tasks and private memory are separate records and remain accessible only through paired, scoped Hub commands. Do not merge these stores or display one as the other.
 
 ## State ownership
 
@@ -79,7 +85,7 @@ Operational requirements:
 ## Release and acceptance status
 
 As of the documented 2026-12-08 production read-back:
-- Native Worker version 60 served 100% of production traffic; `/health` and `/ready` passed.
+- Native Worker version 61 serves 100% of production traffic; Cloudflare API read-back confirms the deployment and binding set. `/app` HTTP and owner-device acceptance remain pending.
 - Business update subscription/webhook reconciliation and scheduled invocations were verified.
 - Business tables were created/read back in `NATIVE_DB`; the separate legacy `DB` store was not migrated.
 - The final end-to-end acceptance still requires an owner-initiated message through the connected Telegram Business account to confirm the live permission set and delivery behavior.

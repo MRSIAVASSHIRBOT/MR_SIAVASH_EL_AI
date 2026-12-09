@@ -23,7 +23,7 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 
 ## Current production topology (verified 2026-12-08)
 
-The production Telegram ingress is the Cloudflare Worker `mr-siavash-el-ir-bot`, running EL_AI Native mode. The verified active version is `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), serving 100% of traffic. Deployment `11664e09-f5fe-42d5-bd81-432f8fb856aa` was created on 2026-12-08 at 00:24:17 UTC from source annotation `3f2d0240c58d560aee42218bec50b18b1d3f7d14`.
+The production Telegram ingress is the Cloudflare Worker `mr-siavash-el-ir-bot`, running EL_AI Native mode. The verified active version is `5d2b9914-3197-43cc-b422-6eb204a30edb` (version 61), serving 100% of traffic. Deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82` was created on 2026-12-08 at 16:29:56 UTC from source annotation `629b8fcf334de0921ed8cbec1c584039c57cef6f`.
 
 The Worker has two deliberately separate D1 bindings:
 - `NATIVE_DB`: the EL_AI Native conversation, owner context, session, productivity and Business state store (`mr-siavash-el-ai-native-state`, UUID `4cb156b8-2c80-41a4-afe8-8966b04515cc`).
@@ -37,14 +37,16 @@ The local Python `local_polling` mode is an alternate development/local transpor
 
 ## Current implementation and production status (verified 2026-12-08)
 
-Telegram Business Companion is merged into `main` in [PR #258](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/258). Its owner-only control panel, Persian AI reply drafts with explicit owner approval, encrypted quick replies, read receipts, private translation and summary tools, away responder, profile edits, and emergency pause are deployed to production. `/bizsticker` currently re-sends an existing sticker; it does not convert arbitrary text or pictures into a new WebP sticker file.
+Telegram Business Companion is merged into `main` in [PR #258](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/258) and its Worker code and Native D1 schema are deployed. Its owner-only control panel, Persian AI reply drafts with explicit owner approval, encrypted quick replies, read receipts, private translation and summary tools, away responder, profile edits, and emergency pause are available in production. Real connected-account message acceptance is still a separate owner-side test. `/bizsticker` currently re-sends an existing sticker; it does not convert arbitrary text or pictures into a new WebP sticker file.
+
+The owner-focused Persian RTL Main Mini App was added in [PR #260](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/260) and is included in active Worker version 61. It opens at `/app` and manages Native EL_AI tasks, encrypted notes and reminders. Its data remains Telegram-runtime-local; it is not HUB shared memory or task state. BotFather configuration and owner-device visual/CRUD acceptance remain separate checks.
 
 ### Production deployment evidence
 
 - Cloudflare Worker: `mr-siavash-el-ir-bot`.
-- Active version: `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), serving 100% of traffic.
-- Deployment: `11664e09-f5fe-42d5-bd81-432f8fb856aa`, created 2026-12-08 at 00:24:17 UTC.
-- Source annotation: `3f2d0240c58d560aee42218bec50b18b1d3f7d14`.
+- Active version: `5d2b9914-3197-43cc-b422-6eb204a30edb` (version 61), serving 100% of traffic.
+- Deployment: `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82`, created 2026-12-08 at 16:29:56 UTC.
+- Source annotation: `629b8fcf334de0921ed8cbec1c584039c57cef6f`.
 - `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` is present on the active Worker version. Cloudflare Observability recorded `telegram_webhook_already_registered` after rollout; this event is emitted only after the scheduled handler finds the production webhook URL and required Business update subscriptions already correct.
 - Worker scheduled invocations in Observability report outcome `ok` after rollout. Existing Cron schedules, compatibility date, observability settings, and all prior bindings/secrets were read back and preserved.
 
@@ -56,9 +58,9 @@ The legacy file-bridge `DB` (`mr-siavash-el-ir-bot-state`, UUID `2caf5405-9da6-4
 
 ### Test and rollout status
 
-Main-branch CI passed Python 3.11 and 3.12, Telegram Edge Worker tests, Workflow Security Audit and OpenSSF Scorecard. The GitHub Actions production deploy job could not run because its repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty. The production release was instead uploaded and promoted directly through the authenticated Cloudflare connector using the same CI-verified main source; no token or secret was copied into chat or source. For future GitHub Actions releases, configure those two repository Actions values (the account ID is `ae50292f7e60c0d6d0052727e61c4033`).
+On commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`, main-branch CI passed Python 3.11 and 3.12, Telegram Edge Worker tests, Workflow Security Audit and OpenSSF Scorecard. GitHub Actions deploy run [#80](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48105990683) stopped at its explicit credential preflight because the repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty; the deployment steps were therefore skipped. The exact log confirms the missing secret. The same CI-verified main source was instead uploaded and promoted directly through the authenticated Cloudflare API connector; no token or secret was copied into chat or source. Future automated releases still require the owner to configure those two repository Actions values (account ID: `ae50292f7e60c0d6d0052727e61c4033`).
 
-Live endpoint checks now pass: `/health` returned `{"status":"ok","service":"mr-siavash-el-ir-bot-edge"}` and `/ready` returned `{"status":"ready","service":"mr-siavash-el-ai-edge"}`. Cloudflare API/Observability also confirmed the active 100% deployment, bindings, Native D1 schema, scheduled Worker outcome and Business webhook reconciliation. The remaining end-to-end acceptance is an owner-initiated test message through the connected Telegram Business account, which confirms the connection's live rights and customer-message delivery.
+The Cloudflare API read-back confirms deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82`, version 61, commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`, and 100% traffic allocation. The Native D1 schema read-back confirms the existing owner task, note and reminder tables are present. The previously recorded `/health` and `/ready` HTTP checks belong to the preceding Business release (version 60); an HTTP smoke test of `/app` on version 61 and owner-device visual/CRUD acceptance have not yet been verified. The remaining owner-side release checks are Mini App open/render/create-update-delete flows and a real connected-account Business message test.
 
 The Business feature guide is [docs/telegram/business-companion-v1.md](docs/telegram/business-companion-v1.md); the complete Persian command guide is [docs/telegram/USER_GUIDE_FA.md](docs/telegram/USER_GUIDE_FA.md); the Worker rollout gate is in [cloudflare/telegram-edge/NATIVE_RUNTIME.md](cloudflare/telegram-edge/NATIVE_RUNTIME.md).
 ## Future self-mode architecture
@@ -202,7 +204,7 @@ The operational Cloudflare Worker uses the native EL_AI runtime. Its private-cha
 - `/health`: inspect aggregate polling health and counters (owner-only; no message or user data is exposed).
 - `/site QUERY`: query public website knowledge without sending private Hub context.
 
-### Telegram Business Companion (owner only; production activation pending)
+### Telegram Business Companion (owner only; Worker production deployment complete)
 
 - `/biz`: open the Business control panel.
 - `/bizpause`: immediately disable AI suggestions, the away responder and automatic read receipts without deleting connections or saved quick replies.
@@ -214,7 +216,7 @@ The operational Cloudflare Worker uses the native EL_AI runtime. Its private-cha
 - `/bizsticker`: resend an existing sticker from a replied-to message; it does not create new sticker files.
 - `/bizafk set TEXT`, `/bizafk on|off`, `/bizbio`, `/bizname`: configure the encrypted away responder and, when live permissions permit, edit Business profile fields.
 
-These Business commands and implementation are on draft PR #258. Do not treat them as active on the live bot until the Native D1 migration and production deployment have completed.
+These Business commands are merged in PR #258 and included in the deployed Worker. Their use still depends on a live Telegram Business connection and the rights granted to that connection; `/bizstatus` reports the latest recorded permissions, and the real connected-account acceptance test remains pending.
 
 Video catalog, route preview, generation history, render-draft listing, render history, render status and private render download require `video:read`. Scene analysis submission separately requires the explicitly granted `video:analyze` scope; scene-job status requires `video:read`, and cancellation requires `video:cancel`. Local deterministic FFmpeg render submission separately requires the opt-in `video:render` scope; cancellation of local renders or pending provider generations requires `video:cancel`. Render submission never calls a generative provider or sends source media to a remote service. Existing pairings do not receive new scopes automatically; the authenticated Hub owner must explicitly grant `memory:write` for approvals and update the client scope set
 

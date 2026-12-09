@@ -1,6 +1,6 @@
 # Native Cloudflare runtime
 
-The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native` (verified 2026-12-08). The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
+The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native`. Cloudflare's live deployment API read-back on 2026-12-08 confirms Worker version 61 (`5d2b9914-3197-43cc-b422-6eb204a30edb`) serving 100% of traffic from main commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`. The owner-focused Main Mini App is served at `/app`. The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
 
 ## Required bindings
 
@@ -31,6 +31,13 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
 - Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.
 
+### Owner Main Mini App
+
+- Production URL: `https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app`.
+- The Main Mini App is an owner-only Persian RTL workspace for Native EL_AI tasks, encrypted notes and reminders. It validates Telegram Web App `initData` server-side and uses the existing `NATIVE_DB` and encryption key.
+- Its task, note and reminder records are Telegram-runtime-local. They are not HUB canonical tasks or private memory. The Mini App does not expose a HUB credential or connect to the local HUB.
+- BotFather must be configured with this URL as the Main Mini App URL. Deployment alone does not configure BotFather or prove owner-device visual/CRUD acceptance.
+
 ### Public commands
 
 - `/start`, `/menu`, `/guide`, `/help`: dashboard and guide.
@@ -59,6 +66,12 @@ The owner-only `/persona` command stores one fixed response-style key (`balanced
 Owner sessions have independent encrypted context. The default session cannot be deleted or renamed. Task and note content is encrypted in the dedicated Native D1. Reminder times require an explicit timezone and must be between one minute and one year in the future. Polls/quizzes accept 2–12 options; question and option lengths are bounded in UTF-16 units. Poll delivery uses a digest-only outbox and an ambiguous send is never automatically replayed.
 
 **HUB ownership boundary:** the Native Worker's `/task`, `/tasks`, `/done`, `/memory`, `/memories`, `/forget` and reminder commands use owner-scoped Native D1 tables. They are Telegram-local records and are not synchronized with HUB's canonical cross-product task or private-memory repositories. Do not describe them as shared HUB state. The separate local Python runtime has its own paired HubClient and scope checks.
+
+### Optional HUB bridge
+
+A subset of owner commands (including `/pair`, `/hub`, `/tools`, `/taskplan`, `/agentplan`, task-plan lifecycle/evidence commands, selected memory/context commands and video metadata commands) is forwarded by the Native Worker as encrypted, signed queue jobs. The local Python EL_AI consumer must be running in `cloudflare_bridge` mode; HUB access additionally requires `HUB_INTEGRATION_ENABLED=true`, the owner-initiated one-time pairing flow, an OS-backed credential store and each independently granted HUB scope. The Worker does not store the HUB access or refresh token.
+
+This is an optional owner-controlled local path, not a direct Worker-to-HUB network connection. It does not forward ordinary free-form Native Worker chat to HUB. Native `/task`, `/tasks`, `/memory`, `/memories` and reminder commands remain in Native D1; they are not aliases for HUB task/memory endpoints.
 
 ### Tool and privacy boundaries
 
