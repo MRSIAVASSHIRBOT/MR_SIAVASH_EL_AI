@@ -185,6 +185,34 @@ def test_format_result_preserves_complete_large_hub_payload():
     assert json.loads(rendered) == payload
 
 
+def test_pairinfo_reports_the_same_stable_client_identity_used_by_the_bridge(monkeypatch):
+    client_id = "00000000-0000-4000-8000-000000000001"
+    settings = _settings(enabled=False)
+    observed_state_dirs = []
+    monkeypatch.setattr(
+        "el_ai.main.load_or_create_client_id",
+        lambda state_dir: observed_state_dirs.append(state_dir) or client_id,
+    )
+
+    result = asyncio.run(_owner_hub_command(
+        "/pairinfo",
+        telegram_user_id=123,
+        update_id=1,
+        hub=None,
+        settings=settings,
+    ))
+
+    assert result.splitlines() == [
+        "اطلاعات جفت‌سازی امن EL_AI با HUB",
+        "Telegram ID: 123",
+        f"Client ID: {client_id}",
+        "کد یک‌بارمصرف را فقط برای همین Telegram ID و Client ID در پنل HUB بساز.",
+    ]
+    assert observed_state_dirs == [settings.state_dir]
+    assert "/pairinfo" in OWNER_HUB_COMMANDS
+    assert "/pairinfo" in BRIDGE_OWNER_COMMANDS
+
+
 def test_pair_command_uses_real_line_breaks():
     class FakeHub:
         async def pair(self, code, telegram_user_id):
