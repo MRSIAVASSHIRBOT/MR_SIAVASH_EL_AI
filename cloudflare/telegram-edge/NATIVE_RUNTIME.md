@@ -1,6 +1,6 @@
 # Native Cloudflare runtime
 
-The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native`. Cloudflare's live deployment API read-back on 2026-12-08 confirms Worker version 61 (`5d2b9914-3197-43cc-b422-6eb204a30edb`) serving 100% of traffic from main commit `629b8fcf334de0921ed8cbec1c584039c57cef6f`. The owner-focused Main Mini App is served at `/app`. The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
+The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native`. Cloudflare's live deployment API read-back on 2026-12-09 confirms Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) serving 100% of traffic from EL_AI main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`, in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`. The owner-focused Main Mini App remains served at `/app`. The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
 
 ## Required bindings
 
@@ -30,6 +30,19 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - Telegram command names follow Bot API constraints (lowercase English letters, digits and underscore, up to 32 characters). `/tools_local` is the menu-compatible name; `/tools-local` remains accepted as a backward-compatible text alias.
 - The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
 - Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.
+
+### Optional Native Worker to local HUB Bridge
+
+PR [#264](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/264) is merged and included in Worker version 62. Native Worker owner commands are routed only through the allowlisted signed/encrypted D1 Bridge queue. The local EL_AI consumer pulls jobs using signed outbound HTTPS and uses the existing scoped HubClient to contact the HUB bound to loopback. The Worker does not hold HUB access or refresh tokens and does not connect directly to HUB.
+
+- `/pairinfo` returns the stable client UUID from the local consumer, the same identity used by HubClient.
+- `/pair CODE` sends a dedicated encrypted one-time pairing payload; only the local consumer exchanges it with HUB.
+- `/hub`, `/tools`, `/note`, `/notes`, `/queue`, `/winstatus`, and `/wintasks` are relayed through the configured consumer according to owner and capability gates.
+- HUB use remains opt-in: the local consumer must be running, `HUB_INTEGRATION_ENABLED=true`, the owner must complete pairing, and each required Hub scope must be granted separately.
+- Native `/task`, `/tasks`, `/memory`, `/notes`, and reminders are not aliases for HUB canonical records. Native D1 and HUB state remain distinct.
+- Do not run local Telegram polling while the production webhook owns the same bot token.
+
+A successful Worker deployment proves only that the edge runtime is updated. It does not prove local consumer availability, HUB pairing, owner scopes, refresh/revocation, Bridge replay/lease/idempotency or physical EL_AGENT acceptance.
 
 ### Owner Main Mini App
 
@@ -126,7 +139,7 @@ Live `/health` and `/ready` checks now pass: `/health` returned `status=ok` and 
 
 ### Future GitHub Actions deployments
 
-The 2026-12-08 GitHub Actions deployment attempt stopped at its credential preflight because repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty. The production deployment was instead uploaded and promoted directly through the authenticated Cloudflare connector using the CI-verified main source; no token or secret was copied into chat or source.
+The post-merge GitHub Actions deployment run [#101](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48371529746) stopped at its credential preflight because repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` were empty; the workflow skipped D1 and deployment steps. Independent Cloudflare API read-back nevertheless confirms that Worker version 62 for merged main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129` is active at 100% traffic. The version annotation records a version upload. Do not attribute that release to the failed Actions job.
 
 For future automatic GitHub Actions deployments, configure:
 
@@ -137,7 +150,7 @@ Then run `Deploy Cloudflare Telegram Edge` from `main` or allow the next main pu
 
 ### Current production read-back (2026-12-09)
 
-A read-only Cloudflare API check on 2026-12-09 confirmed the latest deployment is Worker version 61 (5d2b9914-3197-43cc-b422-6eb204a30edb), with deployment ID 04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82, serving 100% of traffic. Its Worker annotation identifies source commit 629b8fcf334de0921ed8cbec1c584039c57cef6f; the version was created at 2026-12-08T16:29:31Z and the deployment at 2026-12-08T16:29:56Z. The same read-back confirmed TELEGRAM_RUNTIME_MODE=native, separate DB and NATIVE_DB bindings, and the expected AI/Bridge bindings. Secret values were not read or exposed. This API read-back does not itself constitute an owner Telegram end-to-end test or a fresh /health or /ready probe.
+A read-only Cloudflare API read-back on 2026-12-09 confirms the latest deployment is Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% of traffic from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129` (deployment time 2026-12-09T18:18:59Z). The exact 13 expected binding names/types, compatibility date, observability settings and two Cron schedules were preserved. The legacy `DB` queue schema contains both required `output_delivered_at` and `output_sha256` columns; `NATIVE_DB` retains the core owner preferences and Native task/note/reminder/Business tables. Secret values were not read or exposed. Fresh `/health`, `/ready` and `/app` HTTP checks on version 62 remain unverified; the previous documented health checks apply to an earlier release only.
 
 ### Business automation defaults
 
