@@ -37,7 +37,7 @@ def _concrete_path(template: str) -> str:
     return path
 
 
-def test_pinned_hub_contract_is_a_proposed_additive_v1_1_manifest() -> None:
+def test_pinned_hub_contract_is_a_proposed_additive_v1_2_manifest() -> None:
     manifest = _contract()
 
     assert manifest["contract_id"] == "mr-siavash-hybrid-integration"
