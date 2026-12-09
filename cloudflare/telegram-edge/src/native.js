@@ -3954,8 +3954,6 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
 }
 
 
-
-
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
