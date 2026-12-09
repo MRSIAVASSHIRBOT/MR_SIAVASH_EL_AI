@@ -41,7 +41,7 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 - PR #267 reconciled the production read-back; PR #268 synced the pinned HUB hybrid manifest fixture to canonical v1.2.0 and added pairing/refresh route contract assertions.
 - PR #264 merged the Native HUB Bridge source integration; its live acceptance and deployment evidence are recorded below.
 
-## Open integration PRs
+## Integration PR status
 
 ### PR #264 — merged
 
