@@ -668,7 +668,7 @@ async def _owner_hub_command(
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
         "/videorenderdownload", "/videorendercancel",
     "/videoscenes", "/videoscenestatus", "/videoscenecancel",
-    "/videoscenehistory", "/videosceneexport",
+    "/videoscenehistory", "/videosceneexport", "/openmontage",
     }:
         return None
     if command in {"/taskplanspauseall", "/taskplansresumeall"}:
