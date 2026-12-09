@@ -1,6 +1,6 @@
 # Audit refresh
 
-Current baseline: `5807bd9328f40b753c13cc338ec9ef31a79582aa` (refreshed after PRs #274, #275 and #276 merged on 2026-12-09).
+Current baseline: `8128572767639c74a0711ab8bee3704aef2b57d1` (refreshed after PR #280 merged on 2026-12-09).
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
 
@@ -101,3 +101,19 @@ Track these separately for every phase: (1) source implemented, (2) versioned in
 No Telegram login codes, passwords, 2FA codes, session strings, provider secrets or access/refresh tokens in chat. No arbitrary shell, arbitrary scripts, unrestricted remote device control or silent consequential action. No public Gateway access to private HUB context. No shared database between EL_AI, HUB, EL_AGENT and website. Native D1 data remains Telegram-local unless an explicit versioned synchronization contract is accepted. `MR_SIAVASH_EL_IR_BOT` remains outside this active scope.
 
 **Decision: EL_AI is materially advanced but remains in active development; it is not complete or fully production-accepted.**
+
+
+## Bridge lifecycle regression coverage — PR #280
+
+PR [#280](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/280) merged as `8128572767639c74a0711ab8bee3704aef2b57d1`. It adds two Worker fetch-path End-to-End regression tests:
+
+- An expired lease cannot complete or deliver a reply; the retry receives a fresh lease token, and only that token can complete the job.
+- A job is quarantined after the configured five lease attempts; a sixth lease is not issued.
+
+Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed. These tests use the in-memory D1 adapter and do not prove live Cloudflare D1 concurrency, local HUB pairing, or Telegram owner acceptance. The production Worker source did not change; version 62 remains the active runtime release pending a fresh Cloudflare read-back.
+
+## Remaining integration dependencies
+
+- PR [#277](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/277) proposes `/openmontage`, but its HUB endpoint `GET /integrations/telegram/video/content-drafts/{draft_id}/openmontage-export` is absent from HUB main and the published hybrid manifest. Keep Draft until HUB publishes and tests the owner-scoped `video:read` export contract, archive bounds/integrity rules, and manifest entry. Do not treat MockTransport as cross-repository proof.
+- PR #174 was closed as incompatible with the merged Native Worker → signed/encrypted Bridge → local EL_AI consumer architecture: its production guard would disable the `cloudflare_bridge` local consumer. No source from that PR was merged.
+- PR #279 was superseded by PR #280 because its branch was behind current main; the rebuilt current-main test PR is the only accepted test change.
