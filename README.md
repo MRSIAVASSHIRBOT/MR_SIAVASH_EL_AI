@@ -21,7 +21,7 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 - Hub credentials are stored in an OS-backed credential manager by default. Headless deployments may explicitly select AES-256-GCM encrypted file storage with a 32-byte key injected by the host secret manager; no plaintext fallback, owner password, or unrestricted Hub session is stored by EL_AI.
 - Public website queries send only the current message to the allowlisted public Gateway; private Hub context is never forwarded.
 
-## Current production topology (verified 2026-12-09)
+## Current production topology (last Cloudflare read-back 2026-12-09; main refreshed 2026-12-10)
 
 The production Telegram ingress is the Cloudflare Worker `mr-siavash-el-ir-bot`, running EL_AI Native mode. Cloudflare API read-back on 2026-12-09 confirms active Worker version `5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd` (version 62), deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, serving 100% of traffic from EL_AI main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`.
 
@@ -37,7 +37,9 @@ The local Python `local_polling` mode is an alternate development/local transpor
 
 The optional Native-to-local HUB Bridge was merged in [PR #264](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/264) and is included in Worker version 62. The Native Worker forwards only its allowlisted owner commands through the existing signed/encrypted D1 Bridge queue. The owner-controlled local EL_AI consumer pulls the jobs over signed outbound HTTPS, exchanges a one-time pairing code with the loopback HUB, and stores HUB credentials in the OS credential vault. The Worker never holds HUB access/refresh tokens and never connects directly to HUB. The local consumer must be running, and HUB integration and each scope remain explicit opt-ins. Native D1 tasks, notes and reminders stay separate from HUB canonical state. Live pairing, refresh/revocation and owner Telegram acceptance remain open.
 
-## Current implementation and production status (verified 2026-12-09)
+## Current implementation and production status (main refreshed 2026-12-10; production Worker last read back 2026-12-09)
+
+**Main/production release boundary — 2026-12-10:** main is now `cde975493cb8958a8b5e09369d9cc984eeb24460`. PR #283 adds the public `/website` Telegram command and its Persian guide; its source and tests are merged, but the post-merge Cloudflare deployment workflow stopped at the credential preflight. The latest attempted run, [48403087904](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48403087904), found `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` empty and skipped D1 preflight and Worker deployment. The last independently verified production read-back remains Worker v62 from commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; no post-PR #283 deployment is claimed. Configure the repository Actions secret and variable through GitHub Settings before a new deployment attempt. Never place either value in source code or chat.
 
 Telegram Business Companion is merged into `main` in [PR #258](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/258) and its Worker code and Native D1 schema are deployed. Its owner-only control panel, Persian AI reply drafts with explicit owner approval, encrypted quick replies, read receipts, private translation and summary tools, away responder, profile edits, and emergency pause are available in production. Real connected-account message acceptance is still a separate owner-side test. `/bizsticker` currently re-sends an existing sticker; it does not convert arbitrary text or pictures into a new WebP sticker file.
 
@@ -138,7 +140,7 @@ It manages Native EL_AI tasks, encrypted notes and reminders; it does not displa
 
 ## Cloudflare-native Telegram interface and user guide
 
-The operational Cloudflare Worker uses the native EL_AI runtime. Its private-chat dashboard is opened with `/start` or `/menu`; `/guide` and `/help` open the Persian in-chat guide. The Telegram command menu is intentionally curated to 9 public and 27 owner-only primary shortcuts. The public `/website` command opens the official MR_SIAVASH_AI site; it does not create a shared account or session. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler. The server independently checks authorization; the command list is not an access-control boundary.
+The operational Cloudflare Worker uses the native EL_AI runtime. Its private-chat dashboard is opened with `/start` or `/menu`; `/guide` and `/help` open the Persian in-chat guide. The Telegram command menu is intentionally curated to 9 public and 27 owner-only primary shortcuts. Main includes the public `/website` command, which opens the official MR_SIAVASH_AI site without creating a shared account or session. It is not yet confirmed in the active production Worker because the post-merge deployment was blocked at credential preflight. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler. The server independently checks authorization; the command list is not an access-control boundary.
 
 - Complete Persian command guide: [docs/telegram/USER_GUIDE_FA.md](docs/telegram/USER_GUIDE_FA.md)
 - Telegram presentation and API compatibility: [docs/telegram/bot-api-10.5-rich-ux.md](docs/telegram/bot-api-10.5-rich-ux.md)
