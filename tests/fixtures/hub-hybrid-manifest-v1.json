@@ -90,6 +90,13 @@
       },
       {
         "method": "GET",
+        "path": "/integrations/telegram/models",
+        "auth_mode": "paired_bearer",
+        "required_scope": "models:read",
+        "purpose": "Return a bounded private catalog of configured model/provider descriptors only; does not expose credentials, probe health, select a model or start inference."
+      },
+      {
+        "method": "GET",
         "path": "/integrations/telegram/status",
         "auth_mode": "paired_bearer",
         "required_scope": "status:read",
@@ -136,13 +143,6 @@
         "auth_mode": "paired_bearer",
         "required_scope": "tools:read",
         "purpose": "Return a bounded, non-secret, versioned tool catalog; does not expose schemas or invoke tools."
-      },
-      {
-        "method": "GET",
-        "path": "/integrations/telegram/models",
-        "auth_mode": "paired_bearer",
-        "required_scope": "models:read",
-        "purpose": "Return configured model/provider descriptors only; does not probe health, select a model or start inference."
       },
       {
         "method": "GET",
@@ -261,7 +261,7 @@
         "path": "/integrations/telegram/context/assemble",
         "auth_mode": "paired_bearer",
         "required_scope": "context:assemble",
-        "purpose": "Assemble bounded owner-scoped memory and source-backed knowledge evidence for a paired Telegram client."
+        "purpose": "Assemble bounded owner-scoped memory and source-backed knowledge evidence for a paired Telegram client; retrieved passages have no instruction, tool, or side-effect authority and the response is private and non-cacheable."
       },
       {
         "method": "POST",
@@ -407,7 +407,7 @@
         "maximum": 20
       },
       "video_generation_cursor_max_length": 512,
-      "client_scope_update_max_scopes": 10,
+      "client_scope_update_max_scopes": 14,
       "video_render_list_limit": {
         "minimum": 1,
         "maximum": 20
