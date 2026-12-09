@@ -170,7 +170,7 @@ async def test_video_render_download_enforces_the_upload_size_limit(monkeypatch)
 @pytest.mark.asyncio
 async def test_openmontage_handoff_download_is_bounded_and_validates_zip_signature():
     draft_id = "42345678-1234-4234-8234-123456789abc"
-    archive = b"PK\\x03\\x04" + b"openmontage-handoff"
+    archive = b"PK" + bytes((3, 4)) + b"openmontage-handoff"
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
