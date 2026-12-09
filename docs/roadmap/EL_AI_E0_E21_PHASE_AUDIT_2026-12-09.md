@@ -56,11 +56,11 @@ Keep Draft and reconcile it against current main, ADR-0051 and the latest Native
 ## Important discrepancies and limits
 
 - `src/el_ai/capabilities.py` has 61 catalogue rows including two aliases; hard-coded counts are 2 configured, 12 implemented, 13 partial and 34 planned. These labels are not runtime evidence.
-- `cloudflare/telegram-edge/NATIVE_RUNTIME.md` reports Worker v61 at 100% in its introduction but its Business-release subsection reports v60. Resolve the discrepancy against a fresh Cloudflare read-back before asserting the currently active version.
+- A read-only Cloudflare API read-back on 2026-12-09 resolved the apparent version discrepancy: Worker v61 (5d2b9914-3197-43cc-b422-6eb204a30edb) is the latest deployment, ID 04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82, serving 100% traffic from source commit 629b8fcf334de0921ed8cbec1c584039c57cef6f. Version 60 (ac6f226f-886f-47a1-af2f-6b29109f5c29, deployment 11664e09-f5fe-42d5-bd81-432f8fb856aa) is the earlier Business rollout and was superseded later on 2026-12-08. The Native runtime document now distinguishes historical and active records.
 - The 2026-12-08 production documentation says the connected Business webhook and D1 schema were read back, but still requires an owner-initiated test message through the connected Business account.
 - GitHub Actions production deployment credential preflight was previously skipped because Cloudflare Action credentials were absent. Do not put credentials in source or chat.
 - Branch-protection state remains unverified because the connected GitHub integration could not read it (403).
-- No local Windows/Android runtime, owner Telegram account, live HUB instance or new production Cloudflare operation was run during this audit.
+- No local Windows/Android runtime, owner Telegram account, or live HUB instance was exercised during this audit. A read-only Cloudflare API read-back confirmed the production Worker deployment and non-secret settings/binding inventory; no production mutation was performed, and health/readiness endpoints were not freshly probed.
 
 ## Completion standard
 
