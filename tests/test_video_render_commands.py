@@ -36,6 +36,7 @@ def test_video_render_commands_are_owner_only_and_in_the_private_menu():
     assert "/videorenders [CURSOR]" in help_text
     assert "/videorendercheck DRAFT_ID" in help_text
     assert "/videorenderdownload RENDER_ID" in help_text
+    assert "/openmontage CONTENT_DRAFT_ID" in help_text
 
 
 def test_video_render_commands_validate_ids_and_submit_with_update_idempotency():
