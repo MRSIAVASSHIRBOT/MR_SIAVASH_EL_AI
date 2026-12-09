@@ -19,6 +19,12 @@ const PUBLIC_BOT_COMMANDS = [
   { command: "status", description: "بررسی آماده‌بودن سرویس" },
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
+  { command: "pairinfo", description: "شناسه جفت‌سازی امن EL_AI با HUB" },
+  { command: "pair", description: "اتصال امن EL_AI به HUB محلی" },
+  { command: "hub", description: "وضعیت اتصال و مجوزهای HUB" },
+  { command: "tools", description: "کاتالوگ ابزارهای مجاز HUB" },
+  { command: "note", description: "ذخیره یادداشت در حافظه خصوصی HUB" },
+  { command: "notes", description: "فهرست یادداشت‌های خصوصی HUB" },
   { command: "task", description: "ثبت وظیفه شخصی تلگرام" },
   { command: "tasks", description: "دیدن وظایف باز" },
   { command: "memory", description: "ذخیره یادداشت شخصی" },
@@ -37,6 +43,9 @@ const OWNER_ONLY_BOT_COMMANDS = [
   { command: "bizassist", description: "پیشنهاد پاسخ با تأیید مالک" },
   { command: "bizquick", description: "مدیریت پاسخ‌های آماده Business" },
   { command: "bizstatus", description: "وضعیت اتصال و مجوزهای Business" },
+  { command: "queue", description: "وضعیت صف اتصال محلی" },
+  { command: "winstatus", description: "وضعیت فقط‌خواندنی EL_AGENT روی Windows" },
+  { command: "wintasks", description: "فهرست فقط‌خواندنی وظایف زمان‌بندی‌شده Windows" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
@@ -3943,6 +3952,7 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
   ).bind(connectionId, chatHash, updateId).run();
   return { status: "business_auto_reply_sent" };
 }
+
 
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);

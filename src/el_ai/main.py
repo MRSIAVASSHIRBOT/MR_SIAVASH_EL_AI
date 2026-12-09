@@ -86,7 +86,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pair", "/doctor", "/hub", "/tools", "/models", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
+    "/pairinfo", "/pair", "/doctor", "/hub", "/tools", "/models", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -98,7 +98,7 @@ OWNER_HUB_COMMANDS = frozenset({
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
 BRIDGE_OWNER_COMMANDS = frozenset({
-    "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+    "/pairinfo", "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
     "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -629,6 +629,20 @@ async def _owner_hub_command(
         from el_ai.doctor import collect_report, render_text
 
         return render_text(collect_report())
+
+    if command == "/pairinfo":
+        if argument:
+            return "روش استفاده: /pairinfo"
+        try:
+            client_id = load_or_create_client_id(settings.state_dir)
+        except InstanceIdentityError:
+            return "شناسه پایدار این نصب EL_AI در دسترس نیست؛ اتصال انجام نشد."
+        return (
+            "اطلاعات جفت‌سازی امن EL_AI با HUB"
+            f"\nTelegram ID: {telegram_user_id}"
+            f"\nClient ID: {client_id}"
+            "\nکد یک‌بارمصرف را فقط برای همین Telegram ID و Client ID در پنل HUB بساز."
+        )
 
     if command == "/pair":
         if not settings.hub_integration_enabled:
