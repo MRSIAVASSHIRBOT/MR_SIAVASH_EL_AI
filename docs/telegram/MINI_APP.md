@@ -12,7 +12,7 @@ This route is served by the existing `mr-siavash-el-ir-bot` Worker. It does not 
 
 ## Production release status
 
-Cloudflare's deployment API confirms Worker version `61` (`5d2b9914-3197-43cc-b422-6eb204a30edb`) is serving 100% of traffic in deployment `04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82`, sourced from main commit `629b8fcf334de0921ed8cbec1c584039c57cef6f` on 2026-12-08. This verifies the active release assignment, not a successful owner-device browser session. HTTP smoke testing of `/app` and owner-side visual/CRUD acceptance remain outstanding.
+Cloudflare's deployment API read-back on 2026-12-09 confirms Worker version `62` (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) is serving 100% of traffic in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, sourced from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. This verifies the active release assignment, not a successful owner-device browser session. Fresh HTTP smoke testing of `/app` on version 62 and owner-side visual/CRUD acceptance remain outstanding.
 
 ## Initial capabilities
 
