@@ -1,7 +1,7 @@
 # EL_AI Roadmap Completion Checkpoint — 2026-12-09
 
 **Repository:** `MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI`  
-**Main reviewed at:** `5807bd9328f40b753c13cc338ec9ef31a79582aa` (after merge of PR #276)  
+**Main reviewed at:** `8128572767639c74a0711ab8bee3704aef2b57d1` (after merge of PR #280)  
 **Scope:** EL_AI only; cross-project interfaces are treated as dependencies, not permission to change the other repositories.  
 **Evidence boundary:** GitHub source, PR metadata, exact-main CI/security/Scorecard checks, Cloudflare version/deployment/binding read-back, D1 schema queries and PR #271 public HTTP smoke evidence inspected on 2026-12-09. No local Windows/Android runtime, owner Telegram client or live HUB instance was exercised. No secret values were read.
 
@@ -117,3 +117,12 @@ Fresh public HTTP smoke checks of `/health`, `/ready` and `/app` succeeded on th
 Main is `5807bd9328f40b753c13cc338ec9ef31a79582aa` after PR #276. PR #274 documents the HUB ToolRegistry authorization boundary. PR #275 adds a negative regression test preventing the Telegram-paired client from being used against generic owner-web ToolRegistry endpoints or unpublished direct device routes. PR #276 adds Persian user-facing documentation for the Native HUB Bridge pairing and read-only Windows commands. Exact-head Python 3.11/3.12 CI and Workflow Security Audit passed for #275 and #276. Post-merge main CI #3253, Workflow Security Audit #1173 and OpenSSF Scorecard #237 passed.
 
 These were test/documentation-only changes; Worker runtime code did not change. Cloudflare API still reports Worker v62 at 100% traffic for runtime source commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Public `/health`, `/ready` and `/app` smoke checks passed on that release. Secret values were not read or exposed. No additional Worker deployment was required for PRs #274–#276.
+
+
+## Latest continuation — 2026-12-09 (PR #280)
+
+- PR #280 adds Worker E2E coverage for expired lease rejection/fresh-token retry and the five-attempt quarantine limit. Exact-head Python 3.11/3.12 CI, Worker tests and Workflow Security Audit passed; post-merge main checks are running at the time of this checkpoint update.
+- This is test-only. It does not change Worker source, D1 schema/data, bindings, webhook, secrets or production release. The active runtime source remains Worker v62 from commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`; do not redeploy an unchanged Worker bundle just because tests/docs changed.
+- PR #277 OpenMontage handoff is blocked: its proposed HUB export route is absent from HUB main and the published manifest. Keep Draft pending a producer-side contract and cross-project tests.
+- PR #174 is closed as incompatible with the accepted Native Worker → local consumer Bridge. PR #279 is closed as superseded by current-main PR #280.
+- PR #259 remains Draft because it is a product strategy proposal requiring owner acceptance. PR #262 remains blocked on a valid HUB/EL_AGENT device contract and physical-device acceptance. PRs #183/#185 remain Draft on the EL_AGENT upstream contract and device acceptance.
