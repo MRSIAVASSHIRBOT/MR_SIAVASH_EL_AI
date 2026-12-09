@@ -105,9 +105,11 @@ For remote development, create a dedicated development database and test bot fir
 
 The Cloudflare production Worker `mr-siavash-el-ir-bot` is running Native mode. The legacy file-bridge database (`DB`) and owner assistant database (`NATIVE_DB`) are separate and must remain separate.
 
-### Verified production Business release (2026-12-08)
+### Historical production Business release (2026-12-08)
 
-- Active Worker version: `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), 100% traffic.
+The following version 60 record documents the Business Companion rollout at 00:24 UTC. It was superseded later on 2026-12-08 by Native Worker version 61; it is retained below as rollout history, not as the current active deployment.
+
+- Historical Worker version: `ac6f226f-886f-47a1-af2f-6b29109f5c29` (version 60), 100% traffic at that rollout.
 - Deployment ID: `11664e09-f5fe-42d5-bd81-432f8fb856aa`.
 - Source commit annotation: `3f2d0240c58d560aee42218bec50b18b1d3f7d14`.
 - Active Worker binding: `TELEGRAM_BUSINESS_UPDATES_ENABLED=true`.
@@ -129,7 +131,13 @@ For future automatic GitHub Actions deployments, configure:
 
 Then run `Deploy Cloudflare Telegram Edge` from `main` or allow the next main push to trigger it. The deployment workflow verifies `DB` independently, resolves `NATIVE_DB` by binding name, validates the EL_AI core schema, captures a D1 bookmark, applies migration 0010 only to Native D1, checks the five Business tables, publishes the CI-verified Worker, and reads back deployment percentage, binding inventory, compatibility date, Cron, `/health` and `/ready`. If preflight fails, deployment stops before migration; if post-deploy verification fails, the workflow attempts to restore the prior 100% version.
 
-### Business automation defaults
+#
+
+### Current production read-back (2026-12-09)
+
+A read-only Cloudflare API check on 2026-12-09 confirmed the latest deployment is Worker version 61 (5d2b9914-3197-43cc-b422-6eb204a30edb), with deployment ID 04d2f842-4aa2-4606-ba6d-8ff1c9b5fc82, serving 100% of traffic. Its Worker annotation identifies source commit 629b8fcf334de0921ed8cbec1c584039c57cef6f; the version was created at 2026-12-08T16:29:31Z and the deployment at 2026-12-08T16:29:56Z. The same read-back confirmed TELEGRAM_RUNTIME_MODE=native, separate DB and NATIVE_DB bindings, and the expected AI/Bridge bindings. Secret values were not read or exposed. This API read-back does not itself constitute an owner Telegram end-to-end test or a fresh /health or /ready probe.
+
+## Business automation defaults
 
 The webhook subscription is enabled in the production Worker, but the owner-level automations remain off until explicitly enabled in the private bot chat. `/bizassist on` enables AI drafts (owner approval required), `/bizreadmode on` enables automatic read receipts, and `/bizafk on` enables the static away responder. `/bizpause` disables all three without deleting the Business connection or saved quick replies.
 
