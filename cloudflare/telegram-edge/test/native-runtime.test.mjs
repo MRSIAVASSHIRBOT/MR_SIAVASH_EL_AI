@@ -2227,3 +2227,13 @@ test("public /website command returns the official site link without creating a 
     }]],
   });
 });
+
+
+test("public guide and dashboard fallback expose the official website shortcut", () => {
+  const guide = buildGuideRichHtml("public", false);
+  const fallback = buildDashboardFallbackHtml(false);
+
+  assert.match(guide, /<code>\/website<\/code>/);
+  assert.match(guide, /حساب مشترک، نشست مشترک یا اتصال هویتی ایجاد نمی‌کند/);
+  assert.match(fallback, /<code>\/website<\/code>/);
+});
