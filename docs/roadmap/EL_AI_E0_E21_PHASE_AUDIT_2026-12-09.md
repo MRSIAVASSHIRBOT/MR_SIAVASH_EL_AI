@@ -1,8 +1,18 @@
 # Audit refresh
 
-Current baseline: `23b9fb5057814f897f7da7e0402fd618ee1eb129` (refreshed after PR #264 merge on 2026-12-09).
+Current baseline: `435ec7af37cebe3a79f69c191c1bbd00be3013e6` (refreshed after PR #271 merged on 2026-12-09).
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
+
+## Phase ownership and taxonomy
+
+The canonical executable EL_AI workstream in HUB's [four-product technical phase inventory](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/roadmap/FOUR_PRODUCT_TECHNICAL_PHASES.md) is **E0–E14**. E15–E21 are expanded long-range crosswalk capabilities, not extra product repositories or permission to duplicate another product. Their owner and dependency must follow the [Extended Phase Crosswalk](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_HUB_AI/blob/main/docs/roadmap/EXTENDED_PHASE_CROSSWALK.md):
+
+- **E15 Learning and Development:** MR_SIAVASSHIRBOT/MR_SIAVASH_AI owns the public Academy, learning content and browser-local learning experience. EL_AI may later consume/coordinate learning flows, but must not duplicate the Academy or claim curriculum ownership.
+- **E16 Local Agent interface:** EL_AGENT owns device-local execution. EL_AI owns only an optional, explicitly scoped Telegram adapter; no new direct device API is valid unless it is published by HUB or follows a separately approved EL_AGENT contract.
+- **E21 Advanced Personal Intelligence:** a future, owner-governed Digital Twin/personal graph capability. It requires a separate data model, provenance, scope, retention, export/deletion and privacy decision before implementation.
+
+The expanded E15–E21 statuses below are retained for traceability, but they do not extend the compact EL_AI release baseline beyond E14.
 
 | Phase | Current status | Remaining gate |
 |---|---|---|
@@ -21,13 +31,13 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E12 | Partial | Owner-consented transcription merged; no TTS or voice conversation. |
 | E13 | Partial | Curated research/public Gateway; private knowledge workflow incomplete. |
 | E14 | Partial | Tasks/notes/reminders exist in distinct Native D1 and HUB stores. |
-| E15 | Not implemented | No EL_AI curriculum, exercises, progress or assessment. |
-| E16 | Not implemented in main | PR #262 remains Draft and calls direct HUB device routes not present in HUB main; the supported ToolRegistry path still needs a versioned EL_AI adapter and owner approval integration. |
+| E15 | Planned / gated | Public Academy and learning content belong to MR_SIAVASH_AI; an EL_AI learning-consumer/orchestration flow is not yet accepted. Do not duplicate the Academy. |
+| E16 | Planned / gated; device adapter blocked | EL_AGENT owns local execution. PR #262 remains Draft and calls direct HUB device routes not present in HUB main; Telegram cannot invoke HUB ToolRegistry with a bot credential. Requires a published narrow HUB Telegram contract or separately approved local EL_AGENT contract, plus owner/device scopes, action confirmation and physical-device acceptance. |
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
 | E20 | Partial, release evidence updated | Worker v62 deployment and public HTTP readiness are verified; real owner pairing, Telegram/Business acceptance and device acceptance remain. |
-| E21 | Not implemented | No Digital Twin or personal knowledge graph. |
+| E21 | Planned / gated | No accepted Digital Twin or personal knowledge graph. Define data provenance, ownership, retention, export/deletion, consent and privacy boundaries before implementation. |
 
 ## Evidence updates
 
