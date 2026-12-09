@@ -94,6 +94,7 @@ def test_cloudflare_bridge_mode_does_not_require_telegram_bot_token(monkeypatch)
     settings = Settings.from_env()
 
     assert settings.telegram_bot_token is None
+    assert settings.telegram_outbound_bot_token is None
     assert settings.telegram_transport == "cloudflare_bridge"
     assert settings.telegram_bridge_url == "https://bridge.example.test"
     assert settings.telegram_bridge_shared_secret == "x" * 40
@@ -106,6 +107,7 @@ def test_cloudflare_bridge_mode_does_not_require_telegram_bot_token(monkeypatch)
         ("TELEGRAM_BRIDGE_URL", "http://bridge.example.test"),
         ("TELEGRAM_BRIDGE_URL", "https://bridge.example.test/telegram/webhook"),
         ("TELEGRAM_BRIDGE_SHARED_SECRET", "too-short"),
+        ("TELEGRAM_OUTBOUND_BOT_TOKEN", "malformed-token"),
     ],
 )
 def test_cloudflare_bridge_mode_rejects_invalid_configuration(monkeypatch, name, value):
@@ -356,3 +358,20 @@ def test_local_hrtf_sofa_path_rejects_missing_or_wrong_file(tmp_path, monkeypatc
 
     with pytest.raises(ConfigurationError, match="SOFA"):
         Settings.from_env()
+
+
+def test_cloudflare_bridge_outbound_bot_token_is_optional_and_repr_redacted(monkeypatch):
+    outbound_token = "123456:abcdefghijklmnopqrstuvwxyz123456"
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.setenv("TELEGRAM_TRANSPORT", "cloudflare_bridge")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_URL", "https://bridge.example.test")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_SHARED_SECRET", "x" * 40)
+    monkeypatch.setenv("TELEGRAM_OWNER_IDS", "123")
+    monkeypatch.setenv("TELEGRAM_OUTBOUND_BOT_TOKEN", outbound_token)
+
+    settings = Settings.from_env()
+
+    assert settings.telegram_bot_token is None
+    assert settings.telegram_outbound_bot_token == outbound_token
+    assert outbound_token not in repr(settings)
+
