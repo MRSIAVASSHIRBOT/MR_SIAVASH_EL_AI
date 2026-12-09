@@ -46,7 +46,7 @@ The 2026-11-29 audit is now stale and must not be used as the current implementa
 
 ### Other open items
 
-- The repository has an open issue for protecting `main` and requiring current-head CI. The connected GitHub integration could not read branch-protection settings (403), so current rules are not verified.
+- GitHub branch metadata reports `main` as unprotected (`protected=false`) on 2026-12-09. No branch protection settings were changed. The repository should require current-head CI and suitable review rules before future merges.
 - Live Business account acceptance remains a distinct gate; the existence of Business Companion code and deployment is not proof of an end-to-end account test.
 - The E0–E21 phase audit dated 2026-11-29 needs a complete source-level refresh before any phase is marked complete.
 
