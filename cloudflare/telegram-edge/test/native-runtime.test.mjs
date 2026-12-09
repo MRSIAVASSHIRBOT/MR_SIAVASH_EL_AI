@@ -1338,10 +1338,10 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "persona"));
   assert.deepEqual(publicRegistration[0].params.commands.map(item => item.command), [
-    "start", "menu", "guide", "help", "history", "search", "stop", "status",
+    "start", "menu", "guide", "help", "history", "search", "stop", "status", "website",
   ]);
   assert.deepEqual(ownerRegistrations[1].params.commands.map(item => item.command), [
-    "start", "menu", "guide", "help", "history", "search", "stop", "status",
+    "start", "menu", "guide", "help", "history", "search", "stop", "status", "website",
     "pairinfo", "pair", "hub", "tools", "note", "notes",
     "task", "tasks", "memory", "memories", "remind", "reminders",
     "model", "session", "persona", "intent", "translate", "summarize", "research",
@@ -2201,4 +2201,39 @@ test("bot invite link rejects an absent or malformed Bot API username", async ()
   assert.equal(result.status, "bot_username_unavailable");
   assert.match(sent[0], /نام کاربری اصلی ربات/);
   assert.doesNotMatch(sent[0], /https:\/\/t\.me\/botinvite/);
+});
+
+
+test("public /website command returns the official site link without creating a shared account", async () => {
+  const sent = [];
+  const chatId = 987654321;
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 611,
+    message: { text: "/website", from: { id: chatId }, chat: { id: chatId, type: "private" } },
+  }, {
+    sendMessage: async (_env, receivedChatId, text, replyMarkup) => {
+      sent.push({ chatId: receivedChatId, text, replyMarkup });
+    },
+  });
+
+  assert.equal(result.status, "website_link_shown");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, chatId);
+  assert.match(sent[0].text, /وب‌سایت رسمی MR_SIAVASH_AI/);
+  assert.deepEqual(sent[0].replyMarkup, {
+    inline_keyboard: [[{
+      text: "بازکردن وب‌سایت رسمی",
+      url: "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI/",
+    }]],
+  });
+});
+
+
+test("public guide and dashboard fallback expose the official website shortcut", () => {
+  const guide = buildGuideRichHtml("public", false);
+  const fallback = buildDashboardFallbackHtml(false);
+
+  assert.match(guide, /<code>\/website<\/code>/);
+  assert.match(guide, /حساب مشترک، نشست مشترک یا اتصال هویتی ایجاد نمی‌کند/);
+  assert.match(fallback, /<code>\/website<\/code>/);
 });
