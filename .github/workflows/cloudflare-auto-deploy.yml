@@ -67,6 +67,14 @@ jobs:
       - name: Validate production Worker bundle
         working-directory: cloudflare/telegram-edge
         run: npx --yes esbuild@0.25.12 src/index.js --bundle --format=esm --platform=browser --target=es2022 --outfile=/tmp/el-ai-worker.js
+      - name: Upload verified Worker bundle for controlled release
+        if: matrix.python-version == "3.12"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: el-ai-worker-${{ github.sha }}
+          path: /tmp/el-ai-worker.js
+          if-no-files-found: error
+          retention-days: 1
       - name: Worker tests
         working-directory: cloudflare/telegram-edge
         run: npm test
