@@ -13,7 +13,7 @@ No shared database, inherited permissions, ambient trust, public tunnel to priva
 
 ## Active production topology — verified 2026-12-09
 
-The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. The verified active release is Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), serving 100% of traffic; deployment `77b32ef1-a673-4055-994f-c0a0467a887e` was created on 2026-12-09 at 2026-12-09T18:18:59.544051Z from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Post-deploy smoke checks returned `/health` = `status=ok`, `/ready` = `status=ready`, and `/app` served the Persian RTL Main Mini App. PR #264 also merged the owner-allowlisted signed/encrypted Native HUB Bridge relay through the local consumer; real owner pairing and scope/revocation acceptance remain open.
+The production Telegram update intake is the Cloudflare Worker `mr-siavash-el-ir-bot` running EL_AI Native mode. The verified active release is Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`), serving 100% of traffic; deployment `77b32ef1-a673-4055-994f-c0a0467a887e` was created on 2026-12-09 at 18:18:59.544 UTC from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. Post-deploy smoke checks returned `/health` = `status=ok`, `/ready` = `status=ready`, and `/app` served the Persian RTL Main Mini App. PR #264 also merged the owner-allowlisted signed/encrypted Native HUB Bridge relay through the local consumer; real owner pairing and scope/revocation acceptance remain open.
 
 The Worker maintains separate D1 bindings:
 - `NATIVE_DB` is the Native EL_AI state store for conversation/session, owner context, productivity and Business state.
