@@ -14,7 +14,7 @@ This source-level audit supersedes the 2026-11-29 snapshot. It separates source 
 | E5 | Partial | No unified Telegram private knowledge/context interface. |
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
 | E7 | Partial | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
-| E8 | Partial | Read-only catalogue and selected HUB operations exist; general ToolRegistry invocation through current owner grants/approval is not integrated. |
+| E8 | Partial, contract-boundary verified | Paired Telegram can read the versioned catalog with `tools:read` only (`execution_authorized=false`). Generic `/tools/*` grants/approval/invoke endpoints require a HUB owner web session (`require_user`); no Telegram-scoped invocation/approval adapter is published. |
 | E9 | Partial, production release verified | Worker v62 is deployed at 100%; `/health`, `/ready` and `/app` public HTTP smoke checks pass. Owner Telegram, Mini App CRUD and Business message acceptance remain open. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
@@ -47,11 +47,23 @@ PR [#264](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/264) merged o
 
 ### PR #262
 
-Keep Draft and do not merge as written. HUB main exposes `device.registry.list` and `device.app_launch.submit` through authenticated ToolRegistry and owner grants/device scope; the PR calls direct Telegram device routes (`/integrations/telegram/devices...`) that are not present in HUB main or the published hybrid contract. FakeHub/MockTransport tests do not establish interoperability. Rework EL_AI against the actual ToolRegistry invocation/approval contract, preserving separate Telegram scope, owner grant, device scope and action-bound approval. Do not bypass HUB policy or add unrestricted device control.
+Keep Draft and do not merge as written. HUB main exposes `device.registry.list` and `device.app_launch.submit` through the authenticated ToolRegistry, not direct Telegram device endpoints. PR #262 calls `/integrations/telegram/devices...`, which is not present in HUB main or the published hybrid contract. The current `/integrations/telegram/tools` endpoint is catalog-only and returns `execution_authorized=false` under Telegram `tools:read`; generic `/tools/{tool_name}/invoke` and action-approval endpoints require a HUB owner web session (`require_user`), not the paired Telegram token. A safe EL_AI adapter therefore cannot call those generic endpoints using the current HubClient credential. A HUB-owned, versioned Telegram authorization/approval contract is required before implementation. Preserve separate Telegram paired-client scope, active owner grant, paired-device `app.launch` scope, action-bound one-use approval, revocation recheck, idempotency and audit. Do not store the owner's web session in EL_AI or bypass HUB policy.
 
 ### PR #259
 
 Keep Draft and reconcile it against current main, ADR-0051 and the latest Native runtime. Its proposed role separation is useful, but it explicitly lacks real user/retention evidence.
+
+## E8 / E16 ToolRegistry authorization boundary
+
+The current HUB main contract was inspected at `4d6b46c1a712ae89ddfc276de4128eb2d83110e7`:
+
+- Paired Telegram authentication is provided by `require_telegram_scope(scope)`: a HUB-issued paired-client Bearer token plus `X-Telegram-User-Id`, followed by client identity and explicit Telegram scope checks.
+- `GET /integrations/telegram/tools` is protected by `tools:read` and returns the versioned `telegram_tool_catalog.v1` metadata contract. It deliberately omits input/output schemas and returns `execution_authorized=false`; catalog visibility is not execution permission.
+- The generic `GET /tools`, `GET /tools/grants`, grant/revoke, action-approval and `POST /tools/{tool_name}/invoke` routes use `CurrentUser = Depends(require_user)`, backed by the HUB owner's local web-session AuthService. They are not Telegram-pairing endpoints.
+- EL_AI's current HubClient stores only the paired Telegram client's scoped credentials. It must not impersonate the owner's web session or store that session in the bot. Calling generic `/tools/*` with a paired Telegram token would cross the authentication boundary and should be rejected.
+- Consequently E8 remains partial until HUB publishes a versioned Telegram-scoped authorization/approval/invocation contract that binds paired-client scope, owner permission grants, exact action payload approval, grant revocation rechecks, replay/idempotency and audit. EL_AI-only changes cannot safely manufacture this missing HUB authorization surface.
+
+For E16, HUB's existing `device.registry.list` and `device.app_launch.submit` tools require the separate owner grants `device.registry.read` and `device.app_launch`; launch also requires the paired device's `app.launch` scope and a one-use action-bound approval. EL_AI must use the future Telegram-scoped adapter for those exact ToolRegistry tools, not introduce direct `/integrations/telegram/devices...` routes or arbitrary shell/device control.
 
 ## Important discrepancies and limits
 
