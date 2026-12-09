@@ -210,7 +210,7 @@ def test_owner_web_toolregistry_and_unpublished_device_routes_are_not_telegram_c
     assert tools_catalog[0]["method"] == "GET"
     assert tools_catalog[0]["auth_mode"] == "paired_bearer"
     assert tools_catalog[0]["required_scope"] == "tools:read"
-    assert "invoke" not in tools_catalog[0]["purpose"].lower()
+    assert "does not expose schemas or invoke tools" in tools_catalog[0]["purpose"].lower()
 
     forbidden_owner_routes = {
         ("GET", "/tools"),
