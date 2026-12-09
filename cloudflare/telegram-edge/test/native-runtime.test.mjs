@@ -1346,7 +1346,6 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "task", "tasks", "memory", "memories", "remind", "reminders",
     "model", "session", "persona", "intent", "translate", "summarize", "research",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
-    "pairinfo", "pair", "hub", "tools", "note", "notes",
     "queue", "winstatus", "wintasks",
   ]);
   for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
