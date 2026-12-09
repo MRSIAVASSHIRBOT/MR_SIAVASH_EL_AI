@@ -193,3 +193,51 @@ def test_persisted_telegram_plan_contract_declares_provider_and_evidence_routes(
         assert endpoints[route]["auth_mode"] == "paired_bearer"
         assert endpoints[route]["required_scope"] == scope
         assert HubClient._route_template(_concrete_path(route[1])) == route[1]
+
+
+def test_owner_web_toolregistry_and_unpublished_device_routes_are_not_telegram_capabilities():
+    """The paired Telegram credential must not be used as an owner web session."""
+    endpoints = _contract()["hub_telegram"]["endpoints"]
+    endpoint_keys = {(item["method"], item["path"]) for item in endpoints}
+
+    # The Telegram contract exposes a metadata-only catalog. It does not expose
+    # generic owner-session grant/approval/invocation routes or direct device APIs.
+    tools_catalog = [
+        item for item in endpoints
+        if item["path"] == "/integrations/telegram/tools"
+    ]
+    assert len(tools_catalog) == 1
+    assert tools_catalog[0]["method"] == "GET"
+    assert tools_catalog[0]["auth_mode"] == "paired_bearer"
+    assert tools_catalog[0]["required_scope"] == "tools:read"
+    assert "does not expose schemas or invoke tools" in tools_catalog[0]["purpose"].lower()
+
+    forbidden_owner_routes = {
+        ("GET", "/tools"),
+        ("GET", "/tools/grants"),
+        ("POST", "/tools/grants/device.registry.read"),
+        ("POST", "/tools/grants/device.app_launch"),
+        ("POST", "/tools/device.registry.list/invoke"),
+        ("POST", "/tools/device.app_launch.submit/invoke"),
+    }
+    forbidden_device_routes = {
+        ("GET", "/integrations/telegram/devices"),
+        ("POST", "/integrations/telegram/devices/{device_id}/app-launch"),
+        ("GET", "/integrations/telegram/devices/{device_id}/tasks/{task_id}"),
+    }
+    assert endpoint_keys.isdisjoint(forbidden_owner_routes)
+    assert endpoint_keys.isdisjoint(forbidden_device_routes)
+
+    # These are also deliberately excluded from the bounded route-template
+    # inventory so future accidental calls cannot leak owner/device paths.
+    for path in (
+        "/tools",
+        "/tools/grants",
+        "/tools/device.registry.list/invoke",
+        "/tools/device.app_launch.submit/invoke",
+        "/integrations/telegram/devices",
+        "/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/app-launch",
+        "/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/tasks/11111111-1111-4111-8111-111111111111",
+    ):
+        assert HubClient._route_template(path) == "unknown"
+
