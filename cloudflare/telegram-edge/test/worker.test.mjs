@@ -31,6 +31,7 @@ function createMemoryD1() {
   const processedUpdates = new Map();
   const jobs = new Map();
   const nonces = new Map();
+  let bridgeLastSeenAt = null;
   const now = () => Math.floor(Date.now() / 1000);
 
   const DB = {
@@ -135,6 +136,11 @@ function createMemoryD1() {
             },
 
             async run() {
+              if (query.startsWith("INSERT INTO bridge_runtime_status")) {
+                bridgeLastSeenAt = now();
+                return { meta: { changes: 1 } };
+              }
+
               if (query.startsWith("UPDATE telegram_processed_updates SET state='done'")) {
                 const [updateId] = values;
                 const row = processedUpdates.get(updateId);
