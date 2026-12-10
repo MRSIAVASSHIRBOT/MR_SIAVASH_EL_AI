@@ -2065,3 +2065,80 @@ async def test_analyze_goal_rejects_invalid_input_before_network():
         await client.close()
 
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_openmontage_media_upload_uses_video_write_route_and_bounded_binary_body():
+    store = MemoryStore()
+    store.save("openmontage-upload-client", {
+        "access_token": "openmontage-access",
+        "access_expires_at": (datetime.now(UTC) + timedelta(minutes=10)).isoformat(),
+        "refresh_token": "openmontage-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["video:write"],
+    })
+    draft_id = "12345678-1234-4234-8234-123456789abc"
+    content = b"\x00\x00\x00\x18ftypisom-test-mp4"
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(201, json={
+            "draft_id": draft_id,
+            "draft_version": 3,
+            "media_asset": {"media_type": "video/mp4", "file_size": len(content)},
+            "approval": "cleared",
+            "publishing": "not_started",
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "openmontage-upload-client",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    result = await client.upload_openmontage_media(
+        123456, draft_id, content,
+        idempotency_key="el-ai:123456:77:openmontage-import",
+    )
+
+    assert result["draft_version"] == 3
+    assert calls[0].method == "POST"
+    assert calls[0].url.path == (
+        "/integrations/telegram/video/content-drafts/" + draft_id + "/media"
+    )
+    assert calls[0].headers["Authorization"] == "Bearer openmontage-access"
+    assert calls[0].headers["X-Telegram-User-Id"] == "123456"
+    assert calls[0].headers["Content-Type"] == "video/mp4"
+    assert calls[0].headers["X-File-Name"] == "openmontage-output.mp4"
+    assert calls[0].headers["Idempotency-Key"] == "el-ai:123456:77:openmontage-import"
+    assert calls[0].content == content
+    assert HubClient._route_template(calls[0].url.path) == (
+        "/integrations/telegram/video/content-drafts/{draft_id}/media"
+    )
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_openmontage_media_upload_rejects_invalid_uuid_size_and_signature():
+    client = HubClient(
+        "http://127.0.0.1:8000", "openmontage-invalid-upload", MemoryStore()
+    )
+    valid = b"\x00\x00\x00\x18ftypisom-test-mp4"
+    with pytest.raises(ValueError):
+        await client.upload_openmontage_media(
+            123, "not-a-uuid", valid, idempotency_key="test-invalid-uuid"
+        )
+    with pytest.raises(ValueError, match="MP4"):
+        await client.upload_openmontage_media(
+            123, "12345678-1234-4234-8234-123456789abc", b"not-an-mp4-file",
+            idempotency_key="test-invalid-mp4",
+        )
+    with pytest.raises(ValueError, match="20 MB"):
+        await client.upload_openmontage_media(
+            123,
+            "12345678-1234-4234-8234-123456789abc",
+            b"\x00\x00\x00\x18ftyp" + (b"x" * 20_000_001),
+            idempotency_key="test-oversized-mp4",
+        )
+    await client.close()
