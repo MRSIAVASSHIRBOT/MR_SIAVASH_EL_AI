@@ -248,7 +248,14 @@ async def test_access_token_is_refreshed_before_expiry():
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
         if request.url.path.endswith("/refresh"):
-            return httpx.Response(200, json={"access_token": "new-access", "expires_in": 900})
+            return httpx.Response(200, json={
+                "access_token": "new-access",
+                "expires_in": 900,
+                "refresh_token": "new-refresh",
+                "refresh_expires_in": 86400,
+                "client_id": "client-2",
+                "scopes": ["status:read"],
+            })
         return httpx.Response(200, json={"status": "authenticated"})
 
     client = HubClient(
@@ -353,7 +360,14 @@ async def test_unauthorized_access_token_is_refreshed_once_and_retried():
         nonlocal status_attempts
         if request.url.path.endswith("/refresh"):
             refresh_request_ids.append(request.headers["X-Request-ID"])
-            return httpx.Response(200, json={"access_token": "refreshed-access", "expires_in": 900})
+            return httpx.Response(200, json={
+                "access_token": "refreshed-access",
+                "expires_in": 900,
+                "refresh_token": "new-refresh",
+                "refresh_expires_in": 86400,
+                "client_id": "client-7",
+                "scopes": ["status:read"],
+            })
         request_ids.append(request.headers["X-Request-ID"])
         status_attempts += 1
         if status_attempts == 1:
@@ -403,6 +417,8 @@ async def test_refresh_rotation_persists_and_uses_the_replacement_refresh_token(
                 "expires_in": 900,
                 "refresh_token": f"refresh-{generation + 1}",
                 "refresh_expires_in": 86400,
+                "client_id": "client-8",
+                "scopes": ["status:read"],
             })
         return httpx.Response(200, json={"status": "authenticated"})
 
@@ -446,6 +462,8 @@ async def test_concurrent_expired_access_requests_rotate_refresh_token_once():
                 "expires_in": 900,
                 "refresh_token": "refresh-two",
                 "refresh_expires_in": 86400,
+                "client_id": "client-9",
+                "scopes": ["status:read"],
             })
         return httpx.Response(200, json={"status": "authenticated"})
 
@@ -464,6 +482,59 @@ async def test_concurrent_expired_access_requests_rotate_refresh_token_once():
     assert refresh_calls == 1
     assert store.load("client-9")["refresh_token"] == "refresh-two"
     await client.close()
+
+
+@pytest.mark.parametrize(
+    "invalid_fields",
+    [
+        {"client_id": "another-client"},
+        {"access_token": ""},
+        {"refresh_token": ""},
+        {"expires_in": True},
+        {"expires_in": 901},
+        {"refresh_expires_in": 30 * 24 * 60 * 60 + 1},
+        {"scopes": ["status:read", "owner:admin"]},
+        {"scopes": ["status:read", "status:read"]},
+        {"refresh_token": "old-refresh"},
+    ],
+)
+@pytest.mark.asyncio
+async def test_refresh_rejects_malformed_rotation_contract_and_discards_stale_credentials(invalid_fields):
+    store = MemoryStore()
+    store.save("client-refresh-contract", {
+        "access_token": "expired-access",
+        "access_expires_at": (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),
+        "refresh_token": "old-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["status:read"],
+    })
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/refresh"):
+            body = {
+                "access_token": "new-access",
+                "expires_in": 900,
+                "refresh_token": "new-refresh",
+                "refresh_expires_in": 86400,
+                "client_id": "client-refresh-contract",
+                "scopes": ["status:read"],
+            }
+            body.update(invalid_fields)
+            return httpx.Response(200, json=body)
+        return httpx.Response(200, json={"status": "authenticated"})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-refresh-contract",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        with pytest.raises(HubClientError, match="invalid rotated credential response"):
+            await client.status(123456)
+        assert store.load("client-refresh-contract") is None
+    finally:
+        await client.close()
 
 
 @pytest.mark.asyncio
@@ -1445,7 +1516,7 @@ async def test_authorized_request_reuses_request_id_for_401_retry_but_refresh_ge
         nonlocal status_attempts
         requests.append(request)
         if request.url.path.endswith("/refresh"):
-            return httpx.Response(200, json={"access_token": "refreshed-access", "expires_in": 900})
+            return httpx.Response(200, json={"access_token": "refreshed-access", "expires_in": 900, "refresh_token": "refresh-next", "refresh_expires_in": 86400, "client_id": "client-correlation-retry", "scopes": ["status:read"]})
         status_attempts += 1
         if status_attempts == 1:
             return httpx.Response(401, json={"detail": "expired"})
