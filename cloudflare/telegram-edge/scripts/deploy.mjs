@@ -143,7 +143,33 @@ for (const tableName of businessTables) {
   );
   assertNativeBusinessTable(tableName, columns);
 }
-console.log("Native Business migration 0010 applied and verified on NATIVE_DB; the pre-migration time-travel bookmark was captured.");
+
+const autonomyMigrationSql = readFileSync(resolve("native-migrations/0011_business_ai_autonomy.sql"), "utf8");
+if (!autonomyMigrationSql.trim()) throw new Error("Native Business AI autonomy migration is empty.");
+const autonomyMigrationResult = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${nativeDatabaseId}/query`,
+  { sql: autonomyMigrationSql },
+);
+if (!Array.isArray(autonomyMigrationResult) || autonomyMigrationResult.some((statement) => statement?.success !== true)) {
+  throw new Error("Native Business AI autonomy migration did not complete successfully; Worker deployment stopped safely.");
+}
+const autonomyTables = [
+  "native_business_autonomy_preferences",
+  "native_business_contact_policies",
+  "native_business_customer_sessions",
+  "native_business_style_examples",
+  "native_business_automation_logs",
+];
+for (const tableName of autonomyTables) {
+  const columns = await api(
+    "POST",
+    `/accounts/${accountId}/d1/database/${nativeDatabaseId}/query`,
+    { sql: "PRAGMA table_info(" + tableName + ")" },
+  );
+  assertNativeBusinessTable(tableName, columns);
+}
+console.log("Native Business migrations 0010 and 0011 applied and verified on NATIVE_DB; the pre-migration time-travel bookmark was captured.");
 
 const schedulesBefore = await api("GET", `${basePath}/schedules`);
 const cronBefore = (schedulesBefore.schedules || []).map((item) => item.cron).sort();
