@@ -82,3 +82,26 @@ async def import_openmontage_document(
         content,
         idempotency_key=f"el-ai:{telegram_user_id}:{update_id}:openmontage-import",
     )
+
+
+
+def format_openmontage_import_response(result: object) -> str:
+    """Describe a completed import without overstating replay or approval state."""
+    if not isinstance(result, dict):
+        raise OpenMontageImportError("The HUB import response is invalid")
+    if result.get("idempotent_replay") is True:
+        return (
+            "این Update قبلاً پردازش شده است؛ فایل دوباره ذخیره نشد.\n"
+            "برای مشاهدهٔ وضعیت فعلی، Draft را در HUB بررسی کن."
+        )
+    version = result.get("draft_version")
+    version_label = (
+        str(version)
+        if isinstance(version, int) and not isinstance(version, bool)
+        else "به‌روزرسانی‌شده"
+    )
+    return (
+        "فایل MP4 در Media Library ذخیره و به Draft متصل شد.\n"
+        f"نسخهٔ جدید Draft: {version_label}\n"
+        "تأیید قبلی پاک شد؛ هیچ رندر، تأیید یا انتشاری آغاز نشد."
+    )
