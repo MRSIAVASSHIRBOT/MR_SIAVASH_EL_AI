@@ -7,7 +7,7 @@ from uuid import UUID
 
 MAX_OPENMONTAGE_IMPORT_BYTES = 20_000_000
 _IMPORT_CAPTION = re.compile(
-    r"/openmontageimport(?:@[A-Za-z0-9_]{1,32})?\\s+([0-9a-fA-F-]{36})",
+    r"/openmontageimport(?:@[A-Za-z0-9_]{1,32})?\s+([0-9a-fA-F-]{36})",
     re.ASCII,
 )
 
@@ -119,7 +119,7 @@ def format_openmontage_import_response(result: object) -> str:
         raise OpenMontageImportError("The HUB import response is invalid")
     if result.get("idempotent_replay") is True:
         return (
-            "این Update قبلاً پردازش شده است؛ فایل دوباره ذخیره نشد.\\n"
+            "این Update قبلاً پردازش شده است؛ فایل دوباره ذخیره نشد.\n"
             "برای مشاهدهٔ وضعیت فعلی، Draft را در HUB بررسی کن."
         )
     version = result.get("draft_version")
