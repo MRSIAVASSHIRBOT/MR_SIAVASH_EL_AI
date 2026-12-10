@@ -2139,5 +2139,6 @@ async def test_openmontage_media_upload_rejects_invalid_uuid_size_and_signature(
             123,
             "12345678-1234-4234-8234-123456789abc",
             b"\x00\x00\x00\x18ftyp" + (b"x" * 20_000_001),
+            idempotency_key="test-oversized-mp4",
         )
     await client.close()
