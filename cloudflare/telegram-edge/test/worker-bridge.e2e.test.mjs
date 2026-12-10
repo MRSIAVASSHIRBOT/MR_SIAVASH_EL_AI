@@ -934,6 +934,8 @@ test("native runtime queues only owner-private attachment updates", async () => 
     AI: { run: async () => ({ response: "unused" }) },
     TELEGRAM_RUNTIME_MODE: "native",
   };
+  const draftId = "12345678-1234-4234-8234-123456789abc";
+  const importCaption = "/openmontageimport " + draftId;
   await withTelegramFetchMock(async (sentMessages) => {
     const makeRequest = (updateId, userId, chatId) => new Request("https://edge.test/telegram/webhook", {
       method: "POST",
@@ -946,6 +948,7 @@ test("native runtime queues only owner-private attachment updates", async () => 
         message: {
           from: { id: userId },
           chat: { id: chatId, type: "private" },
+          caption: importCaption,
           document: { file_id: "file-id", file_size: 10 },
         },
       }),
@@ -957,6 +960,71 @@ test("native runtime queues only owner-private attachment updates", async () => 
     assert.equal(stranger.status, 200);
     assert.equal(db.jobs.length, 1);
     assert.equal(sentMessages.length, 1);
+
+    const pull = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "openmontage-import-attachment-pull"),
+      env,
+    );
+    assert.equal(pull.status, 200);
+    const job = (await pull.json()).job;
+    assert.deepEqual(job.payload, {
+      command: "file",
+      file_id: "file-id",
+      file_size: 10,
+      caption: importCaption,
+      media_kind: "document",
+    });
+    assert.equal(job.telegram_user_id, OWNER_ID);
+    assert.equal(job.chat_id, OWNER_ID);
+  });
+});
+
+
+test("native runtime queues an owner-only OpenMontage export command through the signed bridge", async () => {
+  const db = new InMemoryD1();
+  const env = {
+    TELEGRAM_BOT_TOKEN: "DUMMY_BOT_TOKEN_FOR_LOCAL_E2E_TESTS",
+    TELEGRAM_WEBHOOK_SECRET: "W".repeat(32),
+    TELEGRAM_WEBHOOK_URL: "https://edge.example.test/telegram/webhook",
+    ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
+    BRIDGE_SHARED_SECRET: BRIDGE_SECRET,
+    QUEUE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    DB: db,
+    NATIVE_DB: db,
+    AI: { run: async () => ({ response: "unused" }) },
+    TELEGRAM_RUNTIME_MODE: "native",
+  };
+  const draftId = "12345678-1234-4234-8234-123456789abc";
+  const command = "/openmontage " + draftId;
+  await withTelegramFetchMock(async (sentMessages) => {
+    const ingress = await worker.fetch(new Request("https://edge.test/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 9016,
+        message: {
+          from: { id: OWNER_ID },
+          chat: { id: OWNER_ID, type: "private" },
+          text: command,
+        },
+      }),
+    }), env);
+    assert.equal(ingress.status, 200);
+    assert.equal(db.jobs.length, 1);
+    assert.equal(sentMessages.length, 1);
+
+    const pull = await worker.fetch(
+      await signedBridgeRequest("/bridge/pull", {}, "openmontage-export-command-pull"),
+      env,
+    );
+    assert.equal(pull.status, 200);
+    const job = (await pull.json()).job;
+    assert.equal(job.telegram_user_id, OWNER_ID);
+    assert.equal(job.chat_id, OWNER_ID);
+    assert.deepEqual(job.payload, { command: "dispatch", text: command });
   });
 });
 
