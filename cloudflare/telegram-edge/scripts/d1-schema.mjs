@@ -57,6 +57,19 @@ export function assertBridgeRuntimeStatusSchema(queryResult) {
   return true;
 }
 
+export function assertBridgeHubStatusSchema(queryResult) {
+  const columns = d1ColumnNamesFromQuery(queryResult, "bridge_hub_status");
+  const required = ["id", "status", "scopes_json", "checked_at"];
+  const missing = required.filter(column => !columns.has(column));
+  if (missing.length) {
+    throw new Error(
+      "Production D1 is missing bridge_hub_status columns: " + missing.join(", ") + ". " +
+      "Apply cloudflare/telegram-edge/migrations/0007_bridge_hub_status.sql before deploying this Worker.",
+    );
+  }
+  return true;
+}
+
 export function missingTelegramJobFileColumns(columns) {
   if (!(columns instanceof Set)) {
     throw new TypeError("D1 column inventory must be a Set.");
