@@ -1,0 +1,80 @@
+"""Owner-only, size-bounded OpenMontage MP4 import from Telegram documents."""
+
+from __future__ import annotations
+
+import re
+from uuid import UUID
+
+
+MAX_OPENMONTAGE_IMPORT_BYTES = 20_000_000
+_IMPORT_CAPTION = re.compile(
+    r"/openmontageimport(?:@[A-Za-z0-9_]{1,32})?\\s+([0-9a-fA-F-]{36})",
+    re.ASCII,
+)
+
+
+class OpenMontageImportError(ValueError):
+    """Raised when an OpenMontage import document or caption is invalid."""
+
+
+def has_openmontage_import_command(caption: object) -> bool:
+    if not isinstance(caption, str):
+        return False
+    command = caption.strip().split(maxsplit=1)[0].split("@", 1)[0].lower() if caption.strip() else ""
+    return command == "/openmontageimport"
+
+
+def parse_openmontage_import_caption(caption: object) -> str:
+    if not isinstance(caption, str):
+        raise OpenMontageImportError("An OpenMontage import caption is required")
+    match = _IMPORT_CAPTION.fullmatch(caption.strip())
+    if match is None:
+        raise OpenMontageImportError("Use /openmontageimport followed by a valid draft UUID")
+    try:
+        return str(UUID(match.group(1)))
+    except ValueError as exc:
+        raise OpenMontageImportError("The content draft UUID is invalid") from exc
+
+
+async def import_openmontage_document(
+    api,
+    hub,
+    *,
+    telegram_user_id: int,
+    draft_id: str,
+    document: object,
+) -> dict[str, object]:
+    """Download, validate and send a Telegram Document to the paired HUB."""
+    if not isinstance(telegram_user_id, int) or isinstance(telegram_user_id, bool) or telegram_user_id <= 0:
+        raise OpenMontageImportError("The Telegram owner identity is invalid")
+    if not isinstance(document, dict):
+        raise OpenMontageImportError("Send the MP4 as a Telegram Document")
+    file_id = document.get("file_id")
+    if not isinstance(file_id, str) or not file_id:
+        raise OpenMontageImportError("Telegram did not provide a valid file identifier")
+    file_size = document.get("file_size")
+    if file_size is not None:
+        if isinstance(file_size, bool) or not isinstance(file_size, int) or file_size < 1:
+            raise OpenMontageImportError("Telegram file size metadata is invalid")
+        if file_size > MAX_OPENMONTAGE_IMPORT_BYTES:
+            raise OpenMontageImportError("The Telegram MP4 import limit is 20 MB")
+
+    try:
+        content = await api.download_file(
+            file_id,
+            max_bytes=MAX_OPENMONTAGE_IMPORT_BYTES,
+        )
+    except ValueError as exc:
+        raise OpenMontageImportError("The Telegram file is invalid or exceeds 20 MB") from exc
+    if (
+        not isinstance(content, bytes)
+        or not 12 <= len(content) <= MAX_OPENMONTAGE_IMPORT_BYTES
+        or content[4:8] != b"ftyp"
+    ):
+        raise OpenMontageImportError("The received file is not a valid MP4 container")
+
+    return await hub.upload_openmontage_media(
+        telegram_user_id,
+        str(UUID(draft_id)),
+        content,
+    )
