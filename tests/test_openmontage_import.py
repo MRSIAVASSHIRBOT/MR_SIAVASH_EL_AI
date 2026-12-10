@@ -13,7 +13,7 @@ from el_ai.telegram.openmontage_import import (
 
 
 DRAFT_ID = "12345678-1234-4234-8234-123456789abc"
-MP4 = b"\x00\x00\x00\\x18ftypisom-openmontage"
+MP4 = b"\x00\x00\x00\x18ftypisom-openmontage"
 
 
 def test_openmontage_import_caption_is_strict_and_canonical():
@@ -36,10 +36,13 @@ async def test_openmontage_import_downloads_document_with_telegram_limit_then_up
             return MP4
 
     class FakeHub:
-        async def upload_openmontage_media(self, telegram_user_id, draft_id, content):
+        async def upload_openmontage_media(
+            self, telegram_user_id, draft_id, content, *, idempotency_key
+        ):
             assert telegram_user_id == 123456
             assert draft_id == DRAFT_ID
             assert content == MP4
+            assert idempotency_key == "el-ai:123456:77:openmontage-import"
             return {"draft_version": 4, "approval": "cleared"}
 
     result = await import_openmontage_document(
@@ -47,6 +50,7 @@ async def test_openmontage_import_downloads_document_with_telegram_limit_then_up
         FakeHub(),
         telegram_user_id=123456,
         draft_id=DRAFT_ID,
+        update_id=77,
         document={"file_id": "telegram-file-id", "file_size": len(MP4)},
     )
     assert result["draft_version"] == 4
@@ -68,14 +72,14 @@ async def test_openmontage_import_rejects_oversized_or_invalid_documents_before_
     api = FakeAPI()
     with pytest.raises(OpenMontageImportError, match="20 MB"):
         await import_openmontage_document(
-            api, FakeHub(), telegram_user_id=123, draft_id=DRAFT_ID,
+            api, FakeHub(), telegram_user_id=123, draft_id=DRAFT_ID, update_id=78,
             document={"file_id": "too-large", "file_size": MAX_OPENMONTAGE_IMPORT_BYTES + 1},
         )
     assert api.calls == 0
 
     with pytest.raises(OpenMontageImportError, match="MP4"):
         await import_openmontage_document(
-            api, FakeHub(), telegram_user_id=123, draft_id=DRAFT_ID,
+            api, FakeHub(), telegram_user_id=123, draft_id=DRAFT_ID, update_id=79,
             document={"file_id": "bad-signature", "file_size": 100},
         )
     assert api.calls == 1
@@ -93,10 +97,10 @@ async def test_openmontage_import_rejects_missing_document_and_invalid_owner_ide
 
     with pytest.raises(OpenMontageImportError, match="Document"):
         await import_openmontage_document(
-            FakeAPI(), FakeHub(), telegram_user_id=123, draft_id=DRAFT_ID, document=None
+            FakeAPI(), FakeHub(), telegram_user_id=123, draft_id=DRAFT_ID, update_id=80, document=None
         )
     with pytest.raises(OpenMontageImportError, match="identity"):
         await import_openmontage_document(
-            FakeAPI(), FakeHub(), telegram_user_id=True, draft_id=DRAFT_ID,
+            FakeAPI(), FakeHub(), telegram_user_id=True, draft_id=DRAFT_ID, update_id=81,
             document={"file_id": "id"},
         )
