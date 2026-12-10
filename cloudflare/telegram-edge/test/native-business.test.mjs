@@ -1068,6 +1068,46 @@ test("Business AI autonomy escalates important messages and never sends an autom
   assert.equal([...db.automationLogs.values()][0].outcome, "escalated");
 });
 
+test("Business deterministic sensitive-topic gate escalates before model inference", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  let modelCalls = 0;
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    [],
+    async () => {
+      modelCalls += 1;
+      return JSON.stringify({
+        importance: "normal",
+        escalate: false,
+        reason: "routine",
+        reply: "پاسخ خودکار",
+      });
+    },
+  );
+  await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy all", 826), deps);
+  const result = await handleNativeBusinessUpdate(env, customerUpdate({
+    text: "پرداخت ناموفق بوده؛ لطفاً مبلغ واریزشده را بررسی کنید.",
+  }, 827), deps);
+  assert.equal(result.status, "business_message_escalated");
+  assert.equal(result.importance, "important");
+  assert.equal(modelCalls, 0);
+  assert.equal([...db.automationLogs.values()][0].reason_code, "deterministic_sensitive_topic");
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  ), false);
+  assert.ok(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.chat_id === OWNER_ID &&
+    !call.params.business_connection_id
+  ));
+});
+
 test("Business writing style samples are owner-supplied, encrypted and independently switchable", async () => {
   const db = new BusinessD1();
   const env = environment(db);
