@@ -1207,3 +1207,32 @@ test("Business AI autonomy uses a JSON-Mode model and accepts Workers AI structu
   assert.match(customerSend.params.text, /سلام، چطور می‌توانیم راهنمایی‌تان کنیم؟/);
   assert.equal([...db.automationLogs.values()][0].outcome, "sent");
 });
+
+test("Business AI autonomy records a safe diagnostic code and notifies the owner when inference throws", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const ownerReplies = [];
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    ownerReplies,
+    async () => {
+      throw new Error("Workers AI capacity temporarily exceeded");
+    },
+  );
+
+  await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy all", 860), deps);
+  const result = await handleNativeBusinessUpdate(env, customerUpdate({}, 861), deps);
+
+  assert.equal(result.status, "business_autonomy_failed");
+  assert.equal(result.reasonCode, "workers_ai_capacity_or_rate_limit");
+  assert.equal([...db.automationLogs.values()][0].reason_code, "workers_ai_capacity_or_rate_limit");
+  assert.match(ownerReplies.join("\\n"), /کد تشخیصی: workers_ai_capacity_or_rate_limit/);
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  ), false);
+});
