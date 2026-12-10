@@ -22,3 +22,10 @@ def test_phase_audit_separates_failed_actions_preflight_from_successful_cloudfla
     assert "539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6" in audit
     assert "serving 100% of traffic" in audit
     assert "latest main is not proven deployed" not in audit
+
+def test_mini_app_docs_record_the_owner_menu_and_device_acceptance_gate():
+    mini_app = (ROOT / "docs" / "telegram" / "MINI_APP.md").read_text(encoding="utf-8")
+    assert "Worker version `64`" in mini_app
+    assert "`setChatMenuButton`" in mini_app
+    assert "actual owner-device menu visibility" in mini_app
+    assert "task/note/reminder CRUD acceptance remain outstanding" in mini_app
