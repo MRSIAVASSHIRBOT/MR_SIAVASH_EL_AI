@@ -58,7 +58,7 @@ Uses `getBusinessConnection`, `sendMessage` with `business_connection_id`, `read
 
 Official platform reference: https://core.telegram.org/bots/api
 
-## AI Autonomy extension (migration 0011; release pending)
+## AI Autonomy extension (migration 0011; production deployment verified)
 
 The additive AI Autonomy extension adds owner-controlled background replies to the existing Business event route. It does not replace the existing approval-draft or static away-response paths.
 
@@ -84,6 +84,6 @@ The additive AI Autonomy extension adds owner-controlled background replies to t
 
 ### Release requirements
 
-This extension is implemented in the feature branch and is not included in the already deployed Worker until the release is merged and deployed. Migration `0011_business_ai_autonomy.sql` is additive and is applied only to the dedicated `NATIVE_DB`; the deployment script verifies all new tables before promoting the new Worker version. Keep autonomy `off` until the owner has completed a real connected-account test for permitted, blocked, allowlisted, escalated, duplicate and paused-message paths.
+This extension was merged in PR #296 and deployed to the production Worker from commit `2029e23052d41ead41ec7a027ee8f52166918b48`. Production deployment created and verified all five migration 0011 tables on the dedicated `NATIVE_DB`, then promoted Worker version `42aa6589-165d-4120-bdd9-b663438f3094`. The deployment workflow also verified the existing bindings, Cron schedule, `/health` and `/ready` endpoints.
 
-No customer acceptance, D1 production migration or production Worker deployment is claimed by this document.
+The real connected-account acceptance test remains outstanding. Keep autonomy `off` until the owner has tested permitted, blocked, allowlisted, escalated, duplicate and paused-message paths through the actual Telegram Business account. Production deployment does not by itself prove successful customer-facing message delivery.
