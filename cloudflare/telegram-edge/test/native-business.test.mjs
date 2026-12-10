@@ -1151,3 +1151,59 @@ test("Business autonomy report exposes outcomes without customer identifiers or 
   assert.doesNotMatch(replies[0], new RegExp(String(CUSTOMER_ID)));
   assert.doesNotMatch(replies[0], /این متن نباید ذخیره/);
 });
+
+
+test("Business AI autonomy uses a JSON-Mode model and accepts Workers AI structured response objects", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  // This lightweight model is selected for general chat but is not in
+  // Cloudflare's documented Workers AI JSON Mode compatibility list.
+  env.AI_MODEL = "@cf/meta/llama-3.2-3b-instruct";
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  let modelUsed = "";
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    [],
+    async (_env, model, input) => {
+      modelUsed = model;
+      assert.equal(model, "@cf/meta/llama-3.1-8b-instruct");
+      assert.deepEqual(input.response_format, {
+        type: "json_schema",
+        json_schema: {
+          type: "object",
+          properties: {
+            importance: { type: "string", enum: ["normal", "important", "urgent"] },
+            escalate: { type: "boolean" },
+            reason: { type: "string" },
+            reply: { type: "string" },
+          },
+          required: ["importance", "escalate", "reason", "reply"],
+          additionalProperties: false,
+        },
+      });
+      return {
+        response: {
+          importance: "normal",
+          escalate: false,
+          reason: "routine_request",
+          reply: "سلام، چطور می‌توانیم راهنمایی‌تان کنیم؟",
+        },
+      };
+    },
+  );
+
+  await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy all", 850), deps);
+  const result = await handleNativeBusinessUpdate(env, customerUpdate({}, 851), deps);
+  assert.equal(result.status, "business_autonomy_reply_sent");
+  assert.equal(modelUsed, "@cf/meta/llama-3.1-8b-instruct");
+  const customerSend = calls.find((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  );
+  assert.ok(customerSend);
+  assert.match(customerSend.params.text, /سلام، چطور می‌توانیم راهنمایی‌تان کنیم؟/);
+  assert.equal([...db.automationLogs.values()][0].outcome, "sent");
+});
