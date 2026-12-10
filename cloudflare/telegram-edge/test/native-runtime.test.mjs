@@ -1349,6 +1349,10 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "public chats must not receive the owner-only Mini App entry");
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "persona"));
+  for (const command of ["done", "forget", "cancelremind", "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz", "bizreadmode", "bizafk", "bizbio", "bizname"]) {
+    assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
+    assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "owner command must not appear in public menu");
+  }
   assert.deepEqual(publicRegistration[0].params.commands.map(item => item.command), [
     "start", "menu", "guide", "help", "history", "search", "stop", "status", "website",
   ]);
@@ -1358,7 +1362,10 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "task", "tasks", "memory", "memories", "remind", "reminders",
     "model", "session", "persona", "intent", "translate", "summarize", "research",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
+    "bizreadmode", "bizafk", "bizbio", "bizname",
     "queue", "winstatus", "wintasks",
+    "done", "forget", "cancelremind", "tools_local", "calc", "textstats",
+    "jsoncheck", "poll", "quiz",
   ]);
   for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
