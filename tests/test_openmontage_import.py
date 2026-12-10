@@ -7,6 +7,7 @@ from el_ai.telegram.openmontage_import import (
     MAX_OPENMONTAGE_IMPORT_BYTES,
     OpenMontageImportError,
     has_openmontage_import_command,
+    format_openmontage_import_response,
     import_openmontage_document,
     parse_openmontage_import_caption,
 )
@@ -104,3 +105,23 @@ async def test_openmontage_import_rejects_missing_document_and_invalid_owner_ide
             FakeAPI(), FakeHub(), telegram_user_id=True, draft_id=DRAFT_ID, update_id=81,
             document={"file_id": "id"},
         )
+
+
+
+def test_openmontage_import_response_distinguishes_new_import_from_replay():
+    replay = format_openmontage_import_response({
+        "idempotent_replay": True,
+        "draft_version": 9,
+        "approval": "current_state_not_replayed",
+    })
+    assert "قبلاً پردازش شده" in replay
+    assert "دوباره ذخیره نشد" in replay
+    assert "نسخهٔ جدید" not in replay
+    assert "تأیید قبلی پاک شد" not in replay
+
+    imported = format_openmontage_import_response({
+        "idempotent_replay": False,
+        "draft_version": 4,
+    })
+    assert "نسخهٔ جدید Draft: 4" in imported
+    assert "تأیید قبلی پاک شد" in imported
