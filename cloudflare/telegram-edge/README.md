@@ -2,39 +2,32 @@
 
 This directory versions the Cloudflare Worker that receives Telegram webhook updates and exposes the signed bridge pull/complete protocol used by the Python EL_AI consumer.
 
-## Source provenance
+## Source provenance and current production read-back
 
-The initial source snapshot was retrieved read-only from the live Worker `mr-siavash-el-ir-bot` on **2026-11-22**. The latest observed deployment was:
+This repository owns the source for the production Cloudflare Worker `mr-siavash-el-ir-bot`. The Worker is an EL_AI transport/runtime adapter, not a separate product.
 
-- Deployment: `c22cef09-77f8-494f-a668-e22d51bd497c`
-- Worker version: `f8ec5020-6041-4436-bfa4-f5a8ad89d1b6`
-- Traffic assigned to that version at inspection: 100%
-- Compatibility date: `2026-11-11`
+Cloudflare API read-back on 2026-12-10 confirms:
 
-The tracked `src/index.js` is based on that deployed source. This branch adds bounded, allowlisted network error metadata to the existing webhook-registration diagnostics. It does not log exception messages, request headers, Telegram updates, credential values, owner identifiers, or raw network causes.
+- Active Worker version: `0a770531-42ce-46ff-9a2e-bf55904d68f8` (version 64).
+- Active deployment: `539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6`, serving 100% of traffic.
+- Source annotation: `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7` (current EL_AI `main`).
+- Compatibility date: `2026-11-30`; observability and existing Cron schedules remain configured.
+- Runtime mode: `native`; the Worker has separate `DB` and `NATIVE_DB` D1 bindings.
+- All 13 expected binding names/types are present. Secret values are not recorded here and were not read during this audit.
 
-The diagnostic metadata is deliberately limited to:
-- the existing operation stage and coarse failure kind;
-- a known-safe cause name; and
-- a cause code from a fixed allowlist (for example `EAI_AGAIN` or `ECONNRESET`).
+The active version includes the public `/website` command and the owner-only private-chat Mini App menu button. PR #286 configures Telegram's `setChatMenuButton` for the owner chat only when the owner invokes `/start` or `/menu`; public chats do not receive that button. Actual owner-chat visibility and interaction still require an owner Telegram acceptance test.
 
-Unknown cause names/codes are omitted. This makes DNS/TLS/connection investigations more actionable when the runtime exposes a recognized code, without recording arbitrary exception text.
+### Live D1 schema evidence
 
-## Live configuration snapshot
+The legacy `DB` binding's `telegram_jobs` table contains both `output_delivered_at` and `output_sha256`, required by the signed file-output receipt path. The D1 `d1_migrations` ledger does not contain a row for migration 0003 even though both columns are present. The schema shape is verified; the migration's historical application record is not. Do not blindly rerun the `ALTER TABLE` statements.
 
-Only binding names and types were read. Secret values and database identifiers are intentionally not stored here.
+The separate `NATIVE_DB` contains the Native core/productivity tables and all five Native Business tables. Their required columns were checked against `scripts/native-business-schema.mjs`. This database does not expose a `d1_migrations` table; the Business migration uses idempotent `CREATE TABLE IF NOT EXISTS` statements.
 
-| Binding | Cloudflare binding type |
-| --- | --- |
-| `ALLOWED_TELEGRAM_USER_ID` | `plain_text` |
-| `BRIDGE_SHARED_SECRET` | `secret_text` |
-| `DB` | `d1` |
-| `QUEUE_ENCRYPTION_KEY` | `secret_text` |
-| `TELEGRAM_BOT_TOKEN` | `secret_text` |
-| `TELEGRAM_WEBHOOK_SECRET` | `secret_text` |
-| `WEBHOOK_SETUP_SECRET` | `secret_text` |
+### Deployment automation status
 
-Workers Logs and Traces were enabled at inspection. The D1 snapshot contains four application-owned tables (`bridge_nonces`, `telegram_jobs`, `telegram_processed_updates`, and `telegram_sessions`) and four named indexes. The Cloudflare-internal `_cf_KV` table is deliberately excluded from `migrations/0001_initial.sql`.
+The current Worker v64 is independently confirmed active through Cloudflare read-back. The GitHub Actions deploy workflow [48446396506](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396506) failed before D1 preflight because the repository's `CLOUDFLARE_API_TOKEN` secret and `CLOUDFLARE_ACCOUNT_ID` variable are not configured. Its D1/deploy steps were skipped. Configure these through GitHub's secret/variable settings for future automated releases; never place values in source code or chat.
+
+The direct version upload/deployment recorded in Cloudflare is separate from that failed GitHub Actions run. The current v64 deployment was read back at 100%, but its public `/health` and `/ready` endpoints were not independently re-probed in this audit. Previous smoke checks must not be presented as v64 evidence.
 
 ## Tests
 
@@ -72,13 +65,18 @@ Owner-private Telegram audio and voice uploads use the browser workbench rather 
 
 Telegram `audio` and `voice` uploads are not processed until the owner selects a profile. The Worker stores encrypted attachment metadata for 10 minutes and presents `3D` and `8D` inline buttons. The callback is owner-private, single-use, and bound to the original attachment; replayed, expired, malformed, or foreign callbacks cannot open the source-file route. The selected profile is recorded in D1 as `web_ready`. The follow-up Mini App session must pass Telegram HMAC validation, match the owner, and use the exact unexpired request ID. The phone applies the preset through Web Audio and submits a WAV; the Worker atomically claims the output state and sends one file to the same chat. Presets: 3D uses a 12-second rotation and wet reflection 0.08; 8D uses a 6-second rotation and wet reflection 0.22. Audio input/output remains capped at 20 MB, decoded duration at 90 seconds, and accepted WAV output is stereo PCM-16 at 8–48 kHz. This Mini App path does not require a local consumer or Containers. Document/photo and command Bridge jobs still require the local EL_AI consumer.
 
-## Deployment boundary
+## Production and development deployment boundaries
 
-**This directory is not yet a production deployment configuration.** No production account ID, D1 database ID, token, secret, or Wrangler deployment target is committed. The Worker no longer hard-codes a production webhook URL: every environment must provide the non-secret `TELEGRAM_WEBHOOK_URL` variable. The runtime accepts only an HTTPS URL with the exact `/telegram/webhook` path and no credentials, query string, or fragment; readiness fails closed when the value is absent or invalid.
+Production is deployed to the Worker `mr-siavash-el-ir-bot`. Do not use the development configuration or development D1 database for production operations.
 
-The live Worker settings inspected on 2026-11-22 did not include `TELEGRAM_WEBHOOK_URL`. **Do not deploy this source to the production Worker until that plain-text variable is added to the live configuration and read back with the current production webhook URL.** The development sample uses a different Worker URL and a different D1 name. There is intentionally no production `wrangler.jsonc` in this branch.
+The production Worker requires the existing binding inventory and secret values to remain intact. The repository's deployment script performs checks before upload: it validates the legacy `DB` output-receipt columns, confirms the dedicated `NATIVE_DB` identity and core schema, applies the idempotent Native Business schema, verifies its required columns, checks the previous active deployment, preserves bindings/observability/Cron settings, and performs post-deploy verification with rollback on failure. GitHub Actions must have its Cloudflare credential secret and account-ID variable configured before this automation can run.
 
-Do not deploy this snapshot directly to the live Worker. The live Worker, webhook, bindings, secrets, D1 data and deployment settings remain unchanged; production rollout requires a separately reviewed configuration change and release.
+Production schema facts from the latest read-back:
+- Legacy `DB.telegram_jobs` already contains the two file-output receipt columns from migration 0003. The migration ledger does not record 0003, so verify schema columns before any manual migration attempt.
+- `NATIVE_DB` contains Native core/productivity state and all five Business tables. The Native database has no Wrangler migration ledger table.
+- The current Worker version 64 is active at 100% traffic from current main. No new D1 migration was required for PR #286.
+
+A production release still requires current-head tests, a reviewed schema plan where applicable, exact production binding verification, version deployment, health/readiness checks, webhook read-back, and real owner Telegram acceptance. Do not infer successful Telegram delivery or owner UX from a successful upload or CI run.
 
 ## Non-production development setup
 
