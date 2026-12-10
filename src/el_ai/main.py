@@ -78,6 +78,13 @@ from el_ai.telegram.task_watch import (
     TaskWatchStore,
 )
 from el_ai.telegram.updates import ParsedTelegramUpdate, TelegramUpdateError, parse_telegram_update
+from el_ai.telegram.openmontage_import import (
+    OpenMontageImportError,
+    format_openmontage_import_response,
+    has_openmontage_import_command,
+    import_openmontage_document,
+    parse_openmontage_import_caption,
+)
 
 LOGGER = logging.getLogger("el_ai")
 
@@ -93,7 +100,7 @@ OWNER_HUB_COMMANDS = frozenset({
     "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
     "/videorenderdownload", "/videorendercancel",
     "/videoscenes", "/videoscenestatus", "/videoscenecancel",
-    "/videoscenehistory", "/videosceneexport",
+    "/videoscenehistory", "/videosceneexport", "/openmontage", "/openmontageimport",
 })
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
@@ -668,7 +675,7 @@ async def _owner_hub_command(
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
         "/videorenderdownload", "/videorendercancel",
     "/videoscenes", "/videoscenestatus", "/videoscenecancel",
-    "/videoscenehistory", "/videosceneexport",
+    "/videoscenehistory", "/videosceneexport", "/openmontage", "/openmontageimport",
     }:
         return None
     if command in {"/taskplanspauseall", "/taskplansresumeall"}:
@@ -1725,7 +1732,7 @@ async def _owner_hub_command(
                     )
                     if binding_state not in {"bound", "not_required"}:
                         return (
-                            f"مرحله {index + 1} در Hub ثبت شده، اما پیوند آن با طرح پایدار تأیید نشده است.\\n"
+                            f"مرحله {index + 1} در Hub ثبت شده، اما پیوند آن با طرح پایدار تأیید نشده است.\n"
                             "همان دستور /taskplanrun را دوباره بفرست تا پیوند امن تطبیق داده شود."
                         )
                     continue
@@ -1768,7 +1775,7 @@ async def _owner_hub_command(
                 )
                 if binding_state not in {"bound", "not_required"}:
                     return (
-                        f"مرحله {index + 1} در Hub ثبت شد، اما پیوند آن با طرح پایدار تأیید نشد.\\n"
+                        f"مرحله {index + 1} در Hub ثبت شد، اما پیوند آن با طرح پایدار تأیید نشد.\n"
                         "همان دستور /taskplanrun را دوباره بفرست؛ کلید idempotency از ثبت تکراری جلوگیری می‌کند."
                     )
             root_submitted = [
@@ -2225,6 +2232,46 @@ async def _owner_hub_command(
                     return "رندر پیدا نشد یا متعلق به حساب متصل نیست."
                 raise
 
+        if command == "/openmontageimport":
+            return (
+                "روش استفاده: یک فایل MP4 را به‌صورت Document با Caption زیر ارسال کن:\n"
+                "/openmontageimport CONTENT_DRAFT_ID\n"
+                "این عملیات به مجوز مستقل video:write نیاز دارد و فقط Draft تلگرامی را به‌روزرسانی می‌کند."
+            )
+
+        if command == "/openmontage":
+            if not argument:
+                return "روش استفاده: /openmontage CONTENT_DRAFT_ID"
+            try:
+                draft_id = str(UUID(argument))
+            except ValueError:
+                return "شناسه پیش‌نویس محتوا باید یک UUID معتبر باشد."
+            if api is None or chat_id is None:
+                return "ارسال فایل در این محیط تلگرام فعال نیست."
+            try:
+                handoff = await hub.download_openmontage_handoff(
+                    telegram_user_id, draft_id
+                )
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز video:read برای این ربات فعال نیست."
+                if exc.status_code == 404:
+                    return "پیش‌نویس ویدیویی پیدا نشد یا متعلق به حساب متصل نیست."
+                if exc.status_code == 409:
+                    return "رسانهٔ پیوست‌شده معتبر نیست یا دیگر در دسترس نیست."
+                if exc.status_code == 413:
+                    return "بسته از سقف ارسال تلگرام بزرگ‌تر است؛ آن را از داشبورد خصوصی Hub دریافت کن."
+                if exc.status_code == 422:
+                    return "این پیش‌نویس از نوع ویدیویی پشتیبانی‌شده نیست."
+                raise
+            await api.send_document(
+                chat_id,
+                handoff,
+                filename=f"openmontage-{draft_id[:8]}.zip",
+                caption="بستهٔ تحویل تولید محتوا به OpenMontage · بدون اجرای خودکار یا مجوز انتشار",
+            )
+            return "بستهٔ تحویل OpenMontage در همین گفت‌وگوی خصوصی ارسال شد."
+
         if command == "/videoscenes":
             parts = argument.split()
             if not parts or len(parts) > 3:
@@ -2449,6 +2496,8 @@ OWNER_BOT_COMMANDS = (
     {"command": "videoscenecancel", "description": "لغو تحلیل صحنه"},
     {"command": "videoscenehistory", "description": "تاریخچه تحلیل صحنه"},
     {"command": "videosceneexport", "description": "خروجی CSV زمان‌های صحنه"},
+    {"command": "openmontage", "description": "بستهٔ تحویل پیش‌نویس ویدیو به OpenMontage"},
+    {"command": "openmontageimport", "description": "اتصال MP4 خروجی OpenMontage به Draft"},
     {"command": "health", "description": "سلامت و آمار ربات"},
     {"command": "analytics", "description": "گزارش تجمیعی استفاده، فقط مالک"},
     {"command": "site", "description": "پرسش از دانش سایت"},
@@ -2994,6 +3043,65 @@ async def run(settings: Settings) -> None:
                         metrics.record_ignored_update()
                         offset = _advance_update_cursor(cursor, offset, update_id)
                         continue
+
+                    caption = message.get("caption")
+                    if has_openmontage_import_command(caption):
+                        sender = message.get("from") or {}
+                        sender_id = sender.get("id") if isinstance(sender, dict) else None
+                        if (
+                            chat.get("type") != "private"
+                            or isinstance(sender_id, bool)
+                            or not isinstance(sender_id, int)
+                            or sender_id != chat_id
+                            or not access.is_owner(sender_id)
+                        ):
+                            metrics.record_ignored_update()
+                        else:
+                            try:
+                                draft_id = parse_openmontage_import_caption(caption)
+                                if hub is None:
+                                    response = "اتصال امن HUB در دسترس نیست؛ فایل وارد نشد."
+                                else:
+                                    imported = await import_openmontage_document(
+                                        api,
+                                        hub,
+                                        telegram_user_id=sender_id,
+                                        draft_id=draft_id,
+                                        update_id=update_id,
+                                        document=message.get("document"),
+                                    )
+                                    response = format_openmontage_import_response(imported)
+                            except OpenMontageImportError as exc:
+                                if "20 MB" in str(exc):
+                                    response = "حجم فایل از سقف ۲۰ مگابایت بیشتر است یا اندازهٔ فایل معتبر نیست."
+                                elif "Document" in str(exc):
+                                    response = "فایل را در تلگرام به‌صورت Document ارسال کن، نه Photo یا پیام متنی."
+                                else:
+                                    response = "فرمت فایل یا دستور معتبر نیست. روش استفاده: /openmontageimport CONTENT_DRAFT_ID"
+                            except HubClientError as exc:
+                                if exc.status_code == 403:
+                                    response = "مجوز video:write برای این اتصال فعال نیست؛ مالک باید آن را جداگانه در پنل HUB اعطا کند."
+                                elif exc.status_code == 404:
+                                    response = "Draft ویدیویی پیدا نشد یا متعلق به حساب متصل نیست."
+                                elif exc.status_code == 409:
+                                    response = "این درخواست با تعارض وضعیت یا اجرای قبلی مواجه شده است؛ پیش از ارسال مجدد، وضعیت Draft را در HUB بررسی کن."
+                                elif exc.status_code == 413:
+                                    response = "فایل از سقف مجاز ۲۰ مگابایت بیشتر است."
+                                elif exc.status_code == 415:
+                                    response = "فایل MP4 معتبر نیست؛ فایل را دوباره به‌صورت Document بفرست."
+                                elif exc.status_code == 422:
+                                    response = "این Draft تلگرامی از نوع قابل‌اتصال پشتیبانی نمی‌کند."
+                                elif exc.status_code == 429:
+                                    response = "ظرفیت دریافت رسانه موقتاً مشغول است؛ درخواست جدیدی بفرست."
+                                else:
+                                    response = "اتصال فایل به HUB کامل نشد؛ وضعیت Draft تغییر موفقیت‌آمیز گزارش نشد."
+                            except (TelegramAPIError, ValueError):
+                                response = "دریافت فایل از تلگرام کامل نشد یا فایل MP4 معتبر نبود؛ تغییری در Draft تأیید نشده است."
+                            await _send_response(api, chat_id, response)
+                            metrics.record_reply()
+                        offset = _advance_update_cursor(cursor, offset, update_id)
+                        continue
+
                     if any(field in message for field in ("document", "photo", "audio", "voice")):
                         if not router.allow_media(message):
                             metrics.record_ignored_update()
@@ -3141,7 +3249,7 @@ async def run(settings: Settings) -> None:
                     elif command_name == "/irnid":
                         national_id = normalized_text.partition(" ")[2].strip()
                         if not national_id:
-                            response = "روش استفاده: /irnid ۱۰ رقم کد ملی\\nفقط قالب و رقم کنترلی بررسی می‌شود؛ هویت شخص استعلام نمی‌شود."
+                            response = "روش استفاده: /irnid ۱۰ رقم کد ملی\nفقط قالب و رقم کنترلی بررسی می‌شود؛ هویت شخص استعلام نمی‌شود."
                         elif is_valid_iranian_national_id(national_id):
                             response = "قالب و رقم کنترلی کد ملی معتبر است؛ این نتیجه هویت یا مالکیت کد را تأیید نمی‌کند."
                         else:
