@@ -4038,6 +4038,16 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
       ownerMessage.reply_to_message.is_from_business_account !== true
     ) {
       try {
+        const currentMemoryConnection = await fetchCurrentNativeBusinessConnection(
+          env,
+          ownerMessage.business_connection_id,
+          deps,
+          nowMs,
+          updateId,
+        );
+        if (!nativeBusinessHasRights(currentMemoryConnection, "can_read_messages")) {
+          return ownerResult;
+        }
         const autonomy = await readBusinessAutonomyPreferences(env);
         const policy = await getBusinessContactPolicy(
           env,
@@ -4509,6 +4519,9 @@ export async function runNativeScheduled(env, nowMs = Date.now(), deps = {}, opt
       db.prepare("DELETE FROM native_reminders WHERE status IN ('sent', 'cancelled', 'failed') AND updated_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
       db.prepare("DELETE FROM native_poll_deliveries WHERE created_at < ?").bind(nowSeconds - NATIVE_POLL_DELIVERY_RETENTION_SECONDS).run(),
       db.prepare("DELETE FROM native_business_auto_reply_attempts WHERE attempted_at < ?").bind(nowSeconds - 30 * 24 * 60 * 60).run(),
+      db.prepare("DELETE FROM native_business_customer_sessions WHERE expires_at <= ?").bind(nowSeconds).run(),
+      db.prepare("DELETE FROM native_business_style_examples WHERE expires_at <= ?").bind(nowSeconds).run(),
+      db.prepare("DELETE FROM native_business_automation_logs WHERE expires_at <= ?").bind(nowSeconds).run(),
     ]);
   }
   await db.prepare(
