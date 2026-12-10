@@ -238,6 +238,7 @@ export async function rememberBusinessOwnerReply(env, connectionId, chatId, upda
   const nowSeconds = Math.floor(nowMs / 1000);
   const customerHash = await hashBusinessCustomer(env, connectionId, chatId);
   const current = await loadCustomerContext(env, connectionId, customerHash, nowSeconds, helpers);
+  if (!current.disclosureSent) return false;
   current.messages.push({ role: "owner", text: normalized, at: nowSeconds });
   await saveCustomerContext(
     env,
@@ -611,16 +612,6 @@ export async function handleBusinessAutonomyMessage({
     }
 
     if (escalation) {
-      await saveCustomerContext(
-        env,
-        connection.id,
-        customerHash,
-        contextMessages,
-        updateId,
-        false,
-        nowSeconds,
-        helpers,
-      );
       await helpers.notifyOwner([
         "پیام مهم نیازمند بررسی توست.",
         "سطح اهمیت: " + (importance === "urgent" ? "فوری" : "مهم"),
