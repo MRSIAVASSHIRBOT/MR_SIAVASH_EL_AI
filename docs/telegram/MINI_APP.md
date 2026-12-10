@@ -34,6 +34,12 @@ The app reads and writes the existing `NATIVE_DB` tables. Task titles, note cont
 
 Native EL_AI task, note and reminder data is local to this Telegram runtime. It is not HUB's canonical cross-product task or private-memory state.
 
+## Local Bridge liveness
+
+The owner-only `GET /mini-app/api/connection` endpoint reports the timestamp of the most recent authenticated Local Bridge pull. The Worker records this timestamp only after the request passes the existing HMAC, timestamp, and one-time nonce checks. The UI considers the Bridge online for 45 seconds after the last successful pull.
+
+This is strictly a transport liveness signal. It does not prove that the local Hub API is reachable, that the EL_AI client is paired, or that any Hub scope is granted. The response deliberately reports `hub_pairing: not_verified`. No Hub bearer or refresh credential is stored in the Worker or D1, and the Worker does not connect directly to the local Hub.
+
 ## API
 
 - `GET /mini-app/api/dashboard`

@@ -20,6 +20,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
         "0003_bridge_file_output.sql",
         "0004_telegram_audio_choices.sql",
         "0005_telegram_audio_transcriptions.sql",
+        "0006_bridge_runtime_status.sql",
     ]
 
     with sqlite3.connect(":memory:") as database:
@@ -40,6 +41,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "telegram_sessions",
             "telegram_audio_choices",
             "telegram_audio_transcriptions",
+            "bridge_runtime_status",
         }
 
         indexes = {
@@ -59,6 +61,17 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "idx_telegram_audio_transcriptions_expiry",
         }
         assert "_cf_KV" not in tables
+
+        heartbeat_columns = {
+            row[1] for row in database.execute("PRAGMA table_info(bridge_runtime_status)")
+        }
+        assert heartbeat_columns == {"id", "last_seen_at"}
+        database.execute(
+            "INSERT INTO bridge_runtime_status (id, last_seen_at) VALUES (1, 123)"
+        )
+        assert database.execute(
+            "SELECT last_seen_at FROM bridge_runtime_status WHERE id=1"
+        ).fetchone() == (123,)
 
         job_columns = {
             row[1] for row in database.execute("PRAGMA table_info(telegram_jobs)")

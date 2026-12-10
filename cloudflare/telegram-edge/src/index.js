@@ -1629,6 +1629,12 @@ async function quarantineJob(env, jobId, leaseHash, expectedState, reason) {
 }
 
 async function bridgePull(env) {
+  // A successful authenticated pull is the Local Bridge liveness signal.
+  // It says nothing about whether the local Hub client is paired.
+  await env.DB.prepare(
+    "INSERT INTO bridge_runtime_status (id, last_seen_at) VALUES (1, unixepoch()) ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at",
+  ).bind().run();
+
   // A job that reached "sending" may already have been delivered. Never replay it.
   await env.DB.prepare(
     "UPDATE telegram_jobs SET state='pending', quarantined_at=unixepoch(), quarantine_reason='delivery_unknown', lease_until=0, lease_token_hash=NULL, updated_at=unixepoch() WHERE quarantined_at IS NULL AND state='sending' AND lease_until < unixepoch()",

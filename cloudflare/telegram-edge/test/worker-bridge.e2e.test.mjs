@@ -59,6 +59,7 @@ class InMemoryD1 {
     this.jobs = [];
     this.audioChoices = [];
     this.nonces = new Set();
+    this.bridgeLastSeenAt = null;
   }
 
   prepare(statement) {
@@ -209,6 +210,11 @@ class InMemoryD1 {
 
   async run(sql, values) {
     const now = Math.floor(Date.now() / 1000);
+
+    if (sql.startsWith("INSERT INTO bridge_runtime_status")) {
+      this.bridgeLastSeenAt = now;
+      return { meta: { changes: 1 } };
+    }
 
     if (sql.startsWith("INSERT OR IGNORE INTO telegram_jobs")) {
       const [jobId, updateId, chatId, userId, ciphertext] = values;
@@ -627,6 +633,8 @@ test("private owner update is deduplicated, encrypted, leased, and delivered thr
     );
     assert.equal(pullResponse.status, 200);
     const pulled = await pullResponse.json();
+    assert.ok(Number.isInteger(db.bridgeLastSeenAt));
+    assert.ok(Math.abs(Math.floor(Date.now() / 1000) - db.bridgeLastSeenAt) <= 2);
     assert.equal(pulled.job.telegram_user_id, OWNER_ID);
     assert.equal(pulled.job.chat_id, OWNER_ID);
     assert.deepEqual(pulled.job.payload, { command: "status" });
