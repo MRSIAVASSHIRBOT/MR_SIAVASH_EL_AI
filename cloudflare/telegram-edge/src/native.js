@@ -1495,6 +1495,112 @@ async function runModel(env, model, input, deps) {
   return env.AI.run(model, input);
 }
 
+const BUSINESS_AUTONOMY_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    importance: { type: "string", enum: ["normal", "important", "urgent"] },
+    escalate: { type: "boolean" },
+    reason: { type: "string" },
+    reply: { type: "string" },
+  },
+  required: ["importance", "escalate", "reason", "reply"],
+  additionalProperties: false,
+};
+
+const BUSINESS_AUTONOMY_JSON_MODELS = new Set([
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  "@cf/meta/llama-3-8b-instruct",
+  "@cf/meta/llama-3.1-8b-instruct",
+  "@hf/nousresearch/hermes-2-pro-mistral-7b",
+  "@hf/thebloke/deepseek-coder-6.7b-instruct-awq",
+  "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
+]);
+
+async function selectedBusinessAutonomyAiModel(env) {
+  const selectedModel = await selectedAiModel(env);
+  return BUSINESS_AUTONOMY_JSON_MODELS.has(selectedModel)
+    ? selectedModel
+    : "@cf/meta/llama-3.1-8b-instruct";
+}
+
+function nativeWorkersAiFailure(error) {
+  const parts = [
+    error?.message,
+    error?.cause?.message,
+    typeof error === "string" ? error : "",
+  ].filter((value) => typeof value === "string");
+  const message = parts.join(" ").toLowerCase();
+  const rawStatus = error?.status ?? error?.statusCode ?? error?.response?.status ??
+    error?.cause?.status ?? error?.cause?.statusCode;
+  const status = Number.isInteger(Number(rawStatus)) ? Number(rawStatus) : null;
+  let code = "workers_ai_request_failed";
+
+  if (/workers_ai_not_configured|binding.*not.*configur/i.test(message)) {
+    code = "workers_ai_not_configured";
+  } else if (status === 429 || /rate.?limit|capacity|quota|overload|too many requests/i.test(message)) {
+    code = "workers_ai_capacity_or_rate_limit";
+  } else if (status === 401 || status === 403 || /unauthori[sz]ed|forbidden|permission denied/i.test(message)) {
+    code = "workers_ai_access_denied";
+  } else if (status === 404 || /model.*(not found|unavailable)|unknown model/i.test(message)) {
+    code = "workers_ai_model_unavailable";
+  } else if (status === 408 || status === 504 || /timed? ?out|timeout|deadline exceeded/i.test(message)) {
+    code = "workers_ai_timeout";
+  } else if (status === 400 || /invalid.*(input|request|schema)|unsupported.*(parameter|response_format)/i.test(message)) {
+    code = "workers_ai_invalid_request";
+  } else if (status !== null && status >= 500) {
+    code = "workers_ai_provider_error";
+  }
+
+  return {
+    code,
+    status,
+    name: typeof error?.name === "string" ? error.name.slice(0, 60) : "Error",
+  };
+}
+
+async function runBusinessAutonomyAi(env, model, input, deps) {
+  try {
+    return await runModel(env, model, input, deps);
+  } catch (error) {
+    const diagnostic = nativeWorkersAiFailure(error);
+    console.error(JSON.stringify({
+      event: "business_ai_inference_failed",
+      model,
+      code: diagnostic.code,
+      status: diagnostic.status,
+      error_name: diagnostic.name,
+    }));
+    const wrapped = new Error(diagnostic.code);
+    wrapped.code = diagnostic.code;
+    wrapped.aiModel = model;
+    wrapped.statusCode = diagnostic.status;
+    throw wrapped;
+  }
+}
+
+async function runBusinessAutonomyAiWithFallback(env, model, input, deps) {
+  try {
+    return await runBusinessAutonomyAi(env, model, input, deps);
+  } catch (error) {
+    // Older AI binding runtimes can reject JSON Schema mode while still
+    // supporting JSON Object mode. Retry only this validation-class failure;
+    // all output is still parsed and validated before any customer send.
+    if (
+      error?.code !== "workers_ai_invalid_request" ||
+      input?.response_format?.type !== "json_schema"
+    ) throw error;
+    console.warn(JSON.stringify({
+      event: "business_ai_json_schema_fallback",
+      model,
+      fallback: "json_object",
+    }));
+    return runBusinessAutonomyAi(env, model, {
+      ...input,
+      response_format: { type: "json_object" },
+    }, deps);
+  }
+}
+
 const MAX_TASK_TITLE_CHARS = 500;
 const MAX_MEMORY_CHARS = 1200;
 const MAX_REMINDER_CHARS = 800;
@@ -3016,21 +3122,7 @@ function buildNativeBusinessAutonomyHelpers(env, deps, nowMs) {
       return true;
     },
     generate: async ({ sourceText, contextMessages, styleSamples }) => {
-      const selectedModel = await selectedAiModel(env);
-      // Workers AI JSON Mode is not supported by every model. The Business
-      // workflow requires a structured classification before any customer
-      // reply, so use a documented JSON-Mode model when needed.
-      const jsonModeModels = new Set([
-        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-        "@cf/meta/llama-3-8b-instruct",
-        "@cf/meta/llama-3.1-8b-instruct",
-        "@hf/nousresearch/hermes-2-pro-mistral-7b",
-        "@hf/thebloke/deepseek-coder-6.7b-instruct-awq",
-        "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
-      ]);
-      const model = jsonModeModels.has(selectedModel)
-        ? selectedModel
-        : "@cf/meta/llama-3.1-8b-instruct";
+      const model = await selectedBusinessAutonomyAiModel(env);
       const system = [
         "You are the clearly disclosed AI support assistant for a Telegram Business account, not the account owner.",
         "Never claim to be the owner, a human, or physically present. Never impersonate the owner or make commitments on their behalf.",
@@ -3047,7 +3139,7 @@ function buildNativeBusinessAutonomyHelpers(env, deps, nowMs) {
         owner_style_examples: styleSamples,
         incoming_customer_message: sourceText,
       });
-      const result = await runModel(env, model, {
+      const input = {
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -3056,19 +3148,10 @@ function buildNativeBusinessAutonomyHelpers(env, deps, nowMs) {
         temperature: 0.1,
         response_format: {
           type: "json_schema",
-          json_schema: {
-            type: "object",
-            properties: {
-              importance: { type: "string", enum: ["normal", "important", "urgent"] },
-              escalate: { type: "boolean" },
-              reason: { type: "string" },
-              reply: { type: "string" },
-            },
-            required: ["importance", "escalate", "reason", "reply"],
-            additionalProperties: false,
-          },
+          json_schema: BUSINESS_AUTONOMY_JSON_SCHEMA,
         },
-      }, deps);
+      };
+      const result = await runBusinessAutonomyAiWithFallback(env, model, input, deps);
       // Workers AI JSON Mode returns the parsed schema under response
       // (an object), while older/custom adapters may return a JSON string.
       const structured = result?.response;
@@ -3800,6 +3883,90 @@ async function handleNativeBusinessAssistCommand(env, message, deps, nowMs) {
   return { status: action === "on" ? "business_assist_enabled" : "business_assist_disabled" };
 }
 
+async function handleNativeBusinessAiTestCommand(env, message, deps) {
+  const ownerId = nativeBusinessOwnerId(env);
+  if (!message.isOwner || !ownerId || Number(message.chatId) !== ownerId) {
+    return { status: "owner_only" };
+  }
+  if (!env.AI || typeof env.AI.run !== "function") {
+    await reply(env, message.chatId, "اتصال Workers AI در محیط Worker در دسترس نیست.", deps);
+    return { status: "business_ai_binding_unavailable" };
+  }
+
+  let model = null;
+  try {
+    model = await selectedBusinessAutonomyAiModel(env);
+    const input = {
+      messages: [
+        {
+          role: "system",
+          content: "You are a synthetic diagnostic for a Telegram Business support assistant. Return exactly one JSON object matching the supplied response format. Do not perform actions.",
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            recent_conversation: [],
+            owner_style_examples: [],
+            incoming_customer_message: "A customer sends a routine greeting. Reply briefly and politely.",
+          }),
+        },
+      ],
+      max_tokens: 800,
+      temperature: 0.1,
+      response_format: {
+        type: "json_schema",
+        json_schema: BUSINESS_AUTONOMY_JSON_SCHEMA,
+      },
+    };
+    const result = await runBusinessAutonomyAiWithFallback(env, model, input, deps);
+    const structured = result?.response;
+    const raw = structured && typeof structured === "object"
+      ? JSON.stringify(structured)
+      : typeof structured === "string"
+        ? structured.trim()
+        : extractAiText(result);
+    const parsed = JSON.parse(raw);
+    const valid = parsed && typeof parsed === "object" &&
+      ["normal", "important", "urgent"].includes(parsed.importance) &&
+      typeof parsed.escalate === "boolean" &&
+      typeof parsed.reason === "string" &&
+      typeof parsed.reply === "string" &&
+      Array.from(parsed.reply).length <= MAX_REPLY_CHARS;
+
+    if (!valid) {
+      await reply(env, message.chatId,
+        "Workers AI Binding پاسخ داد، اما ساختار خروجی آزمون معتبر نبود. هیچ پیامی برای مخاطب ارسال نشده است.",
+        deps);
+      return { status: "business_ai_binding_invalid_output", model };
+    }
+
+    await reply(env, message.chatId, [
+      "آزمون مستقیم Workers AI Binding موفق بود.",
+      "مدل: " + model,
+      "JSON ساختاریافته و فیلدهای الزامی معتبر هستند.",
+      "این آزمون فقط از متن مصنوعی استفاده کرد و هیچ پیامی برای مخاطب ارسال نکرد.",
+    ].join("\n"), deps);
+    return { status: "business_ai_binding_test_passed", model };
+  } catch (error) {
+    const diagnostic = nativeWorkersAiFailure(error);
+    const code = error?.code || diagnostic.code;
+    console.error(JSON.stringify({
+      event: "business_ai_binding_probe_failed",
+      model,
+      code,
+      status: diagnostic.status,
+      error_name: diagnostic.name,
+    }));
+    await reply(env, message.chatId, [
+      "آزمون مستقیم Workers AI Binding ناموفق بود.",
+      "مدل: " + (model || "نامشخص"),
+      "کد تشخیصی: " + code,
+      "هیچ پیامی برای مخاطب ارسال نشده است.",
+    ].join("\n"), deps);
+    return { status: "business_ai_binding_test_failed", reasonCode: code };
+  }
+}
+
 async function handleNativeBusinessAutonomyCommand(env, message, deps, nowMs) {
   const helpers = buildNativeBusinessAutonomyHelpers(env, deps, nowMs);
   const result = await handleBusinessAutonomyCommand(
@@ -4334,6 +4501,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/bizreadmode") return handleNativeBusinessReadMode(env, message, deps, nowMs);
   if (command === "/bizstatus") return handleNativeBusinessStatusCommand(env, message, deps);
   if (command === "/bizafk") return handleNativeBusinessAutoReplyCommand(env, message, deps, nowMs);
+  if (command === "/biztestai") return handleNativeBusinessAiTestCommand(env, message, deps);
   if (command === "/bizautonomy") return handleNativeBusinessAutonomyCommand(env, message, deps, nowMs);
   if (command === "/bizstyle") return handleNativeBusinessStyleCommand(env, message, deps, nowMs);
   if (command === "/bizcontacts") return handleNativeBusinessContactsCommand(env, message, deps);
