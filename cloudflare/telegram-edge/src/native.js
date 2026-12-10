@@ -10,7 +10,7 @@ import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REG
 const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "setChatMenuButton", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
 const PUBLIC_WEBSITE_URL = "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI/";
 const MAIN_MINI_APP_URL = "https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app";
-const PUBLIC_BOT_COMMANDS = [
+export const PUBLIC_BOT_COMMANDS = [
   { command: "start", description: "شروع گفت‌وگو با دستیار" },
   { command: "menu", description: "بازکردن داشبورد اصلی" },
   { command: "guide", description: "راهنمای شروع و فرمان‌ها" },
@@ -21,7 +21,7 @@ const PUBLIC_BOT_COMMANDS = [
   { command: "status", description: "بررسی آماده‌بودن سرویس" },
   { command: "website", description: "بازکردن وب‌سایت رسمی" },
 ];
-const OWNER_ONLY_BOT_COMMANDS = [
+export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "pairinfo", description: "شناسه جفت‌سازی امن EL_AI با HUB" },
   { command: "pair", description: "اتصال امن EL_AI به HUB محلی" },
   { command: "hub", description: "وضعیت اتصال و مجوزهای HUB" },
