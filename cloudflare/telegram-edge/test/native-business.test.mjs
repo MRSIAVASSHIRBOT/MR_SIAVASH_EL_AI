@@ -1240,3 +1240,103 @@ test("Business AI autonomy records a safe diagnostic code and notifies the owner
     call.params.chat_id === CUSTOMER_ID
   ), false);
 });
+
+
+test("Business AI binding probe uses synthetic input and never sends to a customer", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  const calls = [];
+  const ownerReplies = [];
+  env.AI = {
+    run: async (model, input) => {
+      assert.equal(model, "@cf/meta/llama-3.1-8b-instruct");
+      assert.equal(input.max_tokens, 800);
+      assert.equal(input.response_format.type, "json_schema");
+      assert.match(input.messages[1].content, /synthetic|routine greeting/i);
+      return {
+        response: {
+          importance: "normal",
+          escalate: false,
+          reason: "routine_synthetic_test",
+          reply: "Hello. How can I help?",
+        },
+      };
+    },
+  };
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    ownerReplies,
+  );
+
+  const result = await handleNativeTelegramUpdate(env, ownerUpdate("/biztestai", 870), deps);
+
+  assert.equal(result.status, "business_ai_binding_test_passed");
+  assert.equal(ownerReplies.length, 1);
+  assert.match(ownerReplies[0], /آزمون مستقیم Workers AI Binding موفق بود/);
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1"
+  ), false);
+});
+
+test("Business AI binding probe retries JSON Object mode only after a schema validation rejection", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  const ownerReplies = [];
+  const formats = [];
+  env.AI = {
+    run: async (_model, input) => {
+      formats.push(input.response_format.type);
+      if (formats.length === 1) {
+        const error = new Error("unsupported response_format schema");
+        error.status = 400;
+        throw error;
+      }
+      return {
+        response: {
+          importance: "normal",
+          escalate: false,
+          reason: "routine_synthetic_test",
+          reply: "Hello.",
+        },
+      };
+    },
+  };
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    [],
+    ownerReplies,
+  );
+
+  const result = await handleNativeTelegramUpdate(env, ownerUpdate("/biztestai", 871), deps);
+
+  assert.equal(result.status, "business_ai_binding_test_passed");
+  assert.deepEqual(formats, ["json_schema", "json_object"]);
+  assert.match(ownerReplies[0], /آزمون مستقیم Workers AI Binding موفق بود/);
+});
+
+test("Business AI binding probe reports provider status without exposing raw provider errors", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  const ownerReplies = [];
+  env.AI = {
+    run: async () => {
+      const error = new Error("provider internal detail must not be sent");
+      error.status = 503;
+      throw error;
+    },
+  };
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    [],
+    ownerReplies,
+  );
+
+  const result = await handleNativeTelegramUpdate(env, ownerUpdate("/biztestai", 872), deps);
+
+  assert.equal(result.status, "business_ai_binding_test_failed");
+  assert.equal(result.reasonCode, "workers_ai_provider_error");
+  assert.match(ownerReplies[0], /کد تشخیصی: workers_ai_provider_error/);
+  assert.doesNotMatch(ownerReplies[0], /provider internal detail/);
+});
