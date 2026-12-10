@@ -36,9 +36,12 @@ Native EL_AI task, note and reminder data is local to this Telegram runtime. It 
 
 ## Local Bridge liveness
 
-The owner-only `GET /mini-app/api/connection` endpoint reports the timestamp of the most recent authenticated Local Bridge pull. The Worker records this timestamp only after the request passes the existing HMAC, timestamp, and one-time nonce checks. The UI considers the Bridge online for 45 seconds after the last successful pull.
+The owner-only `GET /mini-app/api/connection` endpoint reports two separate signals:
 
-This is strictly a transport liveness signal. It does not prove that the local Hub API is reachable, that the EL_AI client is paired, or that any Hub scope is granted. The response deliberately reports `hub_pairing: not_verified`. No Hub bearer or refresh credential is stored in the Worker or D1, and the Worker does not connect directly to the local Hub.
+- Local Bridge liveness: the timestamp of the most recent authenticated Bridge pull. The Worker records it only after HMAC, timestamp, and one-time nonce validation. The UI considers the Bridge online for 45 seconds.
+- Hub pairing projection: the local EL_AI consumer periodically calls the Hub's authenticated `/integrations/telegram/status` endpoint, then includes only the validated status, allowlisted scopes, and check timestamp in its signed Bridge pull. The Worker stores this non-secret projection and marks it stale after 90 seconds without a fresh Hub check.
+
+Possible Hub states are `authenticated`, `not_paired`, `disabled`, `unavailable`, and `scope_missing`. A successful status response must include `status:read`; scopes are shown only for authenticated status. This display is informational only: every actual Hub operation is still independently authorized by the Hub. No access token, refresh token, or owner credential is sent to Cloudflare, stored in D1, or exposed to the browser. The Worker never connects directly to the local Hub.
 
 ## API
 
