@@ -13,7 +13,7 @@ from el_ai.telegram.openmontage_import import (
 
 
 DRAFT_ID = "12345678-1234-4234-8234-123456789abc"
-MP4 = b"\\x00\\x00\\x00\\x18ftypisom-openmontage"
+MP4 = b"\x00\x00\x00\\x18ftypisom-openmontage"
 
 
 def test_openmontage_import_caption_is_strict_and_canonical():
