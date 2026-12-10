@@ -239,7 +239,7 @@ def test_openmontage_command_sends_owner_handoff_as_zip_document():
     names = {item["command"] for item in OWNER_BOT_COMMANDS}
     assert "openmontage" in names
     assert "/openmontage" in OWNER_HUB_COMMANDS
-    assert "/openmontage" not in BRIDGE_OWNER_COMMANDS
+    assert "/openmontage" in BRIDGE_OWNER_COMMANDS
 
     result = asyncio.run(_owner_hub_command(
         f"/openmontage {draft_id}",
