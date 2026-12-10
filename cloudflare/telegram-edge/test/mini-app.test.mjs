@@ -99,6 +99,8 @@ test("serves the Mini App with Telegram-only framing and no-store headers", asyn
   assert.equal(response.status, 200);
   assert.match(html, /MR_SIAVASH_EL_AI/);
   assert.match(html, /telegram-web-app\.js/);
+  assert.match(html, /فرمان‌های ربات/);
+  assert.match(html, /command-search/);
   assert.match(response.headers.get("content-security-policy"), /frame-ancestors https:\/\/web\.telegram\.org/);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
@@ -109,6 +111,20 @@ test("blocks requests without valid Telegram owner initData", async () => {
   assert.equal(response.status, 401);
   const otherOwner = await call(env, "/mini-app/api/dashboard", "GET", undefined, initData(OWNER_ID + 1));
   assert.equal(otherOwner.status, 401);
+});
+
+test("returns the current command catalogue only to the authenticated owner", async () => {
+  const env = createEnv();
+  const response = await call(env, "/mini-app/api/commands");
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.publicCommands.length, 9);
+  assert.equal(body.ownerCommands.length, 40);
+  assert.ok(body.publicCommands.some(item => item.command === "help"));
+  assert.ok(body.ownerCommands.some(item => item.command === "calc"));
+  assert.ok(body.ownerCommands.some(item => item.command === "bizname"));
+  const denied = await call(env, "/mini-app/api/commands", "GET", undefined, initData(OWNER_ID + 1));
+  assert.equal(denied.status, 401);
 });
 
 test("creates encrypted tasks and memories and cancels reminders", async () => {
