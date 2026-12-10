@@ -29,7 +29,7 @@ The Worker has two deliberately separate D1 bindings:
 - `NATIVE_DB`: the EL_AI Native conversation, owner context, session, productivity and Business state store (`mr-siavash-el-ai-native-state`, UUID `4cb156b8-2c80-41a4-afe8-8966b04515cc`).
 - `DB`: the isolated legacy signed file/command bridge store (`mr-siavash-el-ir-bot-state`, UUID `2caf5405-9da6-48c0-b92f-d79ed40f2915`).
 
-The Business release has `TELEGRAM_BUSINESS_UPDATES_ENABLED=true` on the active Worker. The scheduled Worker reconciled the existing webhook/update subscription set, scheduled invocations reported `ok`, and the live `/health` and `/ready` endpoints returned `status=ok` and `status=ready`. The current release evidence and the remaining Business acceptance check are listed below.
+The active Worker settings read-back confirms `TELEGRAM_BUSINESS_UPDATES_ENABLED=true`. Earlier production observations recorded successful webhook reconciliation, scheduled invocations, and `/health` plus `/ready` responses before version 64. Those HTTP checks have not been repeated after the v64 upload, so they are not claimed as v64 evidence. A real connected-account Business message still requires owner-side acceptance.
 
 **State ownership clarification:** Native Worker `/task`, `/memory` and `/remind` records are owner-scoped Telegram-runtime records in `NATIVE_DB`. They are not synchronized with HUB's canonical cross-product tasks or private memory. Shared tasks, plans, memory, policy, approvals and audit remain HUB-owned. The separate local Python runtime uses HubClient/pairing for scoped HUB operations; it does not share the Native Worker's conversation/session database.
 
