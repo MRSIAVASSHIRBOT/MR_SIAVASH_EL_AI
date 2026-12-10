@@ -253,7 +253,7 @@ async def test_access_token_is_refreshed_before_expiry():
                 "expires_in": 900,
                 "refresh_token": "new-refresh",
                 "refresh_expires_in": 86400,
-                "client_id": "client-8",
+                "client_id": "client-2",
                 "scopes": ["status:read"],
             })
         return httpx.Response(200, json={"status": "authenticated"})
@@ -365,7 +365,7 @@ async def test_unauthorized_access_token_is_refreshed_once_and_retried():
                 "expires_in": 900,
                 "refresh_token": "new-refresh",
                 "refresh_expires_in": 86400,
-                "client_id": "CLIENT_ID",
+                "client_id": "client-7",
                 "scopes": ["status:read"],
             })
         request_ids.append(request.headers["X-Request-ID"])
@@ -417,6 +417,8 @@ async def test_refresh_rotation_persists_and_uses_the_replacement_refresh_token(
                 "expires_in": 900,
                 "refresh_token": f"refresh-{generation + 1}",
                 "refresh_expires_in": 86400,
+                "client_id": "client-8",
+                "scopes": ["status:read"],
             })
         return httpx.Response(200, json={"status": "authenticated"})
 
