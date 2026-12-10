@@ -38,7 +38,7 @@ def _validated_hub_status(value: object) -> dict[str, object]:
     status = value.get("status")
     scopes = value.get("scopes")
     checked_at = value.get("checked_at")
-    if status not in _HUB_STATUS_VALUES:
+    if not isinstance(status, str) or status not in _HUB_STATUS_VALUES:
         raise TelegramBridgeError("Hub status metadata is invalid")
     if (
         not isinstance(scopes, list) or len(scopes) > len(_HUB_SCOPES)
