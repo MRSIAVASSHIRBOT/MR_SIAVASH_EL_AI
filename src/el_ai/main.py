@@ -1731,7 +1731,7 @@ async def _owner_hub_command(
                     )
                     if binding_state not in {"bound", "not_required"}:
                         return (
-                            f"مرحله {index + 1} در Hub ثبت شده، اما پیوند آن با طرح پایدار تأیید نشده است.\\n"
+                            f"مرحله {index + 1} در Hub ثبت شده، اما پیوند آن با طرح پایدار تأیید نشده است.\n"
                             "همان دستور /taskplanrun را دوباره بفرست تا پیوند امن تطبیق داده شود."
                         )
                     continue
@@ -1774,7 +1774,7 @@ async def _owner_hub_command(
                 )
                 if binding_state not in {"bound", "not_required"}:
                     return (
-                        f"مرحله {index + 1} در Hub ثبت شد، اما پیوند آن با طرح پایدار تأیید نشد.\\n"
+                        f"مرحله {index + 1} در Hub ثبت شد، اما پیوند آن با طرح پایدار تأیید نشد.\n"
                         "همان دستور /taskplanrun را دوباره بفرست؛ کلید idempotency از ثبت تکراری جلوگیری می‌کند."
                     )
             root_submitted = [
@@ -2233,8 +2233,8 @@ async def _owner_hub_command(
 
         if command == "/openmontageimport":
             return (
-                "روش استفاده: یک فایل MP4 را به‌صورت Document با Caption زیر ارسال کن:\\n"
-                "/openmontageimport CONTENT_DRAFT_ID\\n"
+                "روش استفاده: یک فایل MP4 را به‌صورت Document با Caption زیر ارسال کن:\n"
+                "/openmontageimport CONTENT_DRAFT_ID\n"
                 "این عملیات به مجوز مستقل video:write نیاز دارد و فقط Draft تلگرامی را به‌روزرسانی می‌کند."
             )
 
@@ -3070,8 +3070,8 @@ async def run(settings: Settings) -> None:
                                     )
                                     version = imported.get("draft_version")
                                     response = (
-                                        "فایل MP4 در Media Library ذخیره و به Draft متصل شد.\\n"
-                                        f"نسخهٔ جدید Draft: {version if isinstance(version, int) else 'به‌روزرسانی‌شده'}\\n"
+                                        "فایل MP4 در Media Library ذخیره و به Draft متصل شد.\n"
+                                        f"نسخهٔ جدید Draft: {version if isinstance(version, int) else 'به‌روزرسانی‌شده'}\n"
                                         "تأیید قبلی پاک شد؛ هیچ رندر، تأیید یا انتشاری آغاز نشد."
                                     )
                             except OpenMontageImportError as exc:
@@ -3252,7 +3252,7 @@ async def run(settings: Settings) -> None:
                     elif command_name == "/irnid":
                         national_id = normalized_text.partition(" ")[2].strip()
                         if not national_id:
-                            response = "روش استفاده: /irnid ۱۰ رقم کد ملی\\nفقط قالب و رقم کنترلی بررسی می‌شود؛ هویت شخص استعلام نمی‌شود."
+                            response = "روش استفاده: /irnid ۱۰ رقم کد ملی\nفقط قالب و رقم کنترلی بررسی می‌شود؛ هویت شخص استعلام نمی‌شود."
                         elif is_valid_iranian_national_id(national_id):
                             response = "قالب و رقم کنترلی کد ملی معتبر است؛ این نتیجه هویت یا مالکیت کد را تأیید نمی‌کند."
                         else:
