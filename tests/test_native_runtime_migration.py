@@ -43,6 +43,11 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "native_business_auto_reply_attempts",
             "native_business_reply_drafts",
             "native_business_quick_replies",
+            "native_business_autonomy_preferences",
+            "native_business_contact_policies",
+            "native_business_customer_sessions",
+            "native_business_style_examples",
+            "native_business_automation_logs",
         }
 
         conversation_columns = {
@@ -86,6 +91,11 @@ def test_native_runtime_migrations_create_isolated_encrypted_productivity_schema
             "idx_native_business_connections_owner",
             "idx_native_business_auto_reply_attempts_expiry",
             "idx_native_business_reply_drafts_expiry",
+            "idx_native_business_contact_policies_policy",
+            "idx_native_business_customer_sessions_expiry",
+            "idx_native_business_style_examples_expiry",
+            "idx_native_business_automation_logs_created",
+            "idx_native_business_automation_logs_expiry",
         }
 
         business_connection_columns = {
