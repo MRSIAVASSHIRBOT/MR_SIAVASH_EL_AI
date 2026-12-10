@@ -45,7 +45,9 @@ All API routes require a fresh, valid owner `initData` header. JSON bodies are s
 
 ## BotFather setup
 
-In BotFather, configure this as the bot's Main Mini App URL:
+The Worker also configures a **per-owner private-chat menu button** when the owner sends `/start` or `/menu`. It uses Telegram's `setChatMenuButton` API with the existing Worker token and points only the owner's chat to the URL below. Public chats do not receive this owner-only entry. This avoids requiring a global BotFather menu-button setting for the owner workflow.
+
+For an optional profile-level Main Mini App deep link, BotFather can additionally be configured with this URL:
 
 `https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app`
 
