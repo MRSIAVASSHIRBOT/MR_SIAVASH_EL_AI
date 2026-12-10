@@ -3069,12 +3069,18 @@ async def run(settings: Settings) -> None:
                                         update_id=update_id,
                                         document=message.get("document"),
                                     )
-                                    version = imported.get("draft_version")
-                                    response = (
-                                        "فایل MP4 در Media Library ذخیره و به Draft متصل شد.\n"
-                                        f"نسخهٔ جدید Draft: {version if isinstance(version, int) else 'به‌روزرسانی‌شده'}\n"
-                                        "تأیید قبلی پاک شد؛ هیچ رندر، تأیید یا انتشاری آغاز نشد."
-                                    )
+                                    if imported.get("idempotent_replay") is True:
+                                        response = (
+                                            "این Update قبلاً پردازش شده است؛ فایل دوباره ذخیره نشد.\n"
+                                            "برای مشاهدهٔ وضعیت فعلی، Draft را در HUB بررسی کن."
+                                        )
+                                    else:
+                                        version = imported.get("draft_version")
+                                        response = (
+                                            "فایل MP4 در Media Library ذخیره و به Draft متصل شد.\n"
+                                            f"نسخهٔ جدید Draft: {version if isinstance(version, int) else 'به‌روزرسانی‌شده'}\n"
+                                            "تأیید قبلی پاک شد؛ هیچ رندر، تأیید یا انتشاری آغاز نشد."
+                                        )
                             except OpenMontageImportError as exc:
                                 if "20 MB" in str(exc):
                                     response = "حجم فایل از سقف ۲۰ مگابایت بیشتر است یا اندازهٔ فایل معتبر نیست."
