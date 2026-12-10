@@ -20,6 +20,8 @@ from el_ai.integrations.secrets import CredentialStore
 
 logger = logging.getLogger("el_ai.hub")
 MAX_TELEGRAM_VIDEO_BYTES = 48_000_000
+MAX_TELEGRAM_HANDOFF_BYTES = 48_000_000
+MAX_HUB_MEDIA_UPLOAD_BYTES = 20_000_000
 
 
 def _correlation_headers() -> dict[str, str]:
@@ -128,6 +130,21 @@ class HubClient:
                 return f"{scene_prefix}{{job_id}}"
             if len(suffix) == 2 and suffix[0] and suffix[1] == "cancel":
                 return f"{scene_prefix}{{job_id}}/cancel"
+        handoff_prefix = "/integrations/telegram/video/content-drafts/"
+        if path_only.startswith(handoff_prefix):
+            suffix = path_only[len(handoff_prefix):].split("/")
+            if (
+                len(suffix) == 2
+                and _canonical_request_id(suffix[0]) is not None
+                and suffix[1] == "openmontage-export"
+            ):
+                return f"{handoff_prefix}{{draft_id}}/openmontage-export"
+            if (
+                len(suffix) == 2
+                and _canonical_request_id(suffix[0]) is not None
+                and suffix[1] == "media"
+            ):
+                return f"{handoff_prefix}{{draft_id}}/media"
         render_prefix = "/integrations/telegram/video/renders/"
         if path_only.startswith(render_prefix):
             suffix = path_only[len(render_prefix):].split("/")
@@ -492,12 +509,106 @@ class HubClient:
             return await send(refreshed_token)
 
 
+
+    async def _authorized_upload(
+        self,
+        path: str,
+        telegram_user_id: int,
+        content: bytes,
+        *,
+        filename: str,
+        media_type: str,
+        idempotency_key: str,
+    ) -> dict[str, object]:
+        """Upload one bounded binary payload using the paired owner's scoped token."""
+        request_id = str(uuid4())
+
+        async def send(token: str) -> dict[str, object]:
+            started_at = perf_counter()
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "X-Telegram-User-Id": str(telegram_user_id),
+                "X-Request-ID": request_id,
+                "Content-Type": media_type,
+                "X-File-Name": filename,
+                "Idempotency-Key": idempotency_key,
+                **_correlation_headers(),
+            }
+            response_status_code: int | None = None
+            try:
+                response = await self._client.request(
+                    "POST",
+                    path.lstrip("/"),
+                    headers=headers,
+                    content=content,
+                )
+                response_status_code = response.status_code
+                response.raise_for_status()
+                result = response.json()
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code
+                error_code, response_request_id = _hub_error_metadata(exc.response)
+                self._log_request(
+                    request_id, "POST", path, status_code, "http_error",
+                    duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3),
+                )
+                raise HubClientError(
+                    f"Hub rejected the request (HTTP {status_code})",
+                    status_code=status_code,
+                    error_code=error_code,
+                    request_id=response_request_id or request_id,
+                ) from None
+            except (httpx.HTTPError, ValueError):
+                self._log_request(
+                    request_id, "POST", path, response_status_code, "request_failed",
+                    duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3),
+                )
+                raise HubClientError("Hub media upload failed", request_id=request_id) from None
+
+            if not isinstance(result, dict):
+                self._log_request(
+                    request_id, "POST", path, response_status_code, "invalid_response",
+                    duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3),
+                )
+                raise HubClientError("Hub returned an invalid media upload response", request_id=request_id)
+            self._log_request(
+                request_id, "POST", path, response_status_code, "success",
+                duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3),
+            )
+            return result
+
+        token = await self._access_token(telegram_user_id)
+        try:
+            return await send(token)
+        except HubClientError as exc:
+            if exc.status_code != 401:
+                raise
+            try:
+                credentials = self._store.load(self.client_id)
+                if credentials is None:
+                    raise HubNotPairedError("Hub pairing is no longer available")
+                if credentials.get("access_token") == token:
+                    credentials["access_expires_at"] = (
+                        datetime.now(UTC) - timedelta(seconds=1)
+                    ).isoformat()
+                    self._store.save(self.client_id, credentials)
+            except HubClientError:
+                raise
+            except Exception as store_exc:
+                raise HubClientError("Could not refresh credentials from the OS vault") from store_exc
+            refreshed_token = await self._access_token(telegram_user_id)
+            return await send(refreshed_token)
+
     async def _authorized_download(
         self,
         path: str,
         telegram_user_id: int,
         *,
         max_bytes: int,
+        expected_content_type: str = "video/mp4",
+        signature: bytes = b"ftyp",
+        signature_offset: int = 4,
+        file_label: str = "Video",
     ) -> bytes:
         request_id = str(uuid4())
 
@@ -517,22 +628,22 @@ class HubClient:
                     response_status_code = response.status_code
                     response.raise_for_status()
                     content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                    if content_type != "video/mp4":
+                    if content_type != expected_content_type:
                         self._log_request(request_id, "GET", path, response_status_code, "invalid_response", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
-                        raise HubClientError("Hub returned an invalid video response", status_code=502)
+                        raise HubClientError("Hub returned an invalid file response", status_code=502)
                     content_length = response.headers.get("content-length")
                     if content_length is not None:
                         if not content_length.isdecimal():
                             self._log_request(request_id, "GET", path, response_status_code, "invalid_response", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
-                            raise HubClientError("Hub returned an invalid video size", status_code=502)
+                            raise HubClientError("Hub returned an invalid file size", status_code=502)
                         if int(content_length) > max_bytes:
                             self._log_request(request_id, "GET", path, response_status_code, "http_error", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
-                            raise HubClientError("Video exceeds the Telegram upload limit", status_code=413)
+                            raise HubClientError(f"{file_label} exceeds the Telegram upload limit", status_code=413)
                     data = bytearray()
                     async for chunk in response.aiter_bytes():
                         if len(data) + len(chunk) > max_bytes:
                             self._log_request(request_id, "GET", path, response_status_code, "http_error", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
-                            raise HubClientError("Video exceeds the Telegram upload limit", status_code=413)
+                            raise HubClientError(f"{file_label} exceeds the Telegram upload limit", status_code=413)
                         data.extend(chunk)
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
@@ -545,11 +656,14 @@ class HubClient:
                 raise
             except httpx.HTTPError:
                 self._log_request(request_id, "GET", path, response_status_code, "request_failed", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
-                raise HubClientError("Hub video download failed") from None
+                raise HubClientError("Hub file download failed") from None
 
-            if len(data) < 12 or data[4:8] != b"ftyp":
+            if (
+                len(data) < signature_offset + len(signature)
+                or data[signature_offset:signature_offset + len(signature)] != signature
+            ):
                 self._log_request(request_id, "GET", path, response_status_code, "invalid_response", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
-                raise HubClientError("Hub returned an invalid MP4 file", status_code=502)
+                raise HubClientError("Hub returned an invalid file signature", status_code=502)
             self._log_request(request_id, "GET", path, response_status_code, "success", duration_ms=round(max(0.0, (perf_counter() - started_at) * 1000), 3))
             return bytes(data)
 
@@ -894,6 +1008,48 @@ class HubClient:
             f"/integrations/telegram/video/renders/{canonical_id}/file",
             telegram_user_id,
             max_bytes=MAX_TELEGRAM_VIDEO_BYTES,
+        )
+
+    async def download_openmontage_handoff(
+        self, telegram_user_id: int, draft_id: str
+    ) -> bytes:
+        """Download one owner-scoped OpenMontage handoff ZIP through video:read."""
+        canonical_id = str(UUID(draft_id))
+        return await self._authorized_download(
+            f"/integrations/telegram/video/content-drafts/{canonical_id}/openmontage-export",
+            telegram_user_id,
+            max_bytes=MAX_TELEGRAM_HANDOFF_BYTES,
+            expected_content_type="application/zip",
+            signature=b"PK" + bytes((3, 4)),
+            signature_offset=0,
+            file_label="OpenMontage handoff",
+        )
+
+
+    async def upload_openmontage_media(
+        self,
+        telegram_user_id: int,
+        draft_id: str,
+        content: bytes,
+        *,
+        idempotency_key: str,
+    ) -> dict[str, object]:
+        """Attach one validated OpenMontage MP4 to an eligible Telegram content draft."""
+        canonical_id = str(UUID(draft_id))
+        if (
+            not isinstance(content, bytes)
+            or not 1 <= len(content) <= MAX_HUB_MEDIA_UPLOAD_BYTES
+        ):
+            raise ValueError("OpenMontage MP4 must be non-empty and no larger than 20 MB")
+        if len(content) < 12 or content[4:8] != b"ftyp":
+            raise ValueError("OpenMontage payload is not an MP4 container")
+        return await self._authorized_upload(
+            f"/integrations/telegram/video/content-drafts/{canonical_id}/media",
+            telegram_user_id,
+            content,
+            filename="openmontage-output.mp4",
+            media_type="video/mp4",
+            idempotency_key=idempotency_key,
         )
 
     async def cancel_video_render(
