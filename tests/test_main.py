@@ -3624,3 +3624,9 @@ def test_models_command_rejects_non_integer_count_and_incomplete_capabilities():
             settings=_settings(enabled=True),
         ))
         assert "کاتالوگ مدل از Hub معتبر نیست" in result
+
+
+def test_openmontage_media_import_is_owner_only_and_not_exposed_in_bridge_mode():
+    assert "/openmontageimport" in OWNER_HUB_COMMANDS
+    assert "/openmontageimport" not in BRIDGE_OWNER_COMMANDS
+    assert any(item["command"] == "openmontageimport" for item in OWNER_BOT_COMMANDS)
