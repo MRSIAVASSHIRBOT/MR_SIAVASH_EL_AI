@@ -7,8 +7,9 @@ const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "setChatMenuButton", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
 const PUBLIC_WEBSITE_URL = "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI/";
+const MAIN_MINI_APP_URL = "https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app";
 const PUBLIC_BOT_COMMANDS = [
   { command: "start", description: "شروع گفت‌وگو با دستیار" },
   { command: "menu", description: "بازکردن داشبورد اصلی" },
@@ -620,6 +621,14 @@ async function registerTelegramCommandMenus(env, message, deps) {
       await callTelegramLookupApi(env, "setMyCommands", {
         scope: { type: "chat", chat_id: message.chatId },
         commands: OWNER_BOT_COMMANDS,
+      }, deps);
+      await callTelegramLookupApi(env, "setChatMenuButton", {
+        chat_id: message.chatId,
+        menu_button: {
+          type: "web_app",
+          text: "فضای شخصی",
+          web_app: { url: MAIN_MINI_APP_URL },
+        },
       }, deps);
     }
     return true;
