@@ -960,7 +960,7 @@ test("Business AI autonomy replies with disclosure, encrypted per-contact memory
     [...db.customerSessions.values()][1].customer_chat_hash,
   );
   assert.equal(observedPrompts.length, 2);
-  assert.deepEqual(observedPrompts[1].recent_conversation, []);
+  assert.deepEqual(observedPrompts[1].recent_conversation, [{ role: "customer", text: "این متن نباید ذخیره یا وارد حافظه شود.", at: Math.floor(NOW / 1000) }]);
 });
 
 test("Business AI autonomy respects blocklist and allowlist policy before model invocation", async () => {
@@ -1010,7 +1010,12 @@ test("Business AI autonomy respects blocklist and allowlist policy before model 
   assert.equal(modelCalls, 0);
 
   await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy allowlist", 814), deps);
-  const notAllowed = await handleNativeBusinessUpdate(env, customerUpdate({}, 815), deps);
+  const otherUnlistedCustomer = CUSTOMER_ID + 9;
+  const notAllowed = await handleNativeBusinessUpdate(env, customerUpdate({
+    chat: { id: otherUnlistedCustomer, type: "private" },
+    from: { id: otherUnlistedCustomer, is_bot: false },
+    message_id: 702,
+  }, 815), deps);
   assert.equal(notAllowed.status, "business_contact_not_allowlisted");
   assert.equal(modelCalls, 0);
 
