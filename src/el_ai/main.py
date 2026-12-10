@@ -3066,6 +3066,7 @@ async def run(settings: Settings) -> None:
                                         hub,
                                         telegram_user_id=sender_id,
                                         draft_id=draft_id,
+                                        update_id=update_id,
                                         document=message.get("document"),
                                     )
                                     version = imported.get("draft_version")
