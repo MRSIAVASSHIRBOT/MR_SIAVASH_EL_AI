@@ -1276,6 +1276,7 @@ test("Business AI autonomy records a safe diagnostic code and notifies the owner
   assert.equal(result.status, "business_autonomy_failed");
   assert.equal(result.reasonCode, "workers_ai_capacity_or_rate_limit");
   assert.equal([...db.automationLogs.values()][0].reason_code, "workers_ai_capacity_or_rate_limit");
+  assert.equal([...db.automationLogs.values()][0].model_id, "@cf/meta/llama-3.1-8b-instruct-fast");
   assert.ok(calls.some((call) =>
     call.method === "sendMessage" &&
     call.params.chat_id === OWNER_ID &&
