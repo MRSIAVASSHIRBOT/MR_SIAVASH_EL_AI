@@ -70,3 +70,8 @@ Business customer message bodies are not stored in Native D1 conversation histor
 Live `/health` and `/ready` checks have passed (`status=ok` and `status=ready`). Cloudflare deployment, active 100% version, bindings, D1 schema, scheduled Worker outcome and webhook reconciliation were also verified via Cloudflare API/Observability. A real owner-side message through the connected Business account is still needed to confirm its live rights and end-to-end customer delivery.
 
 Future GitHub Actions deployments need repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID`; the automated deployment stopped at credential preflight because those were empty. This release was uploaded and promoted directly through the authenticated Cloudflare connector with the CI-verified main source. No token or secret was copied into chat or source.
+
+
+## OpenMontage media import
+
+Use `/openmontageimport CONTENT_DRAFT_ID` as the caption of an MP4 sent as a Telegram **Document**. The command is handled only for the configured owner in a private chat. Grant `video:write` separately in the authenticated HUB pairing UI; existing clients do not receive it automatically. The file is downloaded through Telegram's existing bounded downloader (20,000,000 bytes maximum), signature-checked, and stored in the canonical HUB Media Library. HUB attaches it only to a Telegram `video_brief` or `reel_script` Draft, creates a new revision and clears any earlier approval. No publishing or generation is triggered. The command is deliberately excluded from Bridge Mode because that transport does not support this binary upload path.
