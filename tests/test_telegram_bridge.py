@@ -85,6 +85,76 @@ async def test_pull_signs_exact_body_and_parses_leased_job():
 
 
 @pytest.mark.asyncio
+async def test_pull_sends_only_validated_non_secret_hub_status_metadata():
+    calls = []
+
+    async def status_provider():
+        return {
+            "status": "authenticated",
+            "scopes": ["tasks:read", "status:read"],
+            "checked_at": int(time.time()),
+        }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = _assert_signature(request)
+        calls.append(json.loads(body))
+        return httpx.Response(200, json={"job": None})
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(handler),
+        status_provider=status_provider,
+    )
+    try:
+        assert await client.pull() is None
+    finally:
+        await client.close()
+
+    assert len(calls) == 1
+    assert set(calls[0]) == {"hub_status"}
+    assert calls[0]["hub_status"]["status"] == "authenticated"
+    assert calls[0]["hub_status"]["scopes"] == ["status:read", "tasks:read"]
+    assert isinstance(calls[0]["hub_status"]["checked_at"], int)
+    assert "access_token" not in json.dumps(calls[0])
+    assert "refresh_token" not in json.dumps(calls[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [
+        {"status": "authenticated", "scopes": ["tasks:read"], "checked_at": 1},
+        {"status": "authenticated", "scopes": ["status:read", "unknown:scope"], "checked_at": 1},
+        {"status": "not_paired", "scopes": ["status:read"], "checked_at": 1},
+        {"status": ["authenticated"], "scopes": [], "checked_at": 1},
+        {"status": "disabled", "scopes": [], "checked_at": True},
+        {"status": "disabled", "scopes": [], "checked_at": 1, "extra": "not-allowed"},
+    ],
+)
+async def test_pull_rejects_invalid_hub_status_metadata_before_network(status):
+    calls = []
+
+    async def status_provider():
+        return status
+
+    client = TelegramBridgeClient(
+        "https://bridge.example.test",
+        SECRET,
+        transport=httpx.MockTransport(
+            lambda request: calls.append(request) or httpx.Response(200, json={"job": None})
+        ),
+        status_provider=status_provider,
+    )
+    try:
+        with pytest.raises(TelegramBridgeError, match="Hub status metadata is invalid"):
+            await client.pull()
+    finally:
+        await client.close()
+    assert calls == []
+
+
+@pytest.mark.asyncio
 async def test_pull_returns_none_for_empty_queue():
     client = TelegramBridgeClient(
         "https://bridge.example.test",
