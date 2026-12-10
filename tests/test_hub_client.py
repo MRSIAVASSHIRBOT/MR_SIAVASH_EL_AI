@@ -1516,7 +1516,7 @@ async def test_authorized_request_reuses_request_id_for_401_retry_but_refresh_ge
         nonlocal status_attempts
         requests.append(request)
         if request.url.path.endswith("/refresh"):
-            return httpx.Response(200, json={"access_token": "refreshed-access", "expires_in": 900})
+            return httpx.Response(200, json={"access_token": "refreshed-access", "expires_in": 900, "refresh_token": "refresh-next", "refresh_expires_in": 86400, "client_id": "client-correlation-retry", "scopes": ["status:read"]})
         status_attempts += 1
         if status_attempts == 1:
             return httpx.Response(401, json={"detail": "expired"})
