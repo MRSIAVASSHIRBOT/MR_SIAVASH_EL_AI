@@ -3088,7 +3088,7 @@ async def run(settings: Settings) -> None:
                                 elif exc.status_code == 404:
                                     response = "Draft ویدیویی پیدا نشد یا متعلق به حساب متصل نیست."
                                 elif exc.status_code == 409:
-                                    response = "Draft در وضعیت فعلی قابل ویرایش نیست؛ فایل به آن متصل نشد."
+                                    response = "این درخواست با تعارض وضعیت یا اجرای قبلی مواجه شده است؛ پیش از ارسال مجدد، وضعیت Draft را در HUB بررسی کن."
                                 elif exc.status_code == 413:
                                     response = "فایل از سقف مجاز ۲۰ مگابایت بیشتر است."
                                 elif exc.status_code == 415:
