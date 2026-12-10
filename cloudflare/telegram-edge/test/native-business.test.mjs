@@ -57,6 +57,11 @@ class BusinessD1 {
     this.drafts = new Map();
     this.quickReplies = new Map();
     this.rateCounts = new Map();
+    this.autonomyPreferences = null;
+    this.contactPolicies = new Map();
+    this.customerSessions = new Map();
+    this.styleExamples = new Map();
+    this.automationLogs = new Map();
   }
 
   prepare(sql) {
@@ -88,6 +93,32 @@ class BusinessD1 {
               .map((row) => ({ ...row })),
           };
         }
+        if (sql.includes("FROM native_business_style_examples")) {
+          const [ownerScope, expiresAt, limit] = values;
+          return {
+            results: [...db.styleExamples.values()]
+              .filter((row) => row.owner_scope === ownerScope && row.expires_at > expiresAt)
+              .sort((a, b) => b.created_at - a.created_at)
+              .slice(0, limit)
+              .map((row) => ({ sample_ciphertext: row.sample_ciphertext })),
+          };
+        }
+        if (sql.includes("FROM native_business_automation_logs") && sql.includes("GROUP BY outcome")) {
+          const [since] = values;
+          const counts = new Map();
+          for (const row of db.automationLogs.values()) {
+            if (row.created_at >= since) counts.set(row.outcome, (counts.get(row.outcome) || 0) + 1);
+          }
+          return { results: [...counts].map(([outcome, total]) => ({ outcome, total })) };
+        }
+        if (sql.includes("FROM native_business_contact_policies") && sql.includes("GROUP BY policy")) {
+          const counts = new Map();
+          for (const row of db.contactPolicies.values()) counts.set(row.policy, (counts.get(row.policy) || 0) + 1);
+          return { results: [...counts].map(([policy, total]) => ({ policy, total })) };
+        }
+        if (sql.includes("FROM native_business_contact_policies")) {
+          return { results: [...db.contactPolicies.values()].map((row) => ({ ...row })) };
+        }
         throw new Error("unexpected BusinessD1 all query: " + sql);
       },
       async first() {
@@ -98,6 +129,17 @@ class BusinessD1 {
         }
         if (sql.includes("FROM native_business_auto_reply_preferences")) {
           return db.preferences ? { ...db.preferences } : null;
+        }
+        if (sql.includes("FROM native_business_autonomy_preferences")) {
+          return db.autonomyPreferences ? { ...db.autonomyPreferences } : null;
+        }
+        if (sql.includes("FROM native_business_customer_sessions")) {
+          const [connectionId, customerHash] = values;
+          const row = db.customerSessions.get(connectionId + ":" + customerHash);
+          return row ? { ...row } : null;
+        }
+        if (sql.includes("FROM native_business_automation_logs") && sql.includes("COUNT(*)")) {
+          return { total: db.automationLogs.size };
         }
         if (sql.includes("FROM native_model_preferences")) return null;
         if (sql.startsWith("INSERT INTO native_business_auto_reply_attempts")) {
@@ -145,6 +187,101 @@ class BusinessD1 {
         throw new Error("unexpected BusinessD1 first query: " + sql);
       },
       async run() {
+        if (sql.startsWith("INSERT OR IGNORE INTO native_business_automation_logs")) {
+          const [connectionId, customerHash, updateId, outcome, reasonCode, modelId, createdAt, expiresAt] = values.length === 8
+            ? values
+            : [values[0], values[1], values[2], "processing", "pending", null, values[3], values[4]];
+          if (db.automationLogs.has(updateId)) return { meta: { changes: 0 } };
+          db.automationLogs.set(updateId, {
+            connection_id: connectionId,
+            customer_chat_hash: customerHash,
+            update_id: updateId,
+            outcome,
+            reason_code: reasonCode,
+            model_id: modelId,
+            created_at: createdAt,
+            expires_at: expiresAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO native_business_autonomy_preferences")) {
+          const [ownerScope, level, styleEnabled, updatedAt] = values;
+          db.autonomyPreferences = {
+            owner_scope: ownerScope,
+            autonomy_level: level,
+            style_learning_enabled: styleEnabled,
+            updated_at: updatedAt,
+          };
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO native_business_contact_policies")) {
+          const [connectionId, customerHash, policy, updatedAt] = values;
+          db.contactPolicies.set(connectionId + ":" + customerHash, {
+            connection_id: connectionId,
+            customer_chat_hash: customerHash,
+            policy,
+            updated_at: updatedAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO native_business_customer_sessions")) {
+          const [connectionId, customerHash, ciphertext, updateId, disclosure, updatedAt, expiresAt] = values;
+          const key = connectionId + ":" + customerHash;
+          const prior = db.customerSessions.get(key);
+          db.customerSessions.set(key, {
+            connection_id: connectionId,
+            customer_chat_hash: customerHash,
+            context_ciphertext: ciphertext,
+            last_update_id: Math.max(prior?.last_update_id ?? -1, updateId),
+            disclosure_sent: Math.max(prior?.disclosure_sent ?? 0, disclosure),
+            updated_at: updatedAt,
+            expires_at: expiresAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO native_business_style_examples")) {
+          const [ownerScope, sampleId, ciphertext, createdAt, expiresAt] = values;
+          db.styleExamples.set(sampleId, {
+            owner_scope: ownerScope,
+            sample_id: sampleId,
+            sample_ciphertext: ciphertext,
+            created_at: createdAt,
+            expires_at: expiresAt,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("UPDATE native_business_automation_logs")) {
+          const [outcome, reasonCode, modelId, createdAt, expiresAt, updateId] = values;
+          const row = db.automationLogs.get(updateId);
+          if (row && row.outcome === "processing") {
+            Object.assign(row, { outcome, reason_code: reasonCode, model_id: modelId, created_at: createdAt, expires_at: expiresAt });
+          }
+          return { meta: { changes: row ? 1 : 0 } };
+        }
+        if (sql.startsWith("DELETE FROM native_business_contact_policies")) {
+          const [connectionId, customerHash] = values;
+          return { meta: { changes: db.contactPolicies.delete(connectionId + ":" + customerHash) ? 1 : 0 } };
+        }
+        if (sql.startsWith("DELETE FROM native_business_customer_sessions")) {
+          const [connectionId, customerHash] = values;
+          return { meta: { changes: db.customerSessions.delete(connectionId + ":" + customerHash) ? 1 : 0 } };
+        }
+        if (sql.startsWith("DELETE FROM native_business_style_examples")) {
+          const [ownerScope, _ownerScopeAgain, limit] = values;
+          const rows = [...db.styleExamples.values()]
+            .filter((row) => row.owner_scope === ownerScope)
+            .sort((a, b) => b.created_at - a.created_at);
+          for (const row of rows.slice(limit)) db.styleExamples.delete(row.sample_id);
+          return { meta: { changes: Math.max(0, rows.length - limit) } };
+        }
+        if (sql.startsWith("DELETE FROM native_business_automation_logs")) {
+          const [expiresAt] = values;
+          let changes = 0;
+          for (const [id, row] of db.automationLogs) {
+            if (row.expires_at <= expiresAt) { db.automationLogs.delete(id); changes += 1; }
+          }
+          return { meta: { changes } };
+        }
         if (sql.startsWith("INSERT INTO native_business_connections")) {
           const [connectionId, businessUserId, userChatId, connectedAt, updatedAt, updateId, enabled, rightsJson] = values;
           const prior = db.connections.get(connectionId);
