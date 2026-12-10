@@ -748,7 +748,7 @@ export async function handleBusinessAutonomyMessage({
     return { status: "business_autonomy_reply_sent", model };
   } catch (error) {
     const reasonCode = businessAutonomyFailureCode(error);
-    const failedModel = safeText(error?.aiModel, 120) || null;
+    const failedModel = typeof error?.aiModel === "string" ? error.aiModel.slice(0, 120) : null;
     await finish("failed", reasonCode, failedModel).catch(() => {});
     await helpers.notifyOwner(
       "پردازش پاسخ‌گوی هوشمند Business متوقف شد و پاسخی برای مخاطب ارسال نشد.\nکد تشخیصی: " + reasonCode,
