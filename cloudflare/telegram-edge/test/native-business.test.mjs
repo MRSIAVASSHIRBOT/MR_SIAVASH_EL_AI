@@ -407,7 +407,7 @@ function environment(db = new BusinessD1()) {
     QUEUE_ENCRYPTION_KEY: KEY,
     NATIVE_DB: db,
     TELEGRAM_BUSINESS_UPDATES_ENABLED: "true",
-    AI_MODEL: "@cf/meta/llama-3.1-8b-instruct",
+    AI_MODEL: "@cf/meta/llama-3.1-8b-instruct-fast",
     AI: { run: async () => ({ response: "" }) },
   };
 }
@@ -1156,9 +1156,13 @@ test("Business autonomy report exposes outcomes without customer identifiers or 
 test("Business AI autonomy uses a JSON-Mode model and accepts Workers AI structured response objects", async () => {
   const db = new BusinessD1();
   const env = environment(db);
-  // This lightweight model is selected for general chat but is not in
-  // Cloudflare's documented Workers AI JSON Mode compatibility list.
+  // A retired general-chat binding and retired allowlist entries must not
+  // override the active JSON-Mode fallback.
   env.AI_MODEL = "@cf/meta/llama-3.2-3b-instruct";
+  env.AI_ALLOWED_MODELS = [
+    "@cf/meta/llama-3.2-3b-instruct",
+    "@cf/meta/llama-3.1-8b-instruct",
+  ].join(",");
   await registerConnection(env, { can_read_messages: true, can_reply: true });
   const calls = [];
   let modelUsed = "";
@@ -1168,7 +1172,7 @@ test("Business AI autonomy uses a JSON-Mode model and accepts Workers AI structu
     [],
     async (_env, model, input) => {
       modelUsed = model;
-      assert.equal(model, "@cf/meta/llama-3.1-8b-instruct");
+      assert.equal(model, "@cf/meta/llama-3.1-8b-instruct-fast");
       assert.deepEqual(input.response_format, {
         type: "json_schema",
         json_schema: {
@@ -1197,7 +1201,7 @@ test("Business AI autonomy uses a JSON-Mode model and accepts Workers AI structu
   await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy all", 850), deps);
   const result = await handleNativeBusinessUpdate(env, customerUpdate({}, 851), deps);
   assert.equal(result.status, "business_autonomy_reply_sent");
-  assert.equal(modelUsed, "@cf/meta/llama-3.1-8b-instruct");
+  assert.equal(modelUsed, "@cf/meta/llama-3.1-8b-instruct-fast");
   const customerSend = calls.find((call) =>
     call.method === "sendMessage" &&
     call.params.business_connection_id === "business-connection-1" &&
