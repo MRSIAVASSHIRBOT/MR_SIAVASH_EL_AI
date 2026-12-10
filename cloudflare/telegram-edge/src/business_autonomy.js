@@ -141,6 +141,18 @@ export async function setBusinessContactPolicy(env, connectionId, chatId, policy
 }
 
 function businessAutonomyFailureCode(error) {
+  const explicitCode = typeof error?.code === "string" ? error.code : "";
+  const safeCodes = new Set([
+    "workers_ai_not_configured",
+    "workers_ai_request_failed",
+    "workers_ai_capacity_or_rate_limit",
+    "workers_ai_access_denied",
+    "workers_ai_model_unavailable",
+    "workers_ai_timeout",
+    "workers_ai_invalid_request",
+    "workers_ai_provider_error",
+  ]);
+  if (safeCodes.has(explicitCode)) return explicitCode;
   const message = typeof error?.message === "string" ? error.message : "";
   if (/workers_ai_not_configured/i.test(message)) return "workers_ai_not_configured";
   if (/rate.?limit|capacity|quota|overload/i.test(message)) return "workers_ai_capacity_or_rate_limit";
@@ -736,7 +748,8 @@ export async function handleBusinessAutonomyMessage({
     return { status: "business_autonomy_reply_sent", model };
   } catch (error) {
     const reasonCode = businessAutonomyFailureCode(error);
-    await finish("failed", reasonCode, null).catch(() => {});
+    const failedModel = safeText(error?.aiModel, 120) || null;
+    await finish("failed", reasonCode, failedModel).catch(() => {});
     await helpers.notifyOwner(
       "پردازش پاسخ‌گوی هوشمند Business متوقف شد و پاسخی برای مخاطب ارسال نشد.\nکد تشخیصی: " + reasonCode,
     ).catch(() => {});
