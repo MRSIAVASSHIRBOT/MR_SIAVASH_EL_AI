@@ -3,12 +3,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_readme_records_the_active_production_worker_v63():
+def test_readme_records_the_active_production_worker_v64():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "main is `dd96b7dd68ae59b4aa80b2788a155fbf4bf178dc`" in readme
-    assert "Worker version 63" in readme
-    assert "4743a19b-c909-4ac9-b7e6-29a5366a430a" in readme
-    assert "94010af9-cdd3-48c1-aa31-8668e8b49d41" in readme
+    assert "main is `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`" in readme
+    assert "Worker version 64" in readme
+    assert "0a770531-42ce-46ff-9a2e-bf55904d68f8" in readme
+    assert "539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6" in readme
     assert "serving 100% of traffic" in readme
     assert "CLOUDFLARE_API_TOKEN" in readme
     assert "CLOUDFLARE_ACCOUNT_ID" in readme
@@ -17,8 +17,8 @@ def test_readme_records_the_active_production_worker_v63():
 
 def test_phase_audit_separates_failed_actions_preflight_from_successful_cloudflare_release():
     audit = (ROOT / "docs" / "roadmap" / "EL_AI_E0_E21_PHASE_AUDIT_2026-12-09.md").read_text(encoding="utf-8")
-    assert "cde975493cb8958a8b5e09369d9cc984eeb24460" in audit
-    assert "Worker v63" in audit
-    assert "94010af9-cdd3-48c1-aa31-8668e8b49d41" in audit
+    assert "6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7" in audit
+    assert "Worker v64" in audit
+    assert "539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6" in audit
     assert "serving 100% of traffic" in audit
     assert "latest main is not proven deployed" not in audit
