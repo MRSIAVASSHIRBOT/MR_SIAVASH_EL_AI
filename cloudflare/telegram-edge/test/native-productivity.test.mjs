@@ -57,7 +57,7 @@ class ProductivityD1 {
         throw new Error("unexpected first query: " + sql);
       },
       async run() {
-        if (sql.includes("DELETE FROM native_generation_state") || sql.includes("DELETE FROM native_tool_audit") || sql.includes("DELETE FROM native_business_auto_reply_attempts")) return { meta: { changes: 0 } };
+        if (sql.includes("DELETE FROM native_generation_state") || sql.includes("DELETE FROM native_tool_audit") || sql.includes("DELETE FROM native_business_auto_reply_attempts") || sql.includes("DELETE FROM native_business_customer_sessions") || sql.includes("DELETE FROM native_business_style_examples") || sql.includes("DELETE FROM native_business_automation_logs")) return { meta: { changes: 0 } };
         if (sql.includes("DELETE FROM native_conversation_messages") || sql.includes("DELETE FROM native_public_conversation_messages") || sql.includes("DELETE FROM native_rate_limits") || sql.includes("DELETE FROM native_poll_deliveries")) {
           return { meta: { changes: 0 } };
         }

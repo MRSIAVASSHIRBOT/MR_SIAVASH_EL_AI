@@ -205,16 +205,21 @@ The operational Cloudflare Worker uses the native EL_AI runtime. Its private-cha
 ### Telegram Business Companion (owner only; Worker production deployment complete)
 
 - `/biz`: open the Business control panel.
-- `/bizpause`: immediately disable AI suggestions, the away responder and automatic read receipts without deleting connections or saved quick replies.
-- `/bizstatus`: inspect the latest Business connection and permissions.
+- `/bizpause`: emergency stop for AI drafts, static away replies, autonomous AI replies, automatic read mode and autonomy level; encrypted memories and contact policies are preserved.
+- `/bizstatus`: inspect the latest Business connection, current permissions and autonomy mode.
 - `/bizassist on|off`: receive three Persian AI draft replies for each eligible new text message; the owner must select one before it is sent.
+- `/bizautonomy off|draft|allowlist|all`: set the autonomy level. The default is `off`; automatic modes require an active connection with both read and reply rights.
+- `/bizstyle on|off|status` and `/bizstyle add TEXT`: enable use of owner-supplied writing samples; samples are encrypted and used for tone only, never as sources of facts.
+- `/bizcontact allow|block|default`: set a per-customer policy by replying to that customer's message in the Business chat.
+- `/bizforget`: delete the encrypted conversation memory for the customer message being replied to.
+- `/bizcontacts` and `/bizreport`: show aggregate contact-policy counts and the last seven days of delivery, escalation and error outcomes.
 - `/bizquick add KEY | TEXT`, `/bizquick`, `/bizquick del KEY`: manage up to 20 encrypted response snippets. Reply to a customer message with `/bizquick KEY` to use one.
 - `/bizreadmode on|off` and `/bizread`: optionally mark new messages or one replied-to message as read.
 - `/bizsummarize` and `/biztranslate LANGUAGE`: summarize or translate a replied-to customer message privately for the owner.
 - `/bizsticker`: resend an existing sticker from a replied-to message; it does not create new sticker files.
-- `/bizafk set TEXT`, `/bizafk on|off`, `/bizbio`, `/bizname`: configure the encrypted away responder and, when live permissions permit, edit Business profile fields.
+- `/bizafk set TEXT`, `/bizafk on|off`, `/bizbio`, `/bizname`: configure the encrypted static away responder and, when live permissions permit, edit Business profile fields.
 
-These Business commands are merged in PR #258 and included in the deployed Worker. Their use still depends on a live Telegram Business connection and the rights granted to that connection; `/bizstatus` reports the latest recorded permissions, and the real connected-account acceptance test remains pending.
+The original Business Companion commands were merged in PR #258 and deployed earlier. The AI autonomy extension is a separate additive release on the current feature branch: it requires migration `0011_business_ai_autonomy.sql`, the updated Worker deployment and a real owner-controlled Business-account acceptance test before it is considered active. Automated replies are explicitly labeled as AI-generated, bounded to the configured per-contact policy, and sensitive or important messages are escalated instead of automatically answered.
 
 Video catalog, route preview, generation history, render-draft listing, render history, render status and private render download require `video:read`. Scene analysis submission separately requires the explicitly granted `video:analyze` scope; scene-job status requires `video:read`, and cancellation requires `video:cancel`. Local deterministic FFmpeg render submission separately requires the opt-in `video:render` scope; cancellation of local renders or pending provider generations requires `video:cancel`. Render submission never calls a generative provider or sends source media to a remote service. Existing pairings do not receive new scopes automatically; the authenticated Hub owner must explicitly grant `memory:write` for approvals and update the client scope set
 

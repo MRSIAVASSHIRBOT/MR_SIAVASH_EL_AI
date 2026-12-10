@@ -42,6 +42,45 @@ export const NATIVE_BUSINESS_REQUIRED_COLUMNS = Object.freeze({
     "created_at",
     "updated_at",
   ],
+  native_business_autonomy_preferences: [
+    "owner_scope",
+    "autonomy_level",
+    "style_learning_enabled",
+    "updated_at",
+  ],
+  native_business_contact_policies: [
+    "connection_id",
+    "customer_chat_hash",
+    "policy",
+    "updated_at",
+  ],
+  native_business_customer_sessions: [
+    "connection_id",
+    "customer_chat_hash",
+    "context_ciphertext",
+    "last_update_id",
+    "disclosure_sent",
+    "updated_at",
+    "expires_at",
+  ],
+  native_business_style_examples: [
+    "owner_scope",
+    "sample_id",
+    "sample_ciphertext",
+    "created_at",
+    "expires_at",
+  ],
+  native_business_automation_logs: [
+    "log_id",
+    "connection_id",
+    "customer_chat_hash",
+    "update_id",
+    "outcome",
+    "reason_code",
+    "model_id",
+    "created_at",
+    "expires_at",
+  ],
 });
 
 export function findNativeDatabaseBinding(bindings) {

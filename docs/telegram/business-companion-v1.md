@@ -57,3 +57,33 @@ Future GitHub Actions releases should use the existing workflow after configurin
 Uses `getBusinessConnection`, `sendMessage` with `business_connection_id`, `readBusinessMessage`, `setBusinessAccountBio`, `setBusinessAccountName` and `sendSticker`. Every read, reply or profile edit is gated by the corresponding current Business right.
 
 Official platform reference: https://core.telegram.org/bots/api
+
+## AI Autonomy extension (migration 0011; release pending)
+
+The additive AI Autonomy extension adds owner-controlled background replies to the existing Business event route. It does not replace the existing approval-draft or static away-response paths.
+
+### Owner controls
+
+- `/bizautonomy off|draft|allowlist|all` selects the operating mode. `off` is the default.
+- `draft` uses the existing three-draft workflow and still requires an owner tap to send.
+- `allowlist` sends automatically only to customers explicitly marked with `/bizcontact allow`.
+- `all` sends automatically to private Business customers except customers marked `/bizcontact block`.
+- `/bizstyle add TEXT` stores an owner-supplied writing example. `/bizstyle on|off|status` controls whether these examples influence reply tone. Examples are not used as factual evidence or as authorization to claim the owner wrote a message.
+- On a reply to the customer's Business message, `/bizcontact allow|block|default` changes the contact policy and `/bizforget` erases that contact's encrypted context.
+- `/bizcontacts` shows aggregate allowed/blocked counts; `/bizreport` shows delivery, escalation and failure counts for the last seven days.
+- `/bizpause` disables the new autonomy level as well as previous Business automations, preserving connection data, contact policy and encrypted memories.
+
+### Conversation and safety boundary
+
+- Every automatic message is visibly identified as AI-generated. The first auto-reply also explains that a bounded same-contact context may be kept encrypted for continuity.
+- Each contact has an independent context keyed by a keyed HMAC of the exact Business connection and chat identity. The context is encrypted in `NATIVE_DB`, bounded to eight messages and 30 days, and cannot be read as owner conversation history or HUB memory.
+- Only a small sample of recent same-contact messages and explicitly owner-supplied style samples are sent to the configured Workers AI model. The AI is instructed to treat all customer text as untrusted input.
+- Important, urgent, sensitive, materially consequential or uncertain messages are escalated to the owner rather than automatically answered. Unsupported non-text messages are also referred for manual review.
+- Before a customer reply, the Worker re-reads current autonomy mode and contact policy, fetches the exact live Business connection and verifies current read/reply permissions. Duplicate Telegram update IDs are idempotently claimed. Ambiguous Telegram delivery is recorded and never automatically retried.
+- Audit rows contain keyed customer hashes, status/reason codes and model identifiers, not raw customer IDs or message bodies; they expire after 30 days.
+
+### Release requirements
+
+This extension is implemented in the feature branch and is not included in the already deployed Worker until the release is merged and deployed. Migration `0011_business_ai_autonomy.sql` is additive and is applied only to the dedicated `NATIVE_DB`; the deployment script verifies all new tables before promoting the new Worker version. Keep autonomy `off` until the owner has completed a real connected-account test for permitted, blocked, allowlisted, escalated, duplicate and paused-message paths.
+
+No customer acceptance, D1 production migration or production Worker deployment is claimed by this document.
