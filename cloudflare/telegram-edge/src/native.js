@@ -17,6 +17,7 @@ import {
   handleBusinessStyleCommand,
   readBusinessAutonomyPreferences,
   rememberBusinessOwnerReply,
+  saveBusinessAutonomyPreferences,
 } from "./business_autonomy.js";
 const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "setChatMenuButton", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
 const PUBLIC_WEBSITE_URL = "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI/";
@@ -3672,10 +3673,11 @@ async function handleNativeBusinessPauseCommand(env, message, deps, nowMs) {
     await reply(env, message.chatId, "ذخیره‌سازی Business در دسترس نیست؛ وضعیت تغییری نکرد.", deps);
     return { status: "business_pause_storage_unavailable" };
   }
+  await saveBusinessAutonomyPreferences(env, { autonomyLevel: "off" }, Math.floor(nowMs / 1000));
   await reply(
     env,
     message.chatId,
-    "توقف اضطراری انجام شد: پیشنهاد AI، پاسخ‌گوی غیبت و خواندن خودکار همگی خاموش شدند. اتصال و پاسخ‌های آماده حفظ شده‌اند. برای فعال‌سازی دوباره هر قابلیت، فرمان جداگانه همان قابلیت را اجرا کن.",
+    "توقف اضطراری انجام شد: پیشنهاد AI، پاسخ‌گوی غیبت، پاسخ خودکار هوشمند، خواندن خودکار و سطح استقلال همگی خاموش شدند. حافظه‌های رمزگذاری‌شده، اتصال و پاسخ‌های آماده حذف نشدند. برای فعال‌سازی دوباره هر قابلیت، فرمان جداگانه همان قابلیت را اجرا کن.",
     deps,
   );
   return { status: "business_automation_paused" };
@@ -3719,6 +3721,12 @@ async function handleNativeBusinessAssistCommand(env, message, deps, nowMs) {
     }
   }
   await saveNativeBusinessPreferences(env, { aiSuggestionsEnabled: action === "on" ? 1 : 0 }, nowMs);
+  const autonomy = await readBusinessAutonomyPreferences(env);
+  if (action === "on") {
+    await saveBusinessAutonomyPreferences(env, { autonomyLevel: "draft" }, Math.floor(nowMs / 1000));
+  } else if (autonomy.autonomy_level === "draft") {
+    await saveBusinessAutonomyPreferences(env, { autonomyLevel: "off" }, Math.floor(nowMs / 1000));
+  }
   await reply(
     env,
     message.chatId,
@@ -3730,6 +3738,41 @@ async function handleNativeBusinessAssistCommand(env, message, deps, nowMs) {
   return { status: action === "on" ? "business_assist_enabled" : "business_assist_disabled" };
 }
 
+async function handleNativeBusinessAutonomyCommand(env, message, deps, nowMs) {
+  const helpers = buildNativeBusinessAutonomyHelpers(env, deps, nowMs);
+  const result = await handleBusinessAutonomyCommand(
+    env,
+    commandArgumentText(message.text),
+    nowMs,
+    helpers,
+  );
+  await reply(env, message.chatId, result.text, deps);
+  return { status: result.status };
+}
+
+async function handleNativeBusinessStyleCommand(env, message, deps, nowMs) {
+  const helpers = buildNativeBusinessAutonomyHelpers(env, deps, nowMs);
+  const result = await handleBusinessStyleCommand(
+    env,
+    commandArgumentText(message.text),
+    nowMs,
+    helpers,
+  );
+  await reply(env, message.chatId, result.text, deps);
+  return { status: result.status };
+}
+
+async function handleNativeBusinessContactsCommand(env, message, deps) {
+  const result = await handleBusinessContactsCommand(env);
+  await reply(env, message.chatId, result.text, deps);
+  return { status: result.status };
+}
+
+async function handleNativeBusinessReportCommand(env, message, deps, nowMs) {
+  const result = await handleBusinessReportCommand(env, nowMs);
+  await reply(env, message.chatId, result.text, deps);
+  return { status: result.status };
+}
 
 async function createNativeBusinessTextInsight(env, message, action, language, deps, nowMs) {
   const text = extractBusinessMessageText(message);
