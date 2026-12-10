@@ -140,6 +140,17 @@ export async function setBusinessContactPolicy(env, connectionId, chatId, policy
   return { policy, customerHash };
 }
 
+function businessAutonomyFailureCode(error) {
+  const message = typeof error?.message === "string" ? error.message : "";
+  if (/workers_ai_not_configured/i.test(message)) return "workers_ai_not_configured";
+  if (/rate.?limit|capacity|quota|overload/i.test(message)) return "workers_ai_capacity_or_rate_limit";
+  if (/workers.?ai|inference|model|generation/i.test(message)) return "workers_ai_request_failed";
+  if (/sqlite|d1|database|storage/i.test(message)) return "business_storage_failed";
+  if (/encrypt|decrypt|crypto/i.test(message)) return "business_encryption_failed";
+  if (/telegram|sendmessage/i.test(message)) return "telegram_api_failed";
+  return "unexpected_processing_error";
+}
+
 async function claimAutomationEvent(env, connectionId, customerHash, updateId, nowSeconds) {
   const result = await database(env).prepare(
     "INSERT OR IGNORE INTO native_business_automation_logs " +
@@ -723,9 +734,13 @@ export async function handleBusinessAutonomyMessage({
       ).catch(() => {});
     }
     return { status: "business_autonomy_reply_sent", model };
-  } catch {
-    await finish("failed", "business_autonomy_processing_failed", null).catch(() => {});
-    return { status: "business_autonomy_failed" };
+  } catch (error) {
+    const reasonCode = businessAutonomyFailureCode(error);
+    await finish("failed", reasonCode, null).catch(() => {});
+    await helpers.notifyOwner(
+      "پردازش پاسخ‌گوی هوشمند Business متوقف شد و پاسخی برای مخاطب ارسال نشد.\nکد تشخیصی: " + reasonCode,
+    ).catch(() => {});
+    return { status: "business_autonomy_failed", reasonCode };
   }
 }
 
