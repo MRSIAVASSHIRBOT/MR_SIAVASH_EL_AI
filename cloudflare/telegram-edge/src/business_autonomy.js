@@ -44,10 +44,24 @@ export async function hashBusinessCustomer(env, connectionId, chatId) {
     chatId <= 0
   ) throw new Error("business_customer_identity_invalid");
 
-  const key = await crypto.subtle.importKey(
+  const keyMaterial = await crypto.subtle.importKey(
     "raw",
     decodeEncryptionKey(env.QUEUE_ENCRYPTION_KEY),
-    { name: "HMAC", hash: "SHA-256" },
+    "HKDF",
+    false,
+    ["deriveKey"],
+  );
+  // Derive a domain-separated pseudonymization key instead of reusing the
+  // AES-GCM conversation key directly for HMAC.
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new TextEncoder().encode("MR_SIAVASH_EL_AI:business-autonomy:v1"),
+      info: new TextEncoder().encode("customer-chat-identity-hmac"),
+    },
+    keyMaterial,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
     false,
     ["sign"],
   );
