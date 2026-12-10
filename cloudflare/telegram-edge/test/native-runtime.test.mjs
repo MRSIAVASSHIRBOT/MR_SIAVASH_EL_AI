@@ -1359,13 +1359,13 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   assert.deepEqual(ownerRegistrations[1].params.commands.map(item => item.command), [
     "start", "menu", "guide", "help", "history", "search", "stop", "status", "website",
     "pairinfo", "pair", "hub", "tools", "note", "notes",
-    "task", "tasks", "memory", "memories", "remind", "reminders",
+    "task", "tasks", "done", "memory", "memories", "forget",
+    "remind", "reminders", "cancelremind",
     "model", "session", "persona", "intent", "translate", "summarize", "research",
+    "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
     "bizreadmode", "bizafk", "bizbio", "bizname",
     "queue", "winstatus", "wintasks",
-    "done", "forget", "cancelremind", "tools_local", "calc", "textstats",
-    "jsoncheck", "poll", "quiz",
   ]);
   for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
