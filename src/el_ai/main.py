@@ -82,6 +82,7 @@ from el_ai.telegram.openmontage_import import (
     OpenMontageImportError,
     format_openmontage_import_response,
     has_openmontage_import_command,
+    import_openmontage_bytes,
     import_openmontage_document,
     parse_openmontage_import_caption,
 )
@@ -114,7 +115,7 @@ BRIDGE_OWNER_COMMANDS = frozenset({
     "/videorenders", "/videorendercheck", "/videorender",
     "/videorenderstatus", "/videorendercancel", "/videoscenes",
     "/videoscenestatus", "/videoscenecancel", "/videoscenehistory",
-    "/videosceneexport",
+    "/videosceneexport", "/openmontage", "/openmontageimport",
 })
 
 BRIDGE_AGENT_COMMANDS = frozenset({"/winstatus", "/wintasks"})
@@ -2666,6 +2667,41 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                 if exc.status_code == 413:
                     return "حجم فایل از سقف امن دانلود بیشتر است؛ فایل پردازش نشد."
                 raise
+
+            if has_openmontage_import_command(caption):
+                if media_kind != "document":
+                    return "برای OpenMontage، فایل MP4 را به‌صورت Telegram Document بفرست."
+                if hub is None:
+                    return "اتصال HUB فعال نیست؛ فایل در Media Library ذخیره نشد."
+                try:
+                    draft_id = parse_openmontage_import_caption(caption)
+                    imported = await import_openmontage_bytes(
+                        hub,
+                        telegram_user_id=job.telegram_user_id,
+                        draft_id=draft_id,
+                        update_id=_bridge_update_id(job),
+                        content=payload,
+                    )
+                except OpenMontageImportError:
+                    return "کپشن یا فایل نامعتبر است؛ از /openmontageimport CONTENT_DRAFT_ID استفاده کن و فقط MP4 کمتر از ۲۰ مگابایت بفرست."
+                except HubClientError as exc:
+                    if exc.status_code == 403:
+                        return "مجوز مستقل video:write برای این ربات فعال نیست."
+                    if exc.status_code == 404:
+                        return "پیش‌نویس محتوا پیدا نشد یا متعلق به حساب متصل نیست."
+                    if exc.status_code == 409:
+                        return "این Draft برای پیوست رسانه واجد شرایط نیست یا نسخهٔ آن تغییر کرده است."
+                    if exc.status_code == 413:
+                        return "حجم MP4 از سقف مجاز HUB بیشتر است."
+                    if exc.status_code == 415:
+                        return "فقط فایل MP4 معتبر پذیرفته می‌شود."
+                    if exc.status_code == 422:
+                        return "نوع یا وضعیت Draft از واردسازی OpenMontage پشتیبانی نمی‌کند."
+                    if exc.status_code == 429:
+                        return "ظرفیت واردسازی موقتاً پر است؛ بعداً دوباره تلاش کن."
+                    raise
+                return format_openmontage_import_response(imported)
+
             # Image OCR and PDF transforms are CPU/blocking operations. Keep
             # them off the event loop so the lease heartbeat can continue.
             processing_caption = (
@@ -2702,6 +2738,47 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
             return "درخواست نامعتبر یا فاقد مجوز است؛ فقط فرمان‌های مجاز مالک پذیرفته می‌شوند."
 
         command_name = command_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
+        if command_name == "/openmontage":
+            if job.file_output_delivered:
+                return "بستهٔ OpenMontage این درخواست قبلاً ارسال شده است؛ برای جلوگیری از ارسال دوباره، خروجی دیگری تولید نشد."
+            if hub is None:
+                return "اتصال HUB فعال نیست؛ بستهٔ OpenMontage دریافت نشد."
+            parts = command_text.split(maxsplit=1)
+            if len(parts) != 2:
+                return "روش استفاده: /openmontage CONTENT_DRAFT_ID"
+            try:
+                draft_id = str(UUID(parts[1].strip()))
+            except ValueError:
+                return "شناسهٔ Draft باید یک UUID معتبر باشد."
+            try:
+                handoff = await hub.download_openmontage_handoff(
+                    job.telegram_user_id, draft_id
+                )
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز video:read برای این ربات فعال نیست."
+                if exc.status_code == 404:
+                    return "پیش‌نویس ویدیویی پیدا نشد یا متعلق به حساب متصل نیست."
+                if exc.status_code == 409:
+                    return "رسانهٔ پیوست‌شده معتبر نیست یا دیگر در دسترس نیست."
+                if exc.status_code == 413:
+                    return "بسته از سقف انتقال امن ۲۰ مگابایت بزرگ‌تر است؛ آن را از داشبورد خصوصی HUB دریافت کن."
+                if exc.status_code == 422:
+                    return "این پیش‌نویس از نوع ویدیویی پشتیبانی‌شده نیست."
+                raise
+            try:
+                delivered = await bridge.deliver_document(
+                    job,
+                    handoff,
+                    filename=f"openmontage-{draft_id[:8]}.zip",
+                    caption="بستهٔ تحویل تولید محتوا به OpenMontage · بدون اجرای خودکار یا مجوز انتشار",
+                )
+            except ValueError:
+                return "بسته از سقف انتقال امن ۲۰ مگابایت بزرگ‌تر است؛ آن را از داشبورد خصوصی HUB دریافت کن."
+            if delivered:
+                return "بستهٔ تحویل OpenMontage در همین گفت‌وگوی خصوصی ارسال شد."
+            return "بستهٔ OpenMontage قبلاً برای این درخواست ارسال شده است؛ فایل تکراری فرستاده نشد."
+
         if command_name in BRIDGE_AGENT_COMMANDS:
             if not settings.local_agent_control_enabled:
                 return "اتصال محلی EL_AGENT غیرفعال است؛ هیچ عملیاتی روی رایانه انجام نشد."
