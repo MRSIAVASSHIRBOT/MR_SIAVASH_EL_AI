@@ -48,7 +48,7 @@ CREATE INDEX IF NOT EXISTS idx_native_business_style_examples_expiry
     ON native_business_style_examples (owner_scope, expires_at, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS native_business_automation_logs (
-    log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    log_id INTEGER PRIMARY KEY,
     connection_id TEXT NOT NULL CHECK (length(connection_id) BETWEEN 1 AND 256),
     customer_chat_hash TEXT NOT NULL CHECK (length(customer_chat_hash) = 64),
     update_id INTEGER NOT NULL UNIQUE CHECK (typeof(update_id) = 'integer' AND update_id >= 0),
