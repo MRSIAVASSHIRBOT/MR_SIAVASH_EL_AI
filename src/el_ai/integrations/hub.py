@@ -22,6 +22,26 @@ logger = logging.getLogger("el_ai.hub")
 MAX_TELEGRAM_VIDEO_BYTES = 48_000_000
 MAX_TELEGRAM_HANDOFF_BYTES = 48_000_000
 MAX_HUB_MEDIA_UPLOAD_BYTES = 20_000_000
+MAX_HUB_ACCESS_TTL_SECONDS = 15 * 60
+MAX_HUB_REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60
+ALLOWED_TELEGRAM_SCOPES = frozenset({
+    "status:read",
+    "tools:read",
+    "models:read",
+    "tasks:read",
+    "tasks:result",
+    "tasks:create",
+    "tasks:cancel",
+    "tasks:manage",
+    "memory:search",
+    "memory:write",
+    "context:assemble",
+    "video:read",
+    "video:write",
+    "video:analyze",
+    "video:render",
+    "video:cancel",
+})
 
 
 def _correlation_headers() -> dict[str, str]:
@@ -335,14 +355,39 @@ class HubClient:
             raise HubClientError("Hub pairing response is bound to a different client")
         access_token = result.get("access_token")
         refresh_token = result.get("refresh_token")
-        if not isinstance(access_token, str) or not isinstance(refresh_token, str):
+        scopes = result.get("scopes")
+        access_ttl = result.get("expires_in")
+        refresh_ttl = result.get("refresh_expires_in")
+        if (
+            not isinstance(access_token, str)
+            or not access_token
+            or not isinstance(refresh_token, str)
+            or not refresh_token
+            or access_token == refresh_token
+        ):
             raise HubClientError("Hub did not issue the expected scoped credentials")
+        if (
+            type(access_ttl) is not int
+            or not 1 <= access_ttl <= MAX_HUB_ACCESS_TTL_SECONDS
+            or type(refresh_ttl) is not int
+            or not 1 <= refresh_ttl <= MAX_HUB_REFRESH_TTL_SECONDS
+        ):
+            raise HubClientError("Hub returned a credential lifetime outside the pairing contract")
+        if (
+            not isinstance(scopes, list)
+            or not scopes
+            or len(scopes) > len(ALLOWED_TELEGRAM_SCOPES)
+            or any(not isinstance(scope, str) for scope in scopes)
+            or len(set(scopes)) != len(scopes)
+            or not set(scopes).issubset(ALLOWED_TELEGRAM_SCOPES)
+        ):
+            raise HubClientError("Hub returned an invalid Telegram scope allowlist")
         credentials = {
             "access_token": access_token,
-            "access_expires_at": self._expiry(result.get("expires_in")),
+            "access_expires_at": self._expiry(access_ttl),
             "refresh_token": refresh_token,
-            "refresh_expires_at": self._expiry(result.get("refresh_expires_in")),
-            "scopes": result.get("scopes", []),
+            "refresh_expires_at": self._expiry(refresh_ttl),
+            "scopes": sorted(scopes),
         }
         try:
             self._store.save(self.client_id, credentials)

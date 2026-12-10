@@ -76,6 +76,77 @@ async def test_pairing_stores_credentials_and_status_uses_bound_identity():
     await client.close()
 
 
+@pytest.mark.parametrize(
+    "scopes",
+    [
+        [],
+        "status:read",
+        ["status:read", "status:read"],
+        ["status:read", "owner:admin"],
+        [None],
+    ],
+)
+@pytest.mark.asyncio
+async def test_pairing_rejects_invalid_scope_contract_without_storing_credentials(scopes):
+    store = MemoryStore()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "access_token": "access-secret",
+            "refresh_token": "refresh-secret",
+            "client_id": "client-invalid-scopes",
+            "expires_in": 900,
+            "refresh_expires_in": 86400,
+            "scopes": scopes,
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-invalid-scopes",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(HubClientError, match="invalid Telegram scope allowlist"):
+        await client.pair("one-time-pairing-code", 123456)
+    assert store.load("client-invalid-scopes") is None
+    await client.close()
+
+
+@pytest.mark.parametrize(
+    ("access_ttl", "refresh_ttl"),
+    [
+        (901, 86400),
+        (900, 30 * 24 * 60 * 60 + 1),
+        (True, 86400),
+        (900, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_pairing_rejects_credential_lifetimes_outside_contract(access_ttl, refresh_ttl):
+    store = MemoryStore()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "access_token": "access-secret",
+            "refresh_token": "refresh-secret",
+            "client_id": "client-invalid-ttl",
+            "expires_in": access_ttl,
+            "refresh_expires_in": refresh_ttl,
+            "scopes": ["status:read"],
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-invalid-ttl",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(HubClientError, match="credential lifetime outside"):
+        await client.pair("one-time-pairing-code", 123456)
+    assert store.load("client-invalid-ttl") is None
+    await client.close()
+
+
 @pytest.mark.asyncio
 async def test_tool_catalog_uses_the_explicit_read_only_scope_endpoint():
     store = MemoryStore()
