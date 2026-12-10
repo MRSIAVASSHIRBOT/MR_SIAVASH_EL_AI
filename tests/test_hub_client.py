@@ -2078,7 +2078,7 @@ async def test_openmontage_media_upload_uses_video_write_route_and_bounded_binar
         "scopes": ["video:write"],
     })
     draft_id = "12345678-1234-4234-8234-123456789abc"
-    content = b"\\x00\\x00\\x00\\x18ftypisom-test-mp4"
+    content = b"\x00\x00\x00\\x18ftypisom-test-mp4"
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -2120,7 +2120,7 @@ async def test_openmontage_media_upload_rejects_invalid_uuid_size_and_signature(
     client = HubClient(
         "http://127.0.0.1:8000", "openmontage-invalid-upload", MemoryStore()
     )
-    valid = b"\\x00\\x00\\x00\\x18ftypisom-test-mp4"
+    valid = b"\x00\x00\x00\\x18ftypisom-test-mp4"
     with pytest.raises(ValueError):
         await client.upload_openmontage_media(123, "not-a-uuid", valid)
     with pytest.raises(ValueError, match="MP4"):
@@ -2131,6 +2131,6 @@ async def test_openmontage_media_upload_rejects_invalid_uuid_size_and_signature(
         await client.upload_openmontage_media(
             123,
             "12345678-1234-4234-8234-123456789abc",
-            b"\\x00\\x00\\x00\\x18ftyp" + (b"x" * 20_000_001),
+            b"\x00\x00\x00\\x18ftyp" + (b"x" * 20_000_001),
         )
     await client.close()
