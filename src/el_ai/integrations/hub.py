@@ -445,24 +445,60 @@ class HubClient:
                     raise HubNotPairedError("Hub pairing was revoked or is no longer valid") from exc
                 raise
             new_access = refreshed.get("access_token")
-            if not isinstance(new_access, str) or not new_access:
-                raise HubClientError("Hub did not return a refreshed access credential")
-            credentials["access_token"] = new_access
-            credentials["access_expires_at"] = self._expiry(refreshed.get("expires_in"))
-            # Older Hub versions may omit rotation fields; when present, the
-            # replacement refresh token and lifetime must be persisted together.
             new_refresh = refreshed.get("refresh_token")
-            if new_refresh is not None:
-                if not isinstance(new_refresh, str) or not new_refresh:
-                    raise HubClientError("Hub returned an invalid rotated refresh credential")
-                credentials["refresh_token"] = new_refresh
-                credentials["refresh_expires_at"] = self._expiry(
-                    refreshed.get("refresh_expires_in")
-                )
+            access_ttl = refreshed.get("expires_in")
+            refresh_ttl = refreshed.get("refresh_expires_in")
+            refreshed_client_id = refreshed.get("client_id")
+            refreshed_scopes = refreshed.get("scopes")
+            valid_scopes = (
+                isinstance(refreshed_scopes, list)
+                and len(refreshed_scopes) <= len(ALLOWED_TELEGRAM_SCOPES)
+                and all(isinstance(scope, str) for scope in refreshed_scopes)
+                and len(set(refreshed_scopes)) == len(refreshed_scopes)
+                and set(refreshed_scopes).issubset(ALLOWED_TELEGRAM_SCOPES)
+            )
+            valid_response = (
+                isinstance(new_access, str)
+                and bool(new_access)
+                and isinstance(new_refresh, str)
+                and bool(new_refresh)
+                and new_access != new_refresh
+                and new_access != refresh_token
+                and new_refresh != refresh_token
+                and refreshed_client_id == self.client_id
+                and type(access_ttl) is int
+                and 1 <= access_ttl <= MAX_HUB_ACCESS_TTL_SECONDS
+                and type(refresh_ttl) is int
+                and 1 <= refresh_ttl <= MAX_HUB_REFRESH_TTL_SECONDS
+                and valid_scopes
+            )
+            if not valid_response:
+                try:
+                    # The Hub rotates refresh tokens before returning. If its
+                    # response violates the contract, the previous token may
+                    # already be spent; discard it rather than retrying stale
+                    # credentials indefinitely.
+                    self._store.delete(self.client_id)
+                except Exception as store_exc:
+                    raise HubClientError(
+                        "Invalid Hub refresh response; stale credentials could not be removed"
+                    ) from store_exc
+                raise HubClientError("Hub returned an invalid rotated credential response")
+            credentials["access_token"] = new_access
+            credentials["access_expires_at"] = self._expiry(access_ttl)
+            credentials["refresh_token"] = new_refresh
+            credentials["refresh_expires_at"] = self._expiry(refresh_ttl)
+            credentials["scopes"] = sorted(refreshed_scopes)
             try:
                 self._store.save(self.client_id, credentials)
             except Exception as exc:
-                raise HubClientError("Could not rotate Hub credentials in the operating-system vault") from exc
+                try:
+                    self._store.delete(self.client_id)
+                except Exception:
+                    pass
+                raise HubClientError(
+                    "Could not safely persist rotated Hub credentials; local credentials were discarded"
+                ) from exc
             return new_access
 
     async def _authorized(
