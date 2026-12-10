@@ -2661,6 +2661,15 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
             ):
                 return "درخواست فایل معتبر یا مجاز نیست؛ فایل پردازش نشد."
 
+            openmontage_draft_id = None
+            if has_openmontage_import_command(caption):
+                if media_kind != "document":
+                    return "برای OpenMontage، فایل MP4 را به‌صورت Telegram Document بفرست."
+                try:
+                    openmontage_draft_id = parse_openmontage_import_caption(caption)
+                except OpenMontageImportError:
+                    return "کپشن نامعتبر است؛ از /openmontageimport CONTENT_DRAFT_ID همراه یک UUID معتبر استفاده کن."
+
             try:
                 payload = await bridge.download_file(job)
             except TelegramBridgeError as exc:
@@ -2668,22 +2677,19 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                     return "حجم فایل از سقف امن دانلود بیشتر است؛ فایل پردازش نشد."
                 raise
 
-            if has_openmontage_import_command(caption):
-                if media_kind != "document":
-                    return "برای OpenMontage، فایل MP4 را به‌صورت Telegram Document بفرست."
+            if openmontage_draft_id is not None:
                 if hub is None:
                     return "اتصال HUB فعال نیست؛ فایل در Media Library ذخیره نشد."
                 try:
-                    draft_id = parse_openmontage_import_caption(caption)
                     imported = await import_openmontage_bytes(
                         hub,
                         telegram_user_id=job.telegram_user_id,
-                        draft_id=draft_id,
+                        draft_id=openmontage_draft_id,
                         update_id=_bridge_update_id(job),
                         content=payload,
                     )
                 except OpenMontageImportError:
-                    return "کپشن یا فایل نامعتبر است؛ از /openmontageimport CONTENT_DRAFT_ID استفاده کن و فقط MP4 کمتر از ۲۰ مگابایت بفرست."
+                    return "فایل معتبر MP4 زیر سقف ۲۰ مگابایت ارسال کن؛ هیچ فایلی در HUB ذخیره نشد."
                 except HubClientError as exc:
                     if exc.status_code == 403:
                         return "مجوز مستقل video:write برای این ربات فعال نیست."
