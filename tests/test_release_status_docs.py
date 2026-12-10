@@ -7,6 +7,7 @@ def test_readme_records_the_active_production_worker_v64():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "main is `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`" in readme
     assert "Worker version 64" in readme
+    assert "production-release-checkpoint-2026-12-10-telegram-mini-app.md" in readme
     assert "0a770531-42ce-46ff-9a2e-bf55904d68f8" in readme
     assert "539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6" in readme
     assert "serving 100% of traffic" in readme
