@@ -8,6 +8,7 @@ from el_ai.telegram.openmontage_import import (
     OpenMontageImportError,
     has_openmontage_import_command,
     format_openmontage_import_response,
+    import_openmontage_bytes,
     import_openmontage_document,
     parse_openmontage_import_caption,
 )
@@ -125,3 +126,54 @@ def test_openmontage_import_response_distinguishes_new_import_from_replay():
     })
     assert "نسخهٔ جدید Draft: 4" in imported
     assert "تأیید قبلی پاک شد" in imported
+
+
+@pytest.mark.asyncio
+async def test_openmontage_bridge_bytes_upload_uses_stable_idempotency_and_hub_scope():
+    calls = []
+
+    class FakeHub:
+        async def upload_openmontage_media(
+            self, telegram_user_id, draft_id, content, *, idempotency_key
+        ):
+            calls.append((telegram_user_id, draft_id, content, idempotency_key))
+            return {"draft_version": 5}
+
+    result = await import_openmontage_bytes(
+        FakeHub(),
+        telegram_user_id=123456,
+        draft_id=DRAFT_ID,
+        update_id=901,
+        content=MP4,
+    )
+
+    assert result == {"draft_version": 5}
+    assert calls == [(
+        123456,
+        DRAFT_ID,
+        MP4,
+        "el-ai:123456:901:openmontage-import",
+    )]
+
+
+@pytest.mark.asyncio
+async def test_openmontage_bridge_bytes_reject_invalid_mp4_and_identity_before_hub():
+    class FakeHub:
+        async def upload_openmontage_media(self, *_args, **_kwargs):
+            raise AssertionError("Invalid input must never reach HUB")
+
+    invalid_inputs = [
+        {"telegram_user_id": True, "draft_id": DRAFT_ID, "update_id": 1, "content": MP4},
+        {"telegram_user_id": 123, "draft_id": "not-a-uuid", "update_id": 1, "content": MP4},
+        {"telegram_user_id": 123, "draft_id": DRAFT_ID, "update_id": True, "content": MP4},
+        {"telegram_user_id": 123, "draft_id": DRAFT_ID, "update_id": 1, "content": b"not an mp4"},
+        {
+            "telegram_user_id": 123,
+            "draft_id": DRAFT_ID,
+            "update_id": 1,
+            "content": b"\\x00\\x00\\x00\\x18ftyp" + b"x" * MAX_OPENMONTAGE_IMPORT_BYTES,
+        },
+    ]
+    for item in invalid_inputs:
+        with pytest.raises(OpenMontageImportError):
+            await import_openmontage_bytes(FakeHub(), **item)
