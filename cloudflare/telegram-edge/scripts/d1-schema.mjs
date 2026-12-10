@@ -25,23 +25,36 @@ export function findQueueDatabaseBinding(bindings) {
   return databaseId;
 }
 
-export function telegramJobsColumnsFromQuery(queryResult) {
+export function d1ColumnNamesFromQuery(queryResult, tableName) {
   if (!Array.isArray(queryResult) || queryResult.length !== 1) {
-    throw new Error("D1 schema preflight returned an unexpected query result.");
+    throw new Error("D1 schema preflight returned an unexpected query result for " + tableName + ".");
   }
   const statement = queryResult[0];
-  if (
-    !statement ||
-    statement.success !== true ||
-    !Array.isArray(statement.results)
-  ) {
-    throw new Error("D1 schema preflight could not read telegram_jobs columns.");
+  if (!statement || statement.success !== true || !Array.isArray(statement.results)) {
+    throw new Error("D1 schema preflight could not read " + tableName + " columns.");
   }
   const columns = statement.results.map(row => row?.name);
-  if (columns.some(name => typeof name !== "string" || !name)) {
-    throw new Error("D1 schema preflight returned malformed column metadata.");
+  if (columns.some(name => typeof name !== "string" || !name) || new Set(columns).size !== columns.length) {
+    throw new Error("D1 schema preflight returned malformed column metadata for " + tableName + ".");
   }
   return new Set(columns);
+}
+
+export function telegramJobsColumnsFromQuery(queryResult) {
+  return d1ColumnNamesFromQuery(queryResult, "telegram_jobs");
+}
+
+export function assertBridgeRuntimeStatusSchema(queryResult) {
+  const columns = d1ColumnNamesFromQuery(queryResult, "bridge_runtime_status");
+  const required = ["id", "last_seen_at"];
+  const missing = required.filter(column => !columns.has(column));
+  if (missing.length) {
+    throw new Error(
+      "Production D1 is missing bridge_runtime_status columns: " + missing.join(", ") + ". " +
+      "Apply cloudflare/telegram-edge/migrations/0006_bridge_runtime_status.sql before deploying this Worker.",
+    );
+  }
+  return true;
 }
 
 export function missingTelegramJobFileColumns(columns) {

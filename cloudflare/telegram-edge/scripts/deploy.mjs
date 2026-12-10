@@ -1,4 +1,4 @@
-import { assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
+import { assertBridgeRuntimeStatusSchema, assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
 import { getUploadedVersionWithRetry } from "./deploy-retry.mjs";
 import { assertNativeBusinessTable, assertNativeCoreSchema, findNativeDatabaseBinding } from "./native-business-schema.mjs";
 import { spawnSync } from "node:child_process";
@@ -94,6 +94,34 @@ const queueSchema = await api(
   { sql: "PRAGMA table_info(telegram_jobs)" },
 );
 assertTelegramJobFileSchema(queueSchema);
+
+// The authenticated Bridge heartbeat is additive and belongs only to DB.
+// Apply it idempotently before promoting Worker code that writes this table.
+const bridgeRuntimeMigrationSql = readFileSync(
+  resolve("migrations/0006_bridge_runtime_status.sql"),
+  "utf8",
+);
+if (!bridgeRuntimeMigrationSql.trim()) {
+  throw new Error("Local Bridge runtime migration is empty; deployment stopped safely.");
+}
+const bridgeRuntimeMigrationResult = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${queueDatabaseId}/query`,
+  { sql: bridgeRuntimeMigrationSql },
+);
+if (
+  !Array.isArray(bridgeRuntimeMigrationResult) ||
+  bridgeRuntimeMigrationResult.some((statement) => statement?.success !== true)
+) {
+  throw new Error("Local Bridge runtime migration did not complete successfully; Worker deployment stopped safely.");
+}
+const bridgeRuntimeSchema = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${queueDatabaseId}/query`,
+  { sql: "PRAGMA table_info(bridge_runtime_status)" },
+);
+assertBridgeRuntimeStatusSchema(bridgeRuntimeSchema);
+console.log("Local Bridge runtime heartbeat migration applied and verified on DB.");
 
 // Native Business schema belongs only to NATIVE_DB. Never run this additive
 // migration against DB, which remains the independent legacy file-bridge store.
