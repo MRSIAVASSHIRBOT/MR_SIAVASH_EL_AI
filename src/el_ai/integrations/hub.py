@@ -518,6 +518,7 @@ class HubClient:
         *,
         filename: str,
         media_type: str,
+        idempotency_key: str,
     ) -> dict[str, object]:
         """Upload one bounded binary payload using the paired owner's scoped token."""
         request_id = str(uuid4())
@@ -530,6 +531,7 @@ class HubClient:
                 "X-Request-ID": request_id,
                 "Content-Type": media_type,
                 "X-File-Name": filename,
+                "Idempotency-Key": idempotency_key,
                 **_correlation_headers(),
             }
             response_status_code: int | None = None
@@ -1025,7 +1027,12 @@ class HubClient:
 
 
     async def upload_openmontage_media(
-        self, telegram_user_id: int, draft_id: str, content: bytes
+        self,
+        telegram_user_id: int,
+        draft_id: str,
+        content: bytes,
+        *,
+        idempotency_key: str,
     ) -> dict[str, object]:
         """Attach one validated OpenMontage MP4 to an eligible Telegram content draft."""
         canonical_id = str(UUID(draft_id))
@@ -1042,6 +1049,7 @@ class HubClient:
             content,
             filename="openmontage-output.mp4",
             media_type="video/mp4",
+            idempotency_key=idempotency_key,
         )
 
     async def cancel_video_render(
