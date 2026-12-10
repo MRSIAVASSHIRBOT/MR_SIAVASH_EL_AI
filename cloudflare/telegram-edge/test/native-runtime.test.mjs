@@ -1302,7 +1302,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   }, {
     telegramMethod: async (_env, method, params) => {
       publicCalls.push({ method, params });
-      if (method === "setMyCommands" || method === "setMySettings") return true;
+      if (method === "setMyCommands" || method === "setMySettings" || method === "setChatMenuButton") return true;
       if (method === "getWebhookInfo") return { url: publicEnv.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
       if (method === "sendWidget") return { message_id: 1 };
       throw new Error("unexpected method " + method);
@@ -1325,7 +1325,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   await handleNativeTelegramUpdate(ownerEnv, update("/menu"), {
     telegramMethod: async (_env, method, params) => {
       ownerCalls.push({ method, params });
-      if (method === "setMyCommands" || method === "setMySettings") return true;
+      if (method === "setMyCommands" || method === "setMySettings" || method === "setChatMenuButton") return true;
       if (method === "getWebhookInfo") return { url: ownerEnv.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
       if (method === "sendWidget") return { message_id: 2 };
       throw new Error("unexpected method " + method);
@@ -1335,6 +1335,18 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   assert.equal(ownerRegistrations.length, 2);
   assert.deepEqual(ownerRegistrations[0].params.scope, { type: "all_private_chats" });
   assert.deepEqual(ownerRegistrations[1].params.scope, { type: "chat", chat_id: OWNER_ID });
+  const miniAppMenu = ownerCalls.find((call) => call.method === "setChatMenuButton");
+  assert.ok(miniAppMenu, "owner /start should configure a private Mini App menu button");
+  assert.deepEqual(miniAppMenu.params, {
+    chat_id: OWNER_ID,
+    menu_button: {
+      type: "web_app",
+      text: "فضای شخصی",
+      web_app: { url: "https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app" },
+    },
+  });
+  assert.equal(publicCalls.some((call) => call.method === "setChatMenuButton"), false,
+    "public chats must not receive the owner-only Mini App entry");
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "persona"));
   assert.deepEqual(publicRegistration[0].params.commands.map(item => item.command), [
