@@ -3624,3 +3624,106 @@ def test_models_command_rejects_non_integer_count_and_incomplete_capabilities():
             settings=_settings(enabled=True),
         ))
         assert "کاتالوگ مدل از Hub معتبر نیست" in result
+
+
+def test_openmontage_commands_are_owner_only_and_bridge_allowlisted():
+    assert {"/openmontage", "/openmontageimport"} <= OWNER_HUB_COMMANDS
+    assert {"/openmontage", "/openmontageimport"} <= BRIDGE_OWNER_COMMANDS
+    assert any(item["command"] == "openmontageimport" for item in OWNER_BOT_COMMANDS)
+
+
+def test_cloudflare_bridge_routes_openmontage_export_and_mp4_import_through_signed_file_transport(
+    tmp_path, monkeypatch
+):
+    from el_ai.main import _bridge_update_id
+
+    draft_id = "12345678-1234-4234-8234-123456789abc"
+    export_zip = b"PK" + bytes((3, 4)) + b"openmontage-handoff"
+    import_mp4 = bytes((0, 0, 0, 24)) + b"ftypisom-openmontage"
+    jobs = [
+        _bridge_job(
+            {"command": "dispatch", "text": f"/openmontage {draft_id}"},
+            job_id="c4b7d9a1-8f21-4c62-9a31-2b6d8e0f4a55",
+        ),
+        _bridge_job(
+            {
+                "command": "file",
+                "file_id": "telegram-file-id",
+                "file_size": len(import_mp4),
+                "caption": f"/openmontageimport {draft_id}",
+                "media_kind": "document",
+            },
+            job_id="d4b7d9a1-8f21-4c62-9a31-2b6d8e0f4a56",
+        ),
+    ]
+    results = []
+    deliveries = []
+    uploads = []
+
+    settings = Settings(
+        telegram_bot_token=None,
+        owner_ids=frozenset({123}),
+        telegram_transport="cloudflare_bridge",
+        telegram_bridge_url="https://bridge.example.test",
+        telegram_bridge_shared_secret="x" * 40,
+        hub_api_base_url="https://hub.example.test",
+        hub_integration_enabled=True,
+        local_agent_control_enabled=False,
+        state_dir=tmp_path,
+    )
+
+    class FakeHub:
+        async def download_openmontage_handoff(self, telegram_user_id, received_draft_id):
+            assert telegram_user_id == 123
+            assert received_draft_id == draft_id
+            return export_zip
+
+        async def upload_openmontage_media(
+            self, telegram_user_id, received_draft_id, content, *, idempotency_key
+        ):
+            uploads.append((telegram_user_id, received_draft_id, content, idempotency_key))
+            return {"draft_version": 7, "idempotent_replay": False}
+
+        async def close(self):
+            return None
+
+    class FakeBridge:
+        async def download_file(self, job):
+            assert job.payload["file_id"] == "telegram-file-id"
+            return import_mp4
+
+        async def deliver_document(self, job, document, *, filename, caption):
+            deliveries.append((job.job_id, document, filename, caption))
+            return True
+
+    class FakeBridgeWorker:
+        def __init__(self, _bridge, handler):
+            self.handler = handler
+
+        async def run(self, stop):
+            for job in jobs:
+                results.append(await self.handler(job))
+            stop.set()
+
+    hub = FakeHub()
+    monkeypatch.setattr("el_ai.main.load_or_create_client_id", lambda _path: "bridge-client")
+    monkeypatch.setattr("el_ai.main._build_hub_client", lambda _settings, _client_id: hub)
+    monkeypatch.setattr("el_ai.main.TelegramBridgeClient", lambda *_args, **_kwargs: FakeBridge())
+    monkeypatch.setattr("el_ai.main.TelegramBridgeWorker", FakeBridgeWorker)
+
+    asyncio.run(_run_cloudflare_bridge(settings))
+
+    assert "بستهٔ تحویل OpenMontage" in results[0]
+    assert deliveries == [(
+        jobs[0].job_id,
+        export_zip,
+        f"openmontage-{draft_id[:8]}.zip",
+        "بستهٔ تحویل تولید محتوا به OpenMontage · بدون اجرای خودکار یا مجوز انتشار",
+    )]
+    assert "نسخهٔ جدید Draft: 7" in results[1]
+    assert uploads == [(
+        123,
+        draft_id,
+        import_mp4,
+        f"el-ai:123:{_bridge_update_id(jobs[1])}:openmontage-import",
+    )]
