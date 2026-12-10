@@ -79,11 +79,25 @@ class MiniAppD1 {
 }
 
 function createEnv() {
+  const DB = {
+    lastSeenAt: null,
+    prepare(sql) {
+      return {
+        async first() {
+          if (sql.includes("FROM bridge_runtime_status")) {
+            return DB.lastSeenAt === null ? null : { last_seen_at: DB.lastSeenAt };
+          }
+          throw new Error("unexpected bridge status query: " + sql);
+        },
+      };
+    },
+  };
   return {
     TELEGRAM_BOT_TOKEN: BOT_TOKEN,
     ALLOWED_TELEGRAM_USER_ID: String(OWNER_ID),
     QUEUE_ENCRYPTION_KEY: KEY,
     NATIVE_DB: new MiniAppD1(),
+    DB,
   };
 }
 
@@ -136,6 +150,32 @@ test("returns the current command catalogue only to the authenticated owner", as
   const denied = await call(env, "/mini-app/api/commands", "GET", undefined, initData(OWNER_ID + 1));
   assert.equal(denied.status, 401);
 });
+
+test("reports Local Bridge liveness without claiming HUB pairing", async () => {
+  const env = createEnv();
+  let response = await call(env, "/mini-app/api/connection");
+  assert.equal(response.status, 200);
+  let body = await response.json();
+  assert.equal(body.local_bridge.online, false);
+  assert.equal(body.local_bridge.last_seen_at, null);
+  assert.equal(body.hub_pairing, "not_verified");
+
+  env.DB.lastSeenAt = Math.floor(Date.now() / 1000) - 5;
+  response = await call(env, "/mini-app/api/connection");
+  body = await response.json();
+  assert.equal(body.local_bridge.online, true);
+  assert.ok(body.local_bridge.age_seconds <= 45);
+  assert.equal(body.hub_pairing, "not_verified");
+
+  env.DB.lastSeenAt = Math.floor(Date.now() / 1000) - 60;
+  response = await call(env, "/mini-app/api/connection");
+  body = await response.json();
+  assert.equal(body.local_bridge.online, false);
+
+  const denied = await call(env, "/mini-app/api/connection", "GET", undefined, initData(OWNER_ID + 1));
+  assert.equal(denied.status, 401);
+});
+
 
 test("creates encrypted tasks and memories and cancels reminders", async () => {
   const env = createEnv();
