@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  assertBridgeRuntimeStatusSchema,
   assertTelegramJobFileSchema,
   findQueueDatabaseBinding,
   missingTelegramJobFileColumns,
@@ -65,6 +66,25 @@ test("D1 schema gate fails closed for absent or malformed queue tables", () => {
   assert.throws(
     () => telegramJobsColumnsFromQuery([{ success: true, results: [{ cid: 0 }] }]),
     /malformed column metadata/,
+  );
+});
+
+test("Bridge heartbeat schema gate accepts the additive DB migration", () => {
+  assert.equal(assertBridgeRuntimeStatusSchema(queryResult(["id", "last_seen_at"])), true);
+});
+
+test("Bridge heartbeat schema gate fails closed when the table is missing or incomplete", () => {
+  assert.throws(
+    () => assertBridgeRuntimeStatusSchema(queryResult([])),
+    /0006_bridge_runtime_status\.sql/,
+  );
+  assert.throws(
+    () => assertBridgeRuntimeStatusSchema(queryResult(["id"])),
+    /last_seen_at/,
+  );
+  assert.throws(
+    () => assertBridgeRuntimeStatusSchema([{ success: false, results: [] }]),
+    /could not read bridge_runtime_status columns/,
   );
 });
 
