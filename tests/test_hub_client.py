@@ -537,6 +537,88 @@ async def test_refresh_rejects_malformed_rotation_contract_and_discards_stale_cr
         await client.close()
 
 
+@pytest.mark.parametrize("status_code", [401, 403])
+@pytest.mark.asyncio
+async def test_revoked_refresh_credential_clears_local_pairing(status_code):
+    store = MemoryStore()
+    store.save("client-revoked-refresh", {
+        "access_token": "expired-access",
+        "access_expires_at": (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),
+        "refresh_token": "revoked-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["status:read"],
+    })
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/refresh"):
+            return httpx.Response(status_code, json={"detail": "revoked"})
+        return httpx.Response(200, json={"status": "authenticated"})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-revoked-refresh",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        with pytest.raises(HubNotPairedError, match="revoked"):
+            await client.status(123456)
+        assert len(requests) == 1
+        assert requests[0].url.path.endswith("/refresh")
+        assert store.load("client-revoked-refresh") is None
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_persistence_after_refresh_rotation_discards_spent_local_credentials():
+    class FailingRotationStore(MemoryStore):
+        fail_next_save = False
+
+        def save(self, client_id, credentials):
+            if self.fail_next_save:
+                self.fail_next_save = False
+                raise OSError("simulated credential vault write failure")
+            super().save(client_id, credentials)
+
+    store = FailingRotationStore()
+    store.save("client-vault-failure", {
+        "access_token": "expired-access",
+        "access_expires_at": (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),
+        "refresh_token": "old-refresh",
+        "refresh_expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "scopes": ["status:read"],
+    })
+    store.fail_next_save = True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/refresh"):
+            return httpx.Response(200, json={
+                "access_token": "new-access",
+                "expires_in": 900,
+                "refresh_token": "new-refresh",
+                "refresh_expires_in": 86400,
+                "client_id": "client-vault-failure",
+                "scopes": ["status:read"],
+            })
+        return httpx.Response(200, json={"status": "authenticated"})
+
+    client = HubClient(
+        "http://127.0.0.1:8000",
+        "client-vault-failure",
+        store,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        with pytest.raises(HubClientError, match="local credentials were discarded"):
+            await client.status(123456)
+        assert store.load("client-vault-failure") is None
+    finally:
+        await client.close()
+
+
 @pytest.mark.asyncio
 async def test_pairing_http_error_does_not_retain_pairing_code_context():
     pairing_code = "one-time-pairing-code-secret"
