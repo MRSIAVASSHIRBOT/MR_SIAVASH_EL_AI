@@ -38,7 +38,7 @@ const BRIDGE_OWNER_COMMANDS = new Set([
   "/videorenders", "/videorendercheck", "/videorender",
   "/videorenderstatus", "/videorendercancel", "/videoscenes",
   "/videoscenestatus", "/videoscenecancel", "/videoscenehistory",
-  "/videosceneexport",
+  "/videosceneexport", "/openmontage", "/openmontageimport",
 ]);
 
 const NATIVE_BRIDGE_COMMANDS = new Set([
