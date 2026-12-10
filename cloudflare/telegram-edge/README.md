@@ -138,6 +138,7 @@ The current native runtime can queue an owner-private Telegram document or photo
 - The Python processor is shared with local polling. ZIP, PDF and image processing stays in memory; no uploaded file is executed or extracted to a filesystem. OCR/PDF/image work runs outside the event loop so the lease heartbeat can continue.
 - The local consumer renews the lease while a handler is active and cancels work if renewal fails. Output uploads use a job-bound binary frame, strict filename and file-signature checks, a 20 MB ceiling, and a durable D1 output receipt. A retry sees that receipt and does not send the same document again.
 - The Worker sends the final document to the same owner-private Telegram chat. Only supported output signatures are accepted: PDF, ZIP, PNG, JPEG and WebP.
+- OpenMontage reuses these same Bridge paths: `/openmontage CONTENT_DRAFT_ID` is an allowlisted owner dispatch whose local consumer downloads an owner-scoped ZIP from HUB and returns it as a signed, lease-bound ZIP document; `/openmontageimport CONTENT_DRAFT_ID` is accepted only as the caption of an owner-private Telegram Document, and the existing signed file-download response is validated as MP4 before the separately scoped HUB upload. Both paths remain within the 20 MB Bridge transfer ceiling and do not start a second Telegram poller.
 
 The current implementation is deliberately owner-only even when ordinary text chat is public. It does not expose customer files to the local owner consumer, and it does not enable group or channel file processing.
 
