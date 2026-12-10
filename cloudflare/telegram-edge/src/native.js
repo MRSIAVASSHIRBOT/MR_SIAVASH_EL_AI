@@ -75,6 +75,8 @@ export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "bizstyle", description: "تنظیم سبک نوشتاری دستیار هوشمند" },
   { command: "bizcontacts", description: "گزارش فهرست مجاز و مسدود مخاطبان" },
   { command: "bizreport", description: "گزارش پاسخ‌ها، ارجاع‌ها و خطاهای AI" },
+  { command: "bizcontact", description: "تعیین دسترسی یک مخاطب Business" },
+  { command: "bizforget", description: "حذف حافظه مخاطب Business" },
   { command: "queue", description: "وضعیت صف اتصال محلی" },
   { command: "winstatus", description: "وضعیت فقط‌خواندنی EL_AGENT روی Windows" },
   { command: "wintasks", description: "فهرست فقط‌خواندنی وظایف زمان‌بندی‌شده Windows" },
@@ -3872,6 +3874,32 @@ async function handleNativeBusinessOwnerReplyCommand(env, update, deps, nowMs) {
   const current = await fetchCurrentNativeBusinessConnection(env, connectionId, deps, nowMs, update.update_id);
   if (!current || current.is_enabled !== true) return { status: "business_connection_not_revalidated" };
 
+  if (parsed.command === "/bizcontact") {
+    if (!nativeBusinessHasRights(current, "can_read_messages")) return { status: "business_read_permission_missing" };
+    const result = await handleBusinessContactReplyCommand(
+      env,
+      connectionId,
+      chatId,
+      parsed.args.join(" "),
+      nowMs,
+    );
+    await callTelegramLookupApi(env, "sendMessage", {
+      chat_id: ownerId,
+      text: result.text,
+      disable_web_page_preview: true,
+    }, deps);
+    return { status: result.status };
+  }
+
+  if (parsed.command === "/bizforget") {
+    await clearBusinessCustomerMemory(env, connectionId, chatId);
+    await callTelegramLookupApi(env, "sendMessage", {
+      chat_id: ownerId,
+      text: "حافظه رمزگذاری‌شده همین مخاطب حذف شد. سیاست مجاز/مسدود او تغییر نکرد.",
+    }, deps);
+    return { status: "business_customer_memory_deleted" };
+  }
+
   if (parsed.command === "/bizread") {
     if (!nativeBusinessHasRights(current, "can_read_messages")) return { status: "business_read_permission_missing" };
     await callTelegramLookupApi(env, "readBusinessMessage", {
@@ -3974,7 +4002,32 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
     update.business_message?.from?.id === nativeBusinessOwnerId(env) &&
     update.business_message?.is_from_business_account === true
   ) {
-    return handleNativeBusinessOwnerReplyCommand(env, update, deps, nowMs);
+    const ownerMessage = update.business_message;
+    const ownerResult = await handleNativeBusinessOwnerReplyCommand(env, update, deps, nowMs);
+    if (
+      ownerResult.status === "business_owner_command_ignored" &&
+      typeof ownerMessage.text === "string" &&
+      ownerMessage.text.trim() &&
+      ownerMessage.reply_to_message &&
+      Number(ownerMessage.reply_to_message.chat?.id) === Number(ownerMessage.chat?.id) &&
+      Number(ownerMessage.reply_to_message.from?.id) !== nativeBusinessOwnerId(env) &&
+      ownerMessage.reply_to_message.is_from_business_account !== true
+    ) {
+      try {
+        await rememberBusinessOwnerReply(
+          env,
+          ownerMessage.business_connection_id,
+          ownerMessage.chat.id,
+          updateId,
+          ownerMessage.text,
+          nowMs,
+          buildNativeBusinessAutonomyHelpers(env, deps, nowMs),
+        );
+      } catch {
+        // Owner replies remain deliverable even if optional context storage is unavailable.
+      }
+    }
+    return ownerResult;
   }
 
   if (update.edited_business_message || update.deleted_business_messages) {
@@ -4031,6 +4084,25 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
         message_id: message.message_id,
       }, deps);
     } catch { /* read synchronization is best-effort */ }
+  }
+
+  let autonomySettings;
+  try {
+    autonomySettings = await readBusinessAutonomyPreferences(env);
+  } catch {
+    // Old or partially migrated databases safely retain the previous opt-in behavior.
+    autonomySettings = { autonomy_level: "off", style_learning_enabled: 0 };
+  }
+  if (["allowlist", "all"].includes(autonomySettings.autonomy_level)) {
+    return handleBusinessAutonomyMessage({
+      env,
+      message,
+      connection: current,
+      updateId,
+      nowMs,
+      settings: autonomySettings,
+      helpers: buildNativeBusinessAutonomyHelpers(env, deps, nowMs),
+    });
   }
 
   if (preferences?.ai_suggestions_enabled === 1) {
@@ -4181,6 +4253,10 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (command === "/bizreadmode") return handleNativeBusinessReadMode(env, message, deps, nowMs);
   if (command === "/bizstatus") return handleNativeBusinessStatusCommand(env, message, deps);
   if (command === "/bizafk") return handleNativeBusinessAutoReplyCommand(env, message, deps, nowMs);
+  if (command === "/bizautonomy") return handleNativeBusinessAutonomyCommand(env, message, deps, nowMs);
+  if (command === "/bizstyle") return handleNativeBusinessStyleCommand(env, message, deps, nowMs);
+  if (command === "/bizcontacts") return handleNativeBusinessContactsCommand(env, message, deps);
+  if (command === "/bizreport") return handleNativeBusinessReportCommand(env, message, deps, nowMs);
   if (command === "/bizbio") return handleNativeBusinessBioCommand(env, message, deps, nowMs);
   if (command === "/bizname") return handleNativeBusinessNameCommand(env, message, deps, nowMs);
   if (command === "/botsettings") return handleNativeBotSettings(env, message, deps);
