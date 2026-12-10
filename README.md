@@ -43,7 +43,7 @@ The optional Native-to-local HUB Bridge was merged in [PR #264](https://github.c
 
 Telegram Business Companion is merged into `main` in [PR #258](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/258) and its Worker code and Native D1 schema are deployed. Its owner-only control panel, Persian AI reply drafts with explicit owner approval, encrypted quick replies, read receipts, private translation and summary tools, away responder, profile edits, and emergency pause are available in production. Real connected-account message acceptance is still a separate owner-side test. `/bizsticker` currently re-sends an existing sticker; it does not convert arbitrary text or pictures into a new WebP sticker file.
 
-The owner-focused Persian RTL Main Mini App was added in [PR #260](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/260) and remains included in active Worker version 64. It opens at `/app` and manages Native EL_AI tasks, encrypted notes and reminders. Its data remains Telegram-runtime-local; it is not HUB shared memory or task state. BotFather configuration and owner-device visual/CRUD acceptance remain separate checks.
+The owner-focused Persian RTL Main Mini App was added in [PR #260](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/260) and remains included in active Worker version 64. It opens at `/app` and manages Native EL_AI tasks, encrypted notes and reminders. Its data remains Telegram-runtime-local; it is not HUB shared memory or task state. A profile-level BotFather Main Mini App deep link is optional; owner-device visual/CRUD acceptance remains outstanding.
 
 ### Production deployment evidence
 
@@ -73,7 +73,7 @@ Cloudflare API read-back on 2026-12-10 confirms deployment `94010af9-cdd3-48c1-a
 - EL_AI PR [#286](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/286) is merged. The owner-only `setChatMenuButton` entry is configured when the owner sends `/start` or `/menu`; public chats do not receive the personal workspace menu item.
 - Post-deploy HTTP smoke checks: `/health` returned `status=ok`; `/ready` returned `status=ready`; `/app` served the Persian RTL Mini App.
 - Cloudflare read-back verified all 13 binding names/types, the two existing D1 binding targets, Observability, Cron schedules, and 100% traffic on Worker v64. No D1 write/migration, webhook change, or secret change was performed.
-- Owner-device acceptance remains open: send `/start` or `/menu` in the private bot chat, open **فضای شخصی**, and verify the authenticated owner workspace and a basic task/note/reminder round trip.
+- Owner-device acceptance remains open: send `/start` or `/menu` in the private bot chat, open **فضای شخصی**, and verify the authenticated owner workspace and a basic task/note/reminder round trip. See the [dated production release checkpoint](docs/operations/production-release-checkpoint-2026-12-10-telegram-mini-app.md) for the full deployment and CI evidence.
 
 The Business feature guide is [docs/telegram/business-companion-v1.md](docs/telegram/business-companion-v1.md); the complete Persian command guide is [docs/telegram/USER_GUIDE_FA.md](docs/telegram/USER_GUIDE_FA.md); the Worker rollout gate is in [cloudflare/telegram-edge/NATIVE_RUNTIME.md](cloudflare/telegram-edge/NATIVE_RUNTIME.md).
 ## Future self-mode architecture
