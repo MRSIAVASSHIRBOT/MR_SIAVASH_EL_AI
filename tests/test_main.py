@@ -3638,8 +3638,8 @@ def test_cloudflare_bridge_routes_openmontage_export_and_mp4_import_through_sign
     from el_ai.main import _bridge_update_id
 
     draft_id = "12345678-1234-4234-8234-123456789abc"
-    export_zip = b"PK\\x03\\x04openmontage-handoff"
-    import_mp4 = b"\\x00\\x00\\x00\\x18ftypisom-openmontage"
+    export_zip = b"PK" + bytes((3, 4)) + b"openmontage-handoff"
+    import_mp4 = bytes((0, 0, 0, 24)) + b"ftypisom-openmontage"
     jobs = [
         _bridge_job(
             {"command": "dispatch", "text": f"/openmontage {draft_id}"},
