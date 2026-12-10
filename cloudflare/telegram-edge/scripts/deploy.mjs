@@ -1,4 +1,5 @@
 import { assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
+import { getUploadedVersionWithRetry } from "./deploy-retry.mjs";
 import { assertNativeBusinessTable, assertNativeCoreSchema, findNativeDatabaseBinding } from "./native-business-schema.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -185,7 +186,7 @@ try {
   const versionId = uploaded?.id;
   if (!versionId) throw new Error("Cloudflare did not return a Worker version ID.");
 
-  const version = await api("GET", `${basePath}/versions/${versionId}`);
+  const version = await getUploadedVersionWithRetry(api, basePath, versionId);
   assertBindings(version.resources?.bindings, "Uploaded-version verification");
 
   const deploymentsImmediatelyBefore = await api("GET", `${basePath}/deployments`);
