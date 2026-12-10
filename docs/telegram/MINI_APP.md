@@ -12,7 +12,7 @@ This route is served by the existing `mr-siavash-el-ir-bot` Worker. It does not 
 
 ## Production release status
 
-Cloudflare's deployment API read-back on 2026-12-09 confirms Worker version `62` (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) is serving 100% of traffic in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`, sourced from main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`. A post-deploy public HTTP smoke test returned the Persian RTL Main Mini App page from `/app`. This does not prove a signed Telegram initData session or owner-device browser interaction; owner-side visual and CRUD acceptance remain outstanding.
+Cloudflare's deployment API read-back on 2026-12-10 confirms Worker version `64` (`0a770531-42ce-46ff-9a2e-bf55904d68f8`) is serving 100% of traffic in deployment `539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6`, sourced from main commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`. The release adds the owner-only private-chat menu button through Telegram's `setChatMenuButton` API on `/start` and `/menu`. Post-deploy public HTTP smoke checks returned `/health` = `status=ok`, `/ready` = `status=ready`, and `/app` served the Persian RTL Mini App. The menu-button API call is performed on the owner's next `/start` or `/menu`; actual owner-device menu visibility, signed Telegram `initData`, and task/note/reminder CRUD acceptance remain outstanding.
 
 ## Initial capabilities
 
