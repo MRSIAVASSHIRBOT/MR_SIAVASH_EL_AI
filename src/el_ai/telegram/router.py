@@ -141,6 +141,7 @@ class MessageRouter:
                 "\n/videoscenecancel JOB_ID — لغو تحلیل صحنه"
                 "\n/videoscenehistory [CURSOR] — تاریخچه تحلیل صحنه"
                 "\n/videosceneexport JOB_ID — خروجی CSV زمان‌های برش"
+                "\n/openmontage CONTENT_DRAFT_ID — دریافت بستهٔ تحویل تولید محتوا به OpenMontage"
                 "\n/health — وضعیت و آمار زنده ربات (فقط مالک)"
                 "\n/analytics — گزارش تجمیعی استفاده (فقط مالک)"
                 "\n/site QUERY — پرسش عمومی از دانش سایت"
