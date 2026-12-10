@@ -138,6 +138,11 @@ class BusinessD1 {
           const row = db.customerSessions.get(connectionId + ":" + customerHash);
           return row ? { ...row } : null;
         }
+        if (sql.includes("FROM native_business_contact_policies") && sql.includes("WHERE connection_id=?")) {
+          const [connectionId, customerHash] = values;
+          const row = db.contactPolicies.get(connectionId + ":" + customerHash);
+          return row ? { ...row } : null;
+        }
         if (sql.includes("FROM native_business_automation_logs") && sql.includes("COUNT(*)")) {
           return { total: db.automationLogs.size };
         }
