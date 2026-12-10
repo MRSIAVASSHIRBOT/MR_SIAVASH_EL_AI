@@ -3052,14 +3052,28 @@ async function handleNativeBusinessPanel(env, message, deps, nowMs) {
   const aiEnabled = preferences?.ai_suggestions_enabled === 1;
   const readEnabled = preferences?.auto_read_enabled === 1;
   const afkEnabled = preferences?.enabled === 1;
+  let autonomy;
+  try {
+    autonomy = await readBusinessAutonomyPreferences(env);
+  } catch {
+    autonomy = { autonomy_level: "off", style_learning_enabled: 0 };
+  }
+  const autonomyLabels = {
+    off: "خاموش",
+    draft: "پیشنهاد با تأیید مالک",
+    allowlist: "خودکار فقط برای مخاطبان مجاز",
+    all: "خودکار برای همه به‌جز مسدودها",
+  };
   const lines = [
     "مرکز کنترل Telegram Business",
     "",
     "پیشنهاد هوشمند فارسی: " + (aiEnabled ? "روشن" : "خاموش"),
     "خواندن خودکار پیام‌ها: " + (readEnabled ? "روشن" : "خاموش"),
     "پاسخ‌گوی غیبت: " + (afkEnabled ? "روشن" : "خاموش"),
+    "استقلال پاسخ‌گوی AI: " + autonomyLabels[autonomy.autonomy_level],
+    "یادگیری سبک نوشتاری: " + (autonomy.style_learning_enabled ? "روشن" : "خاموش"),
     "",
-    "پیشنهادهای AI فقط پیش‌نویس می‌سازند؛ ارسال نیازمند انتخاب تو است.",
+    "در حالت خودکار، پاسخ به شکل روشن به‌عنوان پاسخ AI معرفی می‌شود؛ پیام‌های مهم به تو ارجاع می‌شوند.",
     "برای ویرایش متن پاسخ غیبت از /bizafk set متن استفاده کن.",
   ];
   const markup = {
@@ -3116,13 +3130,22 @@ async function handleNativeBusinessStatusCommand(env, message, deps) {
     );
   }
   const preferences = await readNativeBusinessPreferences(env);
+  let autonomy;
+  try {
+    autonomy = await readBusinessAutonomyPreferences(env);
+  } catch {
+    autonomy = { autonomy_level: "off", style_learning_enabled: 0 };
+  }
   lines.push(
     "",
     "دریافت رویدادهای Business: " + (env.TELEGRAM_BUSINESS_UPDATES_ENABLED === "true" ? "فعال" : "غیرفعال (نیازمند تنظیم Worker)"),
     "پاسخ‌گوی غیبت: " + (preferences?.enabled === 1 ? "روشن" : "خاموش"),
     "محدودیت پاسخ به هر مخاطب: ۴ ساعت",
     "پیشنهاد فارسی: " + (preferences?.ai_suggestions_enabled === 1 ? "روشن" : "خاموش"),
+    "پاسخ‌گویی هوشمند: " + autonomy.autonomy_level,
+    "یادگیری سبک نوشتاری: " + (autonomy.style_learning_enabled ? "روشن" : "خاموش"),
     "خواندن خودکار: " + (preferences?.auto_read_enabled === 1 ? "روشن" : "خاموش"),
+    "فرمان‌های جدید: /bizautonomy، /bizstyle، /bizcontacts، /bizreport",
     "برای تنظیم: /bizafk set متن پاسخ",
     "برای فعال‌سازی: /bizafk on",
   );
