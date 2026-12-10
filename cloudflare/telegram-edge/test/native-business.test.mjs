@@ -1240,3 +1240,35 @@ test("Business AI autonomy records a safe diagnostic code and notifies the owner
     call.params.chat_id === CUSTOMER_ID
   ), false);
 });
+
+test("Business AI autonomy records a safe HTTP status code when inference fails", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const ownerReplies = [];
+  const aiError = Object.assign(new Error("Workers AI model request failed"), { status: 503 });
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    ownerReplies,
+    async () => { throw aiError; },
+  );
+
+  await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy all", 870), deps);
+  const result = await handleNativeBusinessUpdate(env, customerUpdate({}, 871), deps);
+
+  assert.equal(result.status, "business_autonomy_failed");
+  assert.equal(result.reasonCode, "workers_ai_http_503");
+  assert.equal([...db.automationLogs.values()][0].reason_code, "workers_ai_http_503");
+  assert.ok(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.chat_id === OWNER_ID &&
+    /کد تشخیصی: workers_ai_http_503/.test(call.params.text)
+  ));
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  ), false);
+});
