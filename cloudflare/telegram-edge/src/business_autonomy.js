@@ -641,6 +641,14 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_message_escalated", importance: "important" };
     }
 
+    const current = await helpers.revalidate(connection.id);
+    if (!helpers.hasRights(current, "can_read_messages", "can_reply")) {
+      await finish("paused", "business_rights_changed_before_send", model);
+      return { status: "business_reply_permission_missing" };
+    }
+
+    // Re-read the owner-controlled stop switch and contact policy after the
+    // external permission lookup, immediately before sending to Telegram.
     const currentSettings = await readBusinessAutonomyPreferences(env);
     if (!["allowlist", "all"].includes(currentSettings.autonomy_level)) {
       await finish("paused", "autonomy_disabled_before_send", model);
@@ -651,12 +659,6 @@ export async function handleBusinessAutonomyMessage({
         (currentSettings.autonomy_level === "allowlist" && latestPolicy !== "allowed")) {
       await finish("paused", "contact_policy_changed_before_send", model);
       return { status: "business_contact_policy_changed" };
-    }
-
-    const current = await helpers.revalidate(connection.id);
-    if (!helpers.hasRights(current, "can_read_messages", "can_reply")) {
-      await finish("paused", "business_rights_changed_before_send", model);
-      return { status: "business_reply_permission_missing" };
     }
 
     const firstContactNotice = context.disclosureSent
