@@ -36,6 +36,7 @@ def test_video_render_commands_are_owner_only_and_in_the_private_menu():
     assert "/videorenders [CURSOR]" in help_text
     assert "/videorendercheck DRAFT_ID" in help_text
     assert "/videorenderdownload RENDER_ID" in help_text
+    assert "/openmontage CONTENT_DRAFT_ID" in help_text
 
 
 def test_video_render_commands_validate_ids_and_submit_with_update_idempotency():
@@ -217,3 +218,64 @@ def test_video_render_submission_stops_when_local_preflight_fails():
     assert "FFmpeg is missing" in result
     assert "هیچ Job" in result
     assert calls == [("preflight-submit", 123, draft_id)]
+
+
+def test_openmontage_command_sends_owner_handoff_as_zip_document():
+    from el_ai.main import BRIDGE_OWNER_COMMANDS
+
+    draft_id = "62345678-1234-4234-8234-123456789abc"
+    archive = b"PK" + bytes((3, 4)) + b"handoff"
+    calls = []
+
+    class FakeHub:
+        async def download_openmontage_handoff(self, telegram_user_id, requested_draft_id):
+            calls.append(("download", telegram_user_id, requested_draft_id))
+            return archive
+
+    class FakeAPI:
+        async def send_document(self, chat_id, document, *, filename, caption):
+            calls.append(("send", chat_id, document, filename, caption))
+
+    names = {item["command"] for item in OWNER_BOT_COMMANDS}
+    assert "openmontage" in names
+    assert "/openmontage" in OWNER_HUB_COMMANDS
+    assert "/openmontage" not in BRIDGE_OWNER_COMMANDS
+
+    result = asyncio.run(_owner_hub_command(
+        f"/openmontage {draft_id}",
+        telegram_user_id=123,
+        update_id=92,
+        hub=FakeHub(),
+        settings=_settings(),
+        api=FakeAPI(),
+        chat_id=900,
+    ))
+
+    assert "بستهٔ تحویل OpenMontage" in result
+    assert calls == [
+        ("download", 123, draft_id),
+        (
+            "send",
+            900,
+            archive,
+            f"openmontage-{draft_id[:8]}.zip",
+            "بستهٔ تحویل تولید محتوا به OpenMontage · بدون اجرای خودکار یا مجوز انتشار",
+        ),
+    ]
+
+
+def test_openmontage_command_rejects_invalid_draft_id():
+    class FakeHub:
+        async def download_openmontage_handoff(self, *_args):
+            raise AssertionError("Invalid IDs must be rejected before Hub access.")
+
+    result = asyncio.run(_owner_hub_command(
+        "/openmontage not-a-uuid",
+        telegram_user_id=123,
+        update_id=93,
+        hub=FakeHub(),
+        settings=_settings(),
+        api=object(),
+        chat_id=900,
+    ))
+    assert "UUID معتبر" in result
