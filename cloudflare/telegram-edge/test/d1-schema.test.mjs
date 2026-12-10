@@ -99,7 +99,7 @@ test("Hub pairing status schema gate accepts the additive DB migration", () => {
 test("Hub pairing status schema gate fails closed for missing or incomplete tables", () => {
   assert.throws(
     () => assertBridgeHubStatusSchema(queryResult([])),
-    /0007_bridge_hub_status\\.sql/,
+    /0007_bridge_hub_status/,
   );
   assert.throws(
     () => assertBridgeHubStatusSchema(queryResult(["id", "status"])),
