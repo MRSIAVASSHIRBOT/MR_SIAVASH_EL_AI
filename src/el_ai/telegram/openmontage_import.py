@@ -42,11 +42,14 @@ async def import_openmontage_document(
     *,
     telegram_user_id: int,
     draft_id: str,
+    update_id: int,
     document: object,
 ) -> dict[str, object]:
     """Download, validate and send a Telegram Document to the paired HUB."""
     if not isinstance(telegram_user_id, int) or isinstance(telegram_user_id, bool) or telegram_user_id <= 0:
         raise OpenMontageImportError("The Telegram owner identity is invalid")
+    if isinstance(update_id, bool) or not isinstance(update_id, int) or update_id < 0:
+        raise OpenMontageImportError("The Telegram update identity is invalid")
     if not isinstance(document, dict):
         raise OpenMontageImportError("Send the MP4 as a Telegram Document")
     file_id = document.get("file_id")
@@ -77,4 +80,5 @@ async def import_openmontage_document(
         telegram_user_id,
         str(UUID(draft_id)),
         content,
+        idempotency_key=f"el-ai:{telegram_user_id}:{update_id}:openmontage-import",
     )
