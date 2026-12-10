@@ -9,6 +9,7 @@ import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtm
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
 import {
   clearBusinessCustomerMemory,
+  getBusinessContactPolicy,
   handleBusinessAutonomyCommand,
   handleBusinessAutonomyMessage,
   handleBusinessContactReplyCommand,
@@ -4014,17 +4015,28 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
       ownerMessage.reply_to_message.is_from_business_account !== true
     ) {
       try {
-        await rememberBusinessOwnerReply(
+        const autonomy = await readBusinessAutonomyPreferences(env);
+        const policy = await getBusinessContactPolicy(
           env,
           ownerMessage.business_connection_id,
           ownerMessage.chat.id,
-          updateId,
-          ownerMessage.text,
-          nowMs,
-          buildNativeBusinessAutonomyHelpers(env, deps, nowMs),
         );
+        const eligible = autonomy.autonomy_level === "all"
+          ? policy !== "blocked"
+          : autonomy.autonomy_level === "allowlist" && policy === "allowed";
+        if (eligible) {
+          await rememberBusinessOwnerReply(
+            env,
+            ownerMessage.business_connection_id,
+            ownerMessage.chat.id,
+            updateId,
+            ownerMessage.text,
+            nowMs,
+            buildNativeBusinessAutonomyHelpers(env, deps, nowMs),
+          );
+        }
       } catch {
-        // Owner replies remain deliverable even if optional context storage is unavailable.
+        // Owner replies remain deliverable if optional memory storage is unavailable.
       }
     }
     return ownerResult;
