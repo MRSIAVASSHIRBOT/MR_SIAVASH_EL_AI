@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Script } from "node:vm";
 import { createHmac } from "node:crypto";
 
 import worker from "../src/index.js";
+import { buildMiniAppPage } from "../src/mini_app.js";
 import { decryptConversationPayload } from "../src/native.js";
 
 const OWNER_ID = 123456789;
@@ -103,6 +105,15 @@ test("serves the Mini App with Telegram-only framing and no-store headers", asyn
   assert.match(html, /command-search/);
   assert.match(response.headers.get("content-security-policy"), /frame-ancestors https:\/\/web\.telegram\.org/);
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("generated Mini App inline JavaScript parses after template escaping", async () => {
+  const response = buildMiniAppPage();
+  const html = await response.text();
+  const match = html.match(/<script>\\s*([\\s\\S]*?)<\\/script>/);
+  assert.ok(match, "expected the inline Mini App script");
+  assert.doesNotThrow(() => new Script(match[1]));
+  assert.match(match[1], /!\\/\\/[a-z0-9_]{1,32}\\$\\/\\.test\\(value\\)/);
 });
 
 test("blocks requests without valid Telegram owner initData", async () => {
