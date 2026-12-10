@@ -172,7 +172,7 @@ async function loadCustomerContext(env, connectionId, customerHash, nowSeconds, 
     "WHERE connection_id=? AND customer_chat_hash=? LIMIT 1",
   ).bind(connectionId, customerHash).first();
   if (!row?.context_ciphertext || Number(row.expires_at) <= nowSeconds) {
-    return { messages: [], lastUpdateId: -1 };
+    return { messages: [], lastUpdateId: -1, disclosureSent: false };
   }
   try {
     const raw = await helpers.decrypt(row.context_ciphertext);
@@ -187,9 +187,10 @@ async function loadCustomerContext(env, connectionId, customerHash, nowSeconds, 
     return {
       messages,
       lastUpdateId: Number.isSafeInteger(row.last_update_id) ? row.last_update_id : -1,
+      disclosureSent: row.disclosure_sent === 1,
     };
   } catch {
-    return { messages: [], lastUpdateId: -1 };
+    return { messages: [], lastUpdateId: -1, disclosureSent: false };
   }
 }
 
@@ -632,8 +633,16 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_message_escalated", importance };
     }
 
-    const replyText = safeText(parsed?.reply, MAX_REPLY_CHARS);
-    if (!replyText || Array.from(replyText).length > MAX_REPLY_CHARS) {
+    const rawReply = parsed?.reply;
+    if (typeof rawReply !== "string" || Array.from(rawReply).length > MAX_REPLY_CHARS) {
+      await helpers.notifyOwner(
+        "پاسخ مدل از سقف طول مجاز عبور کرد؛ ارسال متوقف شد و پیام به بررسی دستی ارجاع شد.",
+      );
+      await finish("escalated", "reply_length_invalid", model);
+      return { status: "business_message_escalated", importance: "important" };
+    }
+    const replyText = safeText(rawReply, MAX_REPLY_CHARS);
+    if (!replyText) {
       await helpers.notifyOwner(
         "پاسخ پیشنهادی معتبر یا قابل‌استفاده نبود؛ هیچ پاسخی ارسال نشد و پیام برای بررسی دستی علامت‌گذاری شد.",
       );
@@ -659,7 +668,11 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_reply_permission_missing" };
     }
 
-    const outgoing = "🤖 پاسخ خودکار توسط دستیار هوش مصنوعی این حساب:\n" + replyText;
+    const firstContactNotice = context.disclosureSent
+      ? ""
+      : "این پاسخ با هوش مصنوعی تولید شده است. برای پیوستگی مکالمه، بخش محدودی از همین گفت‌وگو به‌صورت رمزگذاری‌شده نگهداری می‌شود.\n\n";
+    const outgoing = "🤖 پاسخ خودکار توسط دستیار هوش مصنوعی این حساب:\n" +
+      firstContactNotice + replyText;
     try {
       await helpers.sendBusiness(current.id, message.chat.id, message.message_id, outgoing);
     } catch {
@@ -670,18 +683,24 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_autonomy_delivery_unknown" };
     }
 
-    contextMessages.push({ role: "assistant", text: replyText, at: nowSeconds });
-    await saveCustomerContext(
-      env,
-      connection.id,
-      customerHash,
-      contextMessages,
-      updateId,
-      true,
-      nowSeconds,
-      helpers,
-    );
     await finish("sent", "automatic_ai_reply_sent", model);
+    contextMessages.push({ role: "assistant", text: replyText, at: nowSeconds });
+    try {
+      await saveCustomerContext(
+        env,
+        connection.id,
+        customerHash,
+        contextMessages,
+        updateId,
+        true,
+        nowSeconds,
+        helpers,
+      );
+    } catch {
+      await helpers.notifyOwner(
+        "پاسخ Business ارسال شد، اما ذخیره حافظه رمزگذاری‌شده مخاطب انجام نشد. ارسال دوباره صورت نمی‌گیرد.",
+      ).catch(() => {});
+    }
     return { status: "business_autonomy_reply_sent", model };
   } catch {
     await finish("failed", "business_autonomy_processing_failed", null).catch(() => {});
