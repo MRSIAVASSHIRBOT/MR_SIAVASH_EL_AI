@@ -573,6 +573,20 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_message_referred_non_text" };
     }
 
+    // Deterministic escalation gate for sensitive or consequential topics.
+    // These checks run before model inference; the model cannot override them.
+    const sensitiveTopicPattern = /پرداخت|واریز|بازپرداخت|مرجوع|تخفیف|قیمت|صورتحساب|شکایت|نارضایتی|قرارداد|حقوقی|قانونی|پزشک|پزشکی|سلامت|بیماری|دارو|خطر|اضطراری|تهدید|رمز(?:عبور)?|کلمه.?عبور|کد.?تأیید|کد.?تایید|رمز.?یکبار.?مصرف|اطلاعات.?بانکی|شماره.?کارت|کد.?ملی|نشانی|آدرس|اطلاعات.?شخصی|payment|refund|chargeback|discount|invoice|complaint|legal|contract|medical|health|medicine|emergency|threat|password|credential|one.?time.?code|otp|bank.?account|credit.?card|personal.?data/i;
+    if (sensitiveTopicPattern.test(sourceText)) {
+      await helpers.notifyOwner([
+        "پیام Business به‌دلیل موضوع حساس یا دارای پیامد مهم، به بررسی تو ارجاع شد.",
+        "متن پیام: " + sourceText.slice(0, 700),
+        "",
+        "هیچ درخواست مدلی اجرا نشد و هیچ پاسخ خودکاری ارسال نشد.",
+      ].join("\\n"));
+      await finish("escalated", "deterministic_sensitive_topic", null);
+      return { status: "business_message_escalated", importance: "important" };
+    }
+
     const ownerCount = await helpers.incrementRateLimit(nowMs, "owner");
     const globalCount = await helpers.incrementRateLimit(nowMs, "global");
     if (ownerCount > 8 || globalCount > 60) {
@@ -634,7 +648,7 @@ export async function handleBusinessAutonomyMessage({
         "",
         "هیچ پاسخ خودکاری برای این پیام ارسال نشد.",
       ].join("\n"));
-      await finish("escalated", reason || "message_requires_owner", model);
+      await finish("escalated", "model_flagged_important", model);
       return { status: "business_message_escalated", importance };
     }
 
