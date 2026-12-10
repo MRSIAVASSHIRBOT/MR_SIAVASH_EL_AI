@@ -1229,7 +1229,11 @@ test("Business AI autonomy records a safe diagnostic code and notifies the owner
   assert.equal(result.status, "business_autonomy_failed");
   assert.equal(result.reasonCode, "workers_ai_capacity_or_rate_limit");
   assert.equal([...db.automationLogs.values()][0].reason_code, "workers_ai_capacity_or_rate_limit");
-  assert.match(ownerReplies.join("\\n"), /کد تشخیصی: workers_ai_capacity_or_rate_limit/);
+  assert.ok(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.chat_id === OWNER_ID &&
+    /کد تشخیصی: workers_ai_capacity_or_rate_limit/.test(call.params.text)
+  ));
   assert.equal(calls.some((call) =>
     call.method === "sendMessage" &&
     call.params.business_connection_id === "business-connection-1" &&
