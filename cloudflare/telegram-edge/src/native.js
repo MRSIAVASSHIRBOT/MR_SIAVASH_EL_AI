@@ -3016,7 +3016,21 @@ function buildNativeBusinessAutonomyHelpers(env, deps, nowMs) {
       return true;
     },
     generate: async ({ sourceText, contextMessages, styleSamples }) => {
-      const model = await selectedAiModel(env);
+      const selectedModel = await selectedAiModel(env);
+      // Workers AI JSON Mode is not supported by every model. The Business
+      // workflow requires a structured classification before any customer
+      // reply, so use a documented JSON-Mode model when needed.
+      const jsonModeModels = new Set([
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "@cf/meta/llama-3-8b-instruct",
+        "@cf/meta/llama-3.1-8b-instruct",
+        "@hf/nousresearch/hermes-2-pro-mistral-7b",
+        "@thebloke/deepseek-coder-6.7b-instruct-awq",
+        "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
+      ]);
+      const model = jsonModeModels.has(selectedModel)
+        ? selectedModel
+        : "@cf/meta/llama-3.1-8b-instruct";
       const system = [
         "You are the clearly disclosed AI support assistant for a Telegram Business account, not the account owner.",
         "Never claim to be the owner, a human, or physically present. Never impersonate the owner or make commitments on their behalf.",
@@ -3039,9 +3053,31 @@ function buildNativeBusinessAutonomyHelpers(env, deps, nowMs) {
           { role: "user", content: user },
         ],
         max_tokens: 800,
-        temperature: 0.25,
+        temperature: 0.1,
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            type: "object",
+            properties: {
+              importance: { type: "string", enum: ["normal", "important", "urgent"] },
+              escalate: { type: "boolean" },
+              reason: { type: "string" },
+              reply: { type: "string" },
+            },
+            required: ["importance", "escalate", "reason", "reply"],
+            additionalProperties: false,
+          },
+        },
       }, deps);
-      return { text: extractAiText(result), model };
+      // Workers AI JSON Mode returns the parsed schema under response
+      // (an object), while older/custom adapters may return a JSON string.
+      const structured = result?.response;
+      const text = structured && typeof structured === "object"
+        ? JSON.stringify(structured)
+        : typeof structured === "string"
+          ? structured.trim()
+          : extractAiText(result);
+      return { text, model };
     },
   };
 }
