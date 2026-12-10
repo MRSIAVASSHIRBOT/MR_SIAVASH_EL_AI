@@ -2078,7 +2078,7 @@ async def test_openmontage_media_upload_uses_video_write_route_and_bounded_binar
         "scopes": ["video:write"],
     })
     draft_id = "12345678-1234-4234-8234-123456789abc"
-    content = b"\x00\x00\x00\\x18ftypisom-test-mp4"
+    content = b"\x00\x00\x00\x18ftypisom-test-mp4"
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -2097,7 +2097,10 @@ async def test_openmontage_media_upload_uses_video_write_route_and_bounded_binar
         store,
         transport=httpx.MockTransport(handler),
     )
-    result = await client.upload_openmontage_media(123456, draft_id, content)
+    result = await client.upload_openmontage_media(
+        123456, draft_id, content,
+        idempotency_key="el-ai:123456:77:openmontage-import",
+    )
 
     assert result["draft_version"] == 3
     assert calls[0].method == "POST"
@@ -2108,6 +2111,7 @@ async def test_openmontage_media_upload_uses_video_write_route_and_bounded_binar
     assert calls[0].headers["X-Telegram-User-Id"] == "123456"
     assert calls[0].headers["Content-Type"] == "video/mp4"
     assert calls[0].headers["X-File-Name"] == "openmontage-output.mp4"
+    assert calls[0].headers["Idempotency-Key"] == "el-ai:123456:77:openmontage-import"
     assert calls[0].content == content
     assert HubClient._route_template(calls[0].url.path) == (
         "/integrations/telegram/video/content-drafts/{draft_id}/media"
@@ -2120,17 +2124,20 @@ async def test_openmontage_media_upload_rejects_invalid_uuid_size_and_signature(
     client = HubClient(
         "http://127.0.0.1:8000", "openmontage-invalid-upload", MemoryStore()
     )
-    valid = b"\x00\x00\x00\\x18ftypisom-test-mp4"
+    valid = b"\x00\x00\x00\x18ftypisom-test-mp4"
     with pytest.raises(ValueError):
-        await client.upload_openmontage_media(123, "not-a-uuid", valid)
+        await client.upload_openmontage_media(
+            123, "not-a-uuid", valid, idempotency_key="test-invalid-uuid"
+        )
     with pytest.raises(ValueError, match="MP4"):
         await client.upload_openmontage_media(
-            123, "12345678-1234-4234-8234-123456789abc", b"not-an-mp4-file"
+            123, "12345678-1234-4234-8234-123456789abc", b"not-an-mp4-file",
+            idempotency_key="test-invalid-mp4",
         )
     with pytest.raises(ValueError, match="20 MB"):
         await client.upload_openmontage_media(
             123,
             "12345678-1234-4234-8234-123456789abc",
-            b"\x00\x00\x00\\x18ftyp" + (b"x" * 20_000_001),
+            b"\x00\x00\x00\x18ftyp" + (b"x" * 20_000_001),
         )
     await client.close()
