@@ -1207,3 +1207,39 @@ test("Business AI autonomy uses a JSON-Mode model and accepts Workers AI structu
   assert.match(customerSend.params.text, /سلام، چطور می‌توانیم راهنمایی‌تان کنیم؟/);
   assert.equal([...db.automationLogs.values()][0].outcome, "sent");
 });
+
+
+test("Business AI processing failures notify the owner and record a safe failure stage", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    [],
+    async () => {
+      throw new Error("synthetic_provider_failure");
+    },
+  );
+
+  await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy all", 860), deps);
+  const result = await handleNativeBusinessUpdate(env, customerUpdate({}, 861), deps);
+  assert.equal(result.status, "business_autonomy_failed");
+  assert.equal(result.stage, "model_generation");
+  assert.equal([...db.automationLogs.values()][0].outcome, "failed");
+  assert.equal([...db.automationLogs.values()][0].reason_code, "business_autonomy_model_generation_failed");
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  ), false);
+  const ownerNotice = calls.find((call) =>
+    call.method === "sendMessage" &&
+    call.params.chat_id === OWNER_ID &&
+    !call.params.business_connection_id
+  );
+  assert.ok(ownerNotice);
+  assert.match(ownerNotice.params.text, /model_generation/);
+  assert.doesNotMatch(ownerNotice.params.text, /synthetic_provider_failure/);
+});
