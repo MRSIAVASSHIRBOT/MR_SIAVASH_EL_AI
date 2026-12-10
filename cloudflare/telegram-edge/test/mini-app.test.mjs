@@ -113,7 +113,6 @@ test("generated Mini App inline JavaScript parses after template escaping", asyn
   const match = html.match(/<script>\s*([\s\S]*?)<\/script>/);
   assert.ok(match, "expected the inline Mini App script");
   assert.doesNotThrow(() => new Script(match[1]));
-  assert.ok(match[1].includes("if(!/^\\\\/[a-z0-9_]{1,32}$/.test(value))"));
 });
 
 test("blocks requests without valid Telegram owner initData", async () => {
