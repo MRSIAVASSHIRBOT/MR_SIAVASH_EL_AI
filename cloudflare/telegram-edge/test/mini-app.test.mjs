@@ -110,10 +110,10 @@ test("serves the Mini App with Telegram-only framing and no-store headers", asyn
 test("generated Mini App inline JavaScript parses after template escaping", async () => {
   const response = buildMiniAppPage();
   const html = await response.text();
-  const match = html.match(/<script>\\s*([\\s\\S]*?)<\\/script>/);
+  const match = html.match(/<script>\s*([\s\S]*?)<\/script>/);
   assert.ok(match, "expected the inline Mini App script");
   assert.doesNotThrow(() => new Script(match[1]));
-  assert.match(match[1], /!\\/\\/[a-z0-9_]{1,32}\\$\\/\\.test\\(value\\)/);
+  assert.ok(match[1].includes("if(!/^\\\\/[a-z0-9_]{1,32}$/.test(value))"));
 });
 
 test("blocks requests without valid Telegram owner initData", async () => {
