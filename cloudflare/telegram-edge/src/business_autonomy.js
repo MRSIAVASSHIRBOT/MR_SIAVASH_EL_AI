@@ -573,6 +573,13 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_message_referred_non_text" };
     }
 
+    const ownerCount = await helpers.incrementRateLimit(nowMs, "owner");
+    const globalCount = await helpers.incrementRateLimit(nowMs, "global");
+    if (ownerCount > 8 || globalCount > 60) {
+      await finish("rate_limited", "ai_rate_limit", null);
+      return { status: "business_autonomy_rate_limited" };
+    }
+
     // Deterministic escalation gate for sensitive or consequential topics.
     // These checks run before model inference; the model cannot override them.
     const sensitiveTopicPattern = /پرداخت|واریز|بازپرداخت|مرجوع|تخفیف|قیمت|صورتحساب|شکایت|نارضایتی|قرارداد|حقوقی|قانونی|پزشک|پزشکی|سلامت|بیماری|دارو|خطر|اضطراری|تهدید|رمز(?:عبور)?|کلمه.?عبور|کد.?تأیید|کد.?تایید|رمز.?یکبار.?مصرف|اطلاعات.?بانکی|شماره.?کارت|کد.?ملی|نشانی|آدرس|اطلاعات.?شخصی|payment|refund|chargeback|discount|invoice|complaint|legal|contract|medical|health|medicine|emergency|threat|password|credential|one.?time.?code|otp|bank.?account|credit.?card|personal.?data/i;
@@ -585,13 +592,6 @@ export async function handleBusinessAutonomyMessage({
       ].join("\\n"));
       await finish("escalated", "deterministic_sensitive_topic", null);
       return { status: "business_message_escalated", importance: "important" };
-    }
-
-    const ownerCount = await helpers.incrementRateLimit(nowMs, "owner");
-    const globalCount = await helpers.incrementRateLimit(nowMs, "global");
-    if (ownerCount > 8 || globalCount > 60) {
-      await finish("rate_limited", "ai_rate_limit", null);
-      return { status: "business_autonomy_rate_limited" };
     }
 
     const context = await loadCustomerContext(
