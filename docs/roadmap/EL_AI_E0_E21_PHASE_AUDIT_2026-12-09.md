@@ -1,6 +1,6 @@
 # Audit refresh
 
-Current baseline: `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7` (`main`, refreshed 2026-12-10 after PR #286 merged).
+Current baseline: `6d143f4f7f8cd459933a18238327e698e7105ad5` (`main`, refreshed 2026-12-10 after PR #289 documentation-only merge). Runtime Worker source remains `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`.
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
 
@@ -25,7 +25,7 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
 | E7 | Partial | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
 | E8 | Partial, contract-boundary verified | Paired Telegram can read the versioned catalog with `tools:read` only (`execution_authorized=false`). Generic `/tools/*` grants/approval/invoke endpoints require a HUB owner web session (`require_user`); no Telegram-scoped invocation/approval adapter is published. |
-| E9 | Partial; production Worker v64 verified | Worker v64 is active at 100% for current main commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`, including PR #283's `/website` command and PR #286's owner-only Mini App menu button. A fresh v64 HTTP health/readiness probe and owner Telegram menu-button acceptance remain separate. |
+| E9 | Partial; production Worker v64 verified | Worker v64 is active at 100% for runtime source commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`, which is the code-bearing ancestor of current main `6d143f4f7f8cd459933a18238327e698e7105ad5` and includes PR #283's `/website` command and PR #286's owner-only Mini App menu button. A fresh v64 HTTP health/readiness probe and owner Telegram menu-button acceptance remain separate. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
 | E12 | Partial | Owner-consented transcription merged; no TTS or voice conversation. |
@@ -36,7 +36,7 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
-| E20 | Partial, owner acceptance gates remain | Production Worker v64 is active at 100% from current main commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`. Owner pairing, Telegram/Business acceptance and physical-device acceptance remain. GitHub Actions automatic deployment still lacks its Cloudflare credential configuration. |
+| E20 | Partial, owner acceptance gates remain | Production Worker v64 is active at 100% from runtime source commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7` (current main `6d143f4f7f8cd459933a18238327e698e7105ad5` is documentation-only). Owner pairing, Telegram/Business acceptance and physical-device acceptance remain. GitHub Actions automatic deployment still lacks its Cloudflare credential configuration. |
 | E21 | Planned / gated | No accepted Digital Twin or personal knowledge graph. Define data provenance, ownership, retention, export/deletion, consent and privacy boundaries before implementation. |
 
 ## Post-merge update — PR #283 (2026-12-10)
@@ -48,8 +48,10 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 
 ## Latest production refresh — PR #286 (2026-12-10)
 
+PR #289 subsequently refreshed the release README, Worker README and this phase audit as documentation-only changes. It did not alter Worker source or D1 state. Current main is `6d143f4f7f8cd459933a18238327e698e7105`; production Worker v64 remains tied to runtime source `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`.
+
 - PR [#286](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/pull/286) merged the owner-only Telegram Mini App chat-menu button. The Worker calls `setChatMenuButton` only for the owner chat during `/start` or `/menu`; regression tests assert public chats do not receive the owner-only entry.
-- Current `main` is `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`. Post-merge CI [48446396990](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396990), Worker tests [48446396569](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396569), Workflow Security Audit [48446396435](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396435), and OpenSSF Scorecard [48446396971](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396971) passed.
+- Current `main` is `6d143f4f7f8cd459933a18238327e698e7105` after documentation-only PR #289; the runtime source SHA remains `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`. The PR #286 post-merge CI [48446396990](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396990), Worker tests [48446396569](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396569), Workflow Security Audit [48446396435](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396435), and OpenSSF Scorecard [48446396971](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396971) passed.
 - GitHub Actions deployment [48446396506](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396506) failed at credential preflight; D1 preflight and deploy steps were skipped. Cloudflare API read-back independently confirms Worker v64 `0a770531-42ce-46ff-9a2e-bf55904d68f8`, deployment `539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6`, at 100% traffic from the exact current main SHA.
 - Live `DB.telegram_jobs` contains both `output_delivered_at` and `output_sha256`. The D1 migration ledger does not list 0003 despite the columns being present; schema presence is verified, migration history is not. Do not rerun the ALTER migration blindly.
 - Live `NATIVE_DB` contains the core Native state and all five Native Business tables. Required columns were checked against the repository schema contract. No secret values were read.
@@ -102,7 +104,7 @@ For E16, HUB's existing `device.registry.list` and `device.app_launch.submit` to
 ## Important discrepancies and limits
 
 - `src/el_ai/capabilities.py` has 61 catalogue rows including two aliases; hard-coded counts are 2 configured, 12 implemented, 13 partial and 34 planned. These labels are not runtime evidence.
-- Latest Cloudflare API read-back on 2026-12-10 confirms Worker v64 (`0a770531-42ce-46ff-9a2e-bf55904d68f8`), deployment `539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6`, serving 100% of traffic from current main commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`. The expected 13 binding names/types, compatibility date and observability settings were preserved. D1 read-back confirms Bridge output columns and Native core/productivity/Business tables; secret values were not read.
+- Latest Cloudflare API read-back on 2026-12-10 confirms Worker v64 (`0a770531-42ce-46ff-9a2e-bf55904d68f8`), deployment `539b74c9-9ca3-4c24-9c45-c6c8f8f0b7f6`, serving 100% of traffic from runtime source commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7` (current main is the documentation-only descendant `6d143f4f7f8cd459933a18238327e698e7105ad5`). The expected 13 binding names/types, compatibility date and observability settings were preserved. D1 read-back confirms Bridge output columns and Native core/productivity/Business tables; secret values were not read.
 - The 2026-12-08 production documentation says the connected Business webhook and D1 schema were read back, but still requires an owner-initiated test message through the connected Business account.
 - GitHub Actions post-merge deploy run #101 (PR #264) failed at its explicit credential preflight because the Cloudflare Actions secret and variable were empty; D1 and deployment steps were skipped. A separate direct Cloudflare API deployment later published PR #264's bridge source as v62, then PR #283's `/website` source as v63. Configure repository Actions credentials for future automated releases; never put credentials in source or chat.
 - GitHub branch metadata reports `main` as unprotected (`protected=false`) on 2026-12-09. No repository protection settings were changed; require current-head CI and appropriate review rules before treating `main` as guarded.
@@ -132,7 +134,7 @@ Exact-head Worker tests, Python 3.11/3.12 CI, and Workflow Security Audit passed
 ## Remaining owner/environment gates — refreshed 2026-12-10
 
 - Configure the repository Actions secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` through GitHub's secret-management UI. Values were not read or changed. This is required for future automatic deployments; current Worker v64 was published separately and read back at 100%.
-- The active production Worker is v64 / source commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`; `/website` and owner-only menu-button code are deployed, but actual owner Telegram invocation/acceptance has not been independently exercised.
+- The active production Worker is v64 / runtime source commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7` (current main `6d143f4f7f8cd459933a18238327e698e7105ad5` is documentation-only); `/website` and owner-only menu-button code are deployed, but actual owner Telegram invocation/acceptance has not been independently exercised.
 - Live local HUB pairing, actual Telegram owner acceptance, Business account message acceptance and physical Windows/Android acceptance remain separate gates.
 - PR #262 remains Draft because it requests direct HUB device routes not published on HUB main; PR #277 remains Draft until HUB publishes/tests the owner-scoped OpenMontage export contract and manifest entry.
 
