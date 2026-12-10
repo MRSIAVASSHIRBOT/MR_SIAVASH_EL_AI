@@ -3630,17 +3630,3 @@ def test_openmontage_media_import_is_owner_only_and_not_exposed_in_bridge_mode()
     assert "/openmontageimport" in OWNER_HUB_COMMANDS
     assert "/openmontageimport" not in BRIDGE_OWNER_COMMANDS
     assert any(item["command"] == "openmontageimport" for item in OWNER_BOT_COMMANDS)
-
-
-def test_openmontage_import_replay_response_does_not_claim_new_revision_or_clear_current_approval():
-    replay = {"idempotent_replay": True, "draft_version": 9, "approval": "current_state_not_replayed"}
-    if replay.get("idempotent_replay") is True:
-        response = (
-            "این Update قبلاً پردازش شده است؛ فایل دوباره ذخیره نشد.\\n"
-            "برای مشاهدهٔ وضعیت فعلی، Draft را در HUB بررسی کن."
-        )
-    else:
-        raise AssertionError("Replay must not be described as a new import")
-    assert "دوباره ذخیره نشد" in response
-    assert "نسخهٔ جدید" not in response
-    assert "تأیید قبلی پاک شد" not in response
