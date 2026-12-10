@@ -1532,7 +1532,9 @@ function nativeWorkersAiFailure(error) {
   const message = parts.join(" ").toLowerCase();
   const rawStatus = error?.status ?? error?.statusCode ?? error?.response?.status ??
     error?.cause?.status ?? error?.cause?.statusCode;
-  const status = Number.isInteger(Number(rawStatus)) ? Number(rawStatus) : null;
+  const status = rawStatus !== undefined && rawStatus !== null && Number.isInteger(Number(rawStatus))
+    ? Number(rawStatus)
+    : null;
   let code = "workers_ai_request_failed";
 
   if (/workers_ai_not_configured|binding.*not.*configur/i.test(message)) {
