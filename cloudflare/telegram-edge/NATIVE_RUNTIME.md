@@ -26,7 +26,7 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - `/start` and `/menu` send the self-contained Telegram Widget dashboard. If Widget delivery or the client is unavailable, the Worker falls back to a Rich Message with inline navigation.
 - `/guide` and `/help` render the Persian command guide. Pages are `start`, `public`, `privacy`, `ai`, `work` and `tools`; owner pages are redirected to the public guide for non-owners.
 - On dashboard launch, the Worker calls Telegram `setMyCommands` with `all_private_chats` scope for the curated public shortcuts. In the configured owner's private chat, it applies a narrower `chat` scope with the curated owner shortcuts as well.
-- The current menu intentionally exposes 8 public and 27 owner-only primary shortcuts. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler or grant/revoke its authorization.
+- The current menu intentionally exposes 9 public and 27 owner-only primary shortcuts. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler or grant/revoke its authorization.
 - Telegram command names follow Bot API constraints (lowercase English letters, digits and underscore, up to 32 characters). `/tools_local` is the menu-compatible name; `/tools-local` remains accepted as a backward-compatible text alias.
 - The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
 - Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.
@@ -54,6 +54,7 @@ A successful Worker deployment proves only that the edge runtime is updated. It 
 ### Public commands
 
 - `/start`, `/menu`, `/guide`, `/help`: dashboard and guide.
+- `/website`: return the official public MR_SIAVASH_AI website as a fixed Telegram URL button; it does not establish a website account, shared session, or identity link.
 - Voice transcription: send a voice/audio file and choose **تبدیل به متن**; transcription is owner-private, one-use, and limited to 2 MB. Audio is sent to Cloudflare Workers AI only after the owner selects transcription; the Worker persists neither audio contents nor the resulting transcript. Encrypted file metadata expires after 10 minutes and is removed by the minute maintenance job.
 - `/me`, `/user`, `/stats`: the invoking user's own Telegram profile fields and this bot's per-user conversation counts. Public history is off by default.
 - `/history on|off|clear`: opt-in, disable-and-delete, or clear the current per-user public archive.

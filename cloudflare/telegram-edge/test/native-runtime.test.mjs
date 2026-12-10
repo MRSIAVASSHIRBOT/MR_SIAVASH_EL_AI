@@ -1302,7 +1302,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   }, {
     telegramMethod: async (_env, method, params) => {
       publicCalls.push({ method, params });
-      if (method === "setMyCommands" || method === "setMySettings") return true;
+      if (method === "setMyCommands" || method === "setMySettings" || method === "setChatMenuButton") return true;
       if (method === "getWebhookInfo") return { url: publicEnv.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
       if (method === "sendWidget") return { message_id: 1 };
       throw new Error("unexpected method " + method);
@@ -1325,7 +1325,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   await handleNativeTelegramUpdate(ownerEnv, update("/menu"), {
     telegramMethod: async (_env, method, params) => {
       ownerCalls.push({ method, params });
-      if (method === "setMyCommands" || method === "setMySettings") return true;
+      if (method === "setMyCommands" || method === "setMySettings" || method === "setChatMenuButton") return true;
       if (method === "getWebhookInfo") return { url: ownerEnv.TELEGRAM_WEBHOOK_URL, allowed_updates: ["message", "inline_query", "callback_query", "widget_query"] };
       if (method === "sendWidget") return { message_id: 2 };
       throw new Error("unexpected method " + method);
@@ -1335,13 +1335,25 @@ test("dashboard registers public Telegram commands and owner-only commands at na
   assert.equal(ownerRegistrations.length, 2);
   assert.deepEqual(ownerRegistrations[0].params.scope, { type: "all_private_chats" });
   assert.deepEqual(ownerRegistrations[1].params.scope, { type: "chat", chat_id: OWNER_ID });
+  const miniAppMenu = ownerCalls.find((call) => call.method === "setChatMenuButton");
+  assert.ok(miniAppMenu, "owner /start should configure a private Mini App menu button");
+  assert.deepEqual(miniAppMenu.params, {
+    chat_id: OWNER_ID,
+    menu_button: {
+      type: "web_app",
+      text: "فضای شخصی",
+      web_app: { url: "https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app" },
+    },
+  });
+  assert.equal(publicCalls.some((call) => call.method === "setChatMenuButton"), false,
+    "public chats must not receive the owner-only Mini App entry");
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "persona"));
   assert.deepEqual(publicRegistration[0].params.commands.map(item => item.command), [
-    "start", "menu", "guide", "help", "history", "search", "stop", "status",
+    "start", "menu", "guide", "help", "history", "search", "stop", "status", "website",
   ]);
   assert.deepEqual(ownerRegistrations[1].params.commands.map(item => item.command), [
-    "start", "menu", "guide", "help", "history", "search", "stop", "status",
+    "start", "menu", "guide", "help", "history", "search", "stop", "status", "website",
     "pairinfo", "pair", "hub", "tools", "note", "notes",
     "task", "tasks", "memory", "memories", "remind", "reminders",
     "model", "session", "persona", "intent", "translate", "summarize", "research",
@@ -2201,4 +2213,39 @@ test("bot invite link rejects an absent or malformed Bot API username", async ()
   assert.equal(result.status, "bot_username_unavailable");
   assert.match(sent[0], /نام کاربری اصلی ربات/);
   assert.doesNotMatch(sent[0], /https:\/\/t\.me\/botinvite/);
+});
+
+
+test("public /website command returns the official site link without creating a shared account", async () => {
+  const sent = [];
+  const chatId = 987654321;
+  const result = await handleNativeTelegramUpdate(environment(), {
+    update_id: 611,
+    message: { text: "/website", from: { id: chatId }, chat: { id: chatId, type: "private" } },
+  }, {
+    sendMessage: async (_env, receivedChatId, text, replyMarkup) => {
+      sent.push({ chatId: receivedChatId, text, replyMarkup });
+    },
+  });
+
+  assert.equal(result.status, "website_link_shown");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, chatId);
+  assert.match(sent[0].text, /وب‌سایت رسمی MR_SIAVASH_AI/);
+  assert.deepEqual(sent[0].replyMarkup, {
+    inline_keyboard: [[{
+      text: "بازکردن وب‌سایت رسمی",
+      url: "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI/",
+    }]],
+  });
+});
+
+
+test("public guide and dashboard fallback expose the official website shortcut", () => {
+  const guide = buildGuideRichHtml("public", false);
+  const fallback = buildDashboardFallbackHtml(false);
+
+  assert.match(guide, /<code>\/website<\/code>/);
+  assert.match(guide, /حساب مشترک، نشست مشترک یا اتصال هویتی ایجاد نمی‌کند/);
+  assert.match(fallback, /<code>\/website<\/code>/);
 });

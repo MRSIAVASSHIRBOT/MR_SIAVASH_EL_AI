@@ -63,7 +63,7 @@ export function buildDashboardFallbackHtml(isOwner = false) {
     "<h2>🔐 حریم خصوصی</h2>",
     "<p><code>/history</code> — مشاهده وضعیت آرشیو شخصی</p><p><code>/history on</code> — فعال‌سازی اختیاری ذخیره تاریخچه</p><p><code>/history off</code> — خاموش‌کردن و حذف آرشیو</p>",
     "<h2>🧭 راهنمای عمومی</h2>",
-    "<p><code>/help</code> — فرمان‌ها و مثال‌ها</p><p><code>/status</code> — وضعیت سرویس</p><p><code>/stop</code> — توقف پاسخ در حال تولید</p>",
+    "<p><code>/help</code> — فرمان‌ها و مثال‌ها</p><p><code>/website</code> — بازکردن وب‌سایت رسمی</p><p><code>/status</code> — وضعیت سرویس</p><p><code>/stop</code> — توقف پاسخ در حال تولید</p>",
   ];
   if (isOwner) {
     sections.push(
@@ -100,6 +100,7 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
     public: [
       "<h2>🏠 شروع و حساب کاربری</h2>",
       "<details><summary><code>/start</code> و <code>/menu</code> — داشبورد</summary><p>داشبورد تعاملی و میانبرهای اصلی را باز می‌کنند. در صورت ناسازگاری نسخه تلگرام، پیام Rich یا منوی جایگزین نشان داده می‌شود.</p></details>",
+      "<details><summary><code>/website</code> — وب‌سایت رسمی</summary><p>پیوند ثابت وب‌سایت عمومی MR_SIAVASH_AI را نمایش می‌دهد. این فرمان حساب مشترک، نشست مشترک یا اتصال هویتی ایجاد نمی‌کند.</p></details>",
       "<details><summary><code>/me</code> و <code>/user</code> — پروفایل</summary><p>اطلاعات قابل مشاهده حساب فعلی مانند نام، نام کاربری، شناسه عددی و زبان را نمایش می‌دهند. تاریخ ساخت حساب از Bot API در دسترس نیست.</p></details>",
       "<details><summary><code>/stats</code> — گزارش فعالیت</summary><p>آمار گفت‌وگوی همین حساب با ربات را نشان می‌دهد. برای کاربران عمومی، آرشیو باید قبلاً با رضایت خودشان فعال شده باشد.</p></details>",
       "<h2>🔎 اطلاعات گروه و ابزارها</h2>",

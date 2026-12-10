@@ -7,7 +7,9 @@ const MAX_ARCHIVE_SEARCH_RESULTS = 6;
 const MAX_ARCHIVE_SEARCH_QUERY_CHARS = 80;
 import { buildDashboardWidgetHtml, buildDashboardFallbackHtml, buildGuideRichHtml, buildProfileRichHtml, buildStatsRichHtml, buildSearchRichHtml, buildGroupRichHtml, buildStickerRichHtml, buildAssistantRichHtml } from "./telegram_presentation.js";
 import { executeRegisteredTool, listRegisteredTools, ToolRegistryError, TOOL_REGISTRY_VERSION } from "./tool_registry.js";
-const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
+const TELEGRAM_LOOKUP_METHODS = new Set(["getMe", "getChat", "getChatMember", "getChatMemberCount", "getChatAdministrators", "getStickerSet", "getWebhookInfo", "setWebhook", "setMySettings", "setMyCommands", "setChatMenuButton", "sendWidget", "answerWidgetQuery", "answerCallbackQuery", "sendRichMessage", "sendRichMessageDraft", "getBusinessConnection", "sendMessage", "setBusinessAccountName", "setBusinessAccountBio", "readBusinessMessage", "sendSticker"]);
+const PUBLIC_WEBSITE_URL = "https://mrsiavasshirbot.github.io/MR_SIAVASH_AI/";
+const MAIN_MINI_APP_URL = "https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/app";
 const PUBLIC_BOT_COMMANDS = [
   { command: "start", description: "شروع گفت‌وگو با دستیار" },
   { command: "menu", description: "بازکردن داشبورد اصلی" },
@@ -17,6 +19,7 @@ const PUBLIC_BOT_COMMANDS = [
   { command: "search", description: "جست‌وجو در آرشیو خودت" },
   { command: "stop", description: "توقف پاسخ در حال تولید" },
   { command: "status", description: "بررسی آماده‌بودن سرویس" },
+  { command: "website", description: "بازکردن وب‌سایت رسمی" },
 ];
 const OWNER_ONLY_BOT_COMMANDS = [
   { command: "pairinfo", description: "شناسه جفت‌سازی امن EL_AI با HUB" },
@@ -618,6 +621,14 @@ async function registerTelegramCommandMenus(env, message, deps) {
       await callTelegramLookupApi(env, "setMyCommands", {
         scope: { type: "chat", chat_id: message.chatId },
         commands: OWNER_BOT_COMMANDS,
+      }, deps);
+      await callTelegramLookupApi(env, "setChatMenuButton", {
+        chat_id: message.chatId,
+        menu_button: {
+          type: "web_app",
+          text: "فضای شخصی",
+          web_app: { url: MAIN_MINI_APP_URL },
+        },
       }, deps);
     }
     return true;
@@ -3968,6 +3979,16 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
 
   const { command, args: commandArgs } = parseNativeCommand(message.text);
   const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+  if (command === "/website") {
+    await reply(
+      env,
+      message.chatId,
+      "وب‌سایت رسمی MR_SIAVASH_AI؛ مسیر یادگیری، پروژه‌ها و ابزارهای عمومی. این پیوند حساب تلگرام را به حساب سایت متصل نمی‌کند.",
+      deps,
+      { inline_keyboard: [[{ text: "بازکردن وب‌سایت رسمی", url: PUBLIC_WEBSITE_URL }]] },
+    );
+    return { status: "website_link_shown" };
+  }
   if (command === "/start") return sendDashboardWidget(env, message, deps);
   if (command === "/help" || command === "/guide") {
     const requestedPage = commandArgs[0] || "start";

@@ -1305,10 +1305,10 @@ test("native runtime handles owner /start directly and does not enqueue a legacy
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(d1.processedUpdates.get(53001).state, "done");
     assert.equal(d1.jobs.size, 0);
-    assert.deepEqual(telegramRequests.map(request => request.method), ["setMyCommands", "setMyCommands", "getWebhookInfo", "setMySettings", "sendWidget"]);
-    assert.equal(telegramRequests[4].payload.chat_id, 123456789);
-    assert.equal(telegramRequests[4].payload.allow_queries, true);
-    assert.match(telegramRequests[4].payload.html, /MR_SIAVASH_EL_AI/);
+    assert.deepEqual(telegramRequests.map(request => request.method), ["setMyCommands", "setMyCommands", "setChatMenuButton", "getWebhookInfo", "setMySettings", "sendWidget"]);
+    assert.equal(telegramRequests[5].payload.chat_id, 123456789);
+    assert.equal(telegramRequests[5].payload.allow_queries, true);
+    assert.match(telegramRequests[5].payload.html, /MR_SIAVASH_EL_AI/);
   });
 });
 
@@ -1454,10 +1454,10 @@ test("native runtime keeps /start available when the bridge secret is missing", 
     assert.equal(response.status, 200);
     assert.equal(d1.jobs.size, 0);
     assert.equal(d1.processedUpdates.get(53004).state, "done");
-    assert.deepEqual(telegramRequests.map(request => request.method), ["setMyCommands", "setMyCommands", "getWebhookInfo", "setMySettings", "sendWidget"]);
-    assert.equal(telegramRequests[4].payload.chat_id, 123456789);
-    assert.equal(telegramRequests[4].payload.allow_queries, true);
-    assert.match(telegramRequests[4].payload.html, /MR_SIAVASH_EL_AI/);
+    assert.deepEqual(telegramRequests.map(request => request.method), ["setMyCommands", "setMyCommands", "setChatMenuButton", "getWebhookInfo", "setMySettings", "sendWidget"]);
+    assert.equal(telegramRequests[5].payload.chat_id, 123456789);
+    assert.equal(telegramRequests[5].payload.allow_queries, true);
+    assert.match(telegramRequests[5].payload.html, /MR_SIAVASH_EL_AI/);
   });
 });
 
