@@ -661,6 +661,23 @@ test("private owner update is deduplicated, encrypted, leased, and delivered thr
     assert.equal(pulled.job.attempts, 1);
     assert.equal(db.jobs[0].state, "leased");
 
+    const invalidHubStatus = await worker.fetch(
+      await signedBridgeRequest(
+        "/bridge/pull",
+        {
+          hub_status: {
+            status: "authenticated",
+            scopes: ["tasks:read"],
+            checked_at: Math.floor(Date.now() / 1000),
+          },
+        },
+        "pull-invalid-status-nonce-0001",
+      ),
+      env,
+    );
+    assert.equal(invalidHubStatus.status, 400);
+    assert.equal(db.bridgeHubStatus.status, "authenticated");
+
     const completion = await worker.fetch(
       await signedBridgeRequest(
         "/bridge/complete",
