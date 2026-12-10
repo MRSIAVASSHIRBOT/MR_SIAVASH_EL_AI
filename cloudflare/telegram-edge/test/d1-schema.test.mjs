@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  assertBridgeHubStatusSchema,
   assertBridgeRuntimeStatusSchema,
   assertTelegramJobFileSchema,
   findQueueDatabaseBinding,
@@ -85,6 +86,28 @@ test("Bridge heartbeat schema gate fails closed when the table is missing or inc
   assert.throws(
     () => assertBridgeRuntimeStatusSchema([{ success: false, results: [] }]),
     /could not read bridge_runtime_status columns/,
+  );
+});
+
+test("Hub pairing status schema gate accepts the additive DB migration", () => {
+  assert.equal(
+    assertBridgeHubStatusSchema(queryResult(["id", "status", "scopes_json", "checked_at"])),
+    true,
+  );
+});
+
+test("Hub pairing status schema gate fails closed for missing or incomplete tables", () => {
+  assert.throws(
+    () => assertBridgeHubStatusSchema(queryResult([])),
+    /0007_bridge_hub_status/,
+  );
+  assert.throws(
+    () => assertBridgeHubStatusSchema(queryResult(["id", "status"])),
+    /scopes_json, checked_at/,
+  );
+  assert.throws(
+    () => assertBridgeHubStatusSchema([{ success: false, results: [] }]),
+    /could not read bridge_hub_status columns/,
   );
 });
 

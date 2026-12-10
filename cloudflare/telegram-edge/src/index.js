@@ -1628,12 +1628,47 @@ async function quarantineJob(env, jobId, leaseHash, expectedState, reason) {
   return Number(result.meta?.changes || 0) > 0;
 }
 
-async function bridgePull(env) {
+const BRIDGE_HUB_STATUSES = new Set([
+  "authenticated", "not_paired", "disabled", "unavailable", "scope_missing",
+]);
+const BRIDGE_HUB_SCOPES = new Set([
+  "status:read", "tools:read", "models:read", "tasks:read", "tasks:result",
+  "tasks:create", "tasks:cancel", "tasks:manage", "memory:search", "memory:write",
+  "context:assemble", "video:read", "video:write", "video:analyze", "video:render", "video:cancel",
+]);
+
+function validateBridgeHubStatus(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const keys = Object.keys(value).sort();
+  if (keys.join(",") !== "checked_at,scopes,status") return null;
+  if (typeof value.status !== "string" || !BRIDGE_HUB_STATUSES.has(value.status)) return null;
+  if (
+    !Array.isArray(value.scopes) ||
+    value.scopes.length > BRIDGE_HUB_SCOPES.size ||
+    value.scopes.some(scope => typeof scope !== "string" || !BRIDGE_HUB_SCOPES.has(scope)) ||
+    new Set(value.scopes).size !== value.scopes.length
+  ) return null;
+  if (value.status === "authenticated" && !value.scopes.includes("status:read")) return null;
+  if (value.status !== "authenticated" && value.scopes.length !== 0) return null;
+  if (!Number.isSafeInteger(value.checked_at) || value.checked_at < 1) return null;
+  if (value.checked_at > Math.floor(Date.now() / 1000) + 60) return null;
+  return { status: value.status, scopes: [...value.scopes].sort(), checked_at: value.checked_at };
+}
+
+async function bridgePull(env, hubStatus) {
   // A successful authenticated pull is the Local Bridge liveness signal.
   // It says nothing about whether the local Hub client is paired.
   await env.DB.prepare(
     "INSERT INTO bridge_runtime_status (id, last_seen_at) VALUES (1, unixepoch()) ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at",
   ).bind().run();
+
+  if (hubStatus) {
+    await env.DB.prepare(
+      "INSERT INTO bridge_hub_status (id, status, scopes_json, checked_at) VALUES (1, ?, ?, ?) " +
+      "ON CONFLICT(id) DO UPDATE SET status=excluded.status, scopes_json=excluded.scopes_json, checked_at=excluded.checked_at " +
+      "WHERE excluded.checked_at >= bridge_hub_status.checked_at",
+    ).bind(hubStatus.status, JSON.stringify(hubStatus.scopes), hubStatus.checked_at).run();
+  }
 
   // A job that reached "sending" may already have been delivered. Never replay it.
   await env.DB.prepare(
@@ -1858,7 +1893,12 @@ export default {
       if (!parsed.ok) return json({ error: "invalid_payload" }, parsed.status);
       try {
         if (!(await bridgeSignatureValid(request, parsed.bytes, env))) return json({ error: "unauthorized" }, 401);
-        if (url.pathname === "/bridge/pull") return json(await bridgePull(env));
+        if (url.pathname === "/bridge/pull") {
+          const hasHubStatus = Object.prototype.hasOwnProperty.call(parsed.value, "hub_status");
+          const hubStatus = hasHubStatus ? validateBridgeHubStatus(parsed.value.hub_status) : null;
+          if (hasHubStatus && !hubStatus) return json({ error: "invalid_hub_status" }, 400);
+          return json(await bridgePull(env, hubStatus));
+        }
         if (url.pathname === "/bridge/complete") return await bridgeComplete(env, parsed.value);
         if (url.pathname === "/bridge/download") return await bridgeDownload(env, request, parsed.value);
         if (url.pathname === "/bridge/deliver") return await bridgeDeliver(env, parsed.bytes);

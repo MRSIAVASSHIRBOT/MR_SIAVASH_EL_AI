@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 
 from el_ai.config import ConfigurationError, Settings
 from el_ai.capabilities import CAPABILITY_DOMAINS, format_capability_catalogue
-from el_ai.integrations.hub import HubClient, HubClientError
+from el_ai.integrations.hub import HubClient, HubClientError, HubNotPairedError
 from el_ai.iran.validation import is_valid_iranian_national_id
 from el_ai.integrations.identity import InstanceIdentityError, load_or_create_client_id
 from el_ai.integrations.conversation_keys import KeyringConversationKeyProvider
@@ -2616,10 +2616,50 @@ async def _run_cloudflare_bridge(settings: Settings) -> None:
                 LOGGER.warning("Stored Hub task-plan state is unavailable; task-plan automation is disabled")
                 task_plans = None
 
+    hub_status_cache: dict[str, object] = {"checked_monotonic": 0.0, "value": None}
+
+    async def read_hub_status() -> dict[str, object]:
+        """Return a cached, non-secret Hub pairing projection for the signed edge heartbeat."""
+        now_monotonic = time.monotonic()
+        cached = hub_status_cache.get("value")
+        checked_monotonic = hub_status_cache.get("checked_monotonic")
+        if isinstance(cached, dict) and isinstance(checked_monotonic, (int, float)) and now_monotonic - checked_monotonic < 30:
+            return cached
+
+        status = "disabled" if not settings.hub_integration_enabled else "unavailable"
+        scopes: list[str] = []
+        if hub is not None and len(settings.owner_ids) == 1:
+            try:
+                result = await hub.status(settings.owner_ids[0])
+                raw_scopes = result.get("scopes")
+                if (
+                    result.get("status") == "authenticated"
+                    and isinstance(raw_scopes, list)
+                    and all(isinstance(scope, str) for scope in raw_scopes)
+                    and len(raw_scopes) == len(set(raw_scopes))
+                    and "status:read" in raw_scopes
+                ):
+                    status = "authenticated"
+                    scopes = sorted(raw_scopes)
+                else:
+                    status = "unavailable"
+            except HubNotPairedError:
+                status = "not_paired"
+            except HubClientError as exc:
+                status = "scope_missing" if exc.status_code == 403 else "unavailable"
+            except Exception:  # noqa: BLE001 - status telemetry must not stop queue polling
+                status = "unavailable"
+
+        snapshot = {"status": status, "scopes": scopes, "checked_at": int(time.time())}
+        hub_status_cache["checked_monotonic"] = now_monotonic
+        hub_status_cache["value"] = snapshot
+        return snapshot
+
     bridge = TelegramBridgeClient(
         settings.telegram_bridge_url,
         settings.telegram_bridge_shared_secret,
         timeout_seconds=settings.telegram_bridge_timeout_seconds,
+        status_provider=read_hub_status,
     )
 
     async def handle_job(job: BridgeJob) -> str:

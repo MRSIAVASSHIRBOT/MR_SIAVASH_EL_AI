@@ -90,6 +90,7 @@ footer{text-align:center;color:#8392a5;font-size:10px;line-height:1.8;padding:18
 <section class="panel active" id="panel-overview">
   <div class="panel-head"><div><h2>خلاصه فضای شخصی</h2><p>اطلاعات فقط برای حساب مالک ربات نمایش داده می‌شود.</p></div></div>
   <div class="item" id="bridge-health"><div class="item-main">وضعیت Local Bridge در حال بررسی است…</div><div class="item-meta"><span>این وضعیت، اتصال HUB را تأیید نمی‌کند.</span></div></div>
+  <div class="item" id="hub-health"><div class="item-main">وضعیت HUB در حال بررسی است…</div><div class="item-meta"><span>مجوزهای دسترسی جداگانه نمایش داده می‌شوند.</span></div></div>
   <div class="items" id="recent-items"><div class="empty">برای دریافت اطلاعات، برنامه را از دکمهٔ Open App در تلگرام باز کن.</div></div>
   <p class="notice">کارها، یادداشت‌ها و یادآورهای این صفحه در فضای محلی EL_AI ذخیره می‌شوند و حافظه یا وظایف مشترک HUB نیستند.</p>
 </section>
@@ -139,7 +140,7 @@ footer{text-align:center;color:#8392a5;font-size:10px;line-height:1.8;padding:18
 "use strict";
 var tg=window.Telegram&&window.Telegram.WebApp;
 var initData=tg&&typeof tg.initData==="string"?tg.initData:"";
-var state={tasks:[],memories:[],reminders:[],commands:[],commandsLoaded:false,bridgeHealth:null};
+var state={tasks:[],memories:[],reminders:[],commands:[],commandsLoaded:false,bridgeHealth:null,hubPairing:null};
 var panels=["overview","tasks","memories","reminders","commands"];
 var toastTimer=null;
 var connection=document.getElementById("connection");
@@ -153,8 +154,8 @@ function renderTasks(){var root=document.getElementById("task-list");root.replac
 function renderMemories(){var root=document.getElementById("memory-list");root.replaceChildren();if(!state.memories.length){root.appendChild(makeEmpty("هنوز یادداشتی ذخیره نشده است."));return}state.memories.forEach(function(item){var card=element("article","item");card.appendChild(element("div","item-main",item.content));var meta=element("div","item-meta");meta.appendChild(element("span","","ثبت‌شده: "+localDate(item.created_at)));meta.appendChild(element("span","","رمزگذاری‌شده"));card.appendChild(meta);var actions=element("div","item-actions");var remove=element("button","secondary danger","حذف یادداشت");remove.type="button";remove.dataset.action="delete-memory";remove.dataset.id=item.id;actions.appendChild(remove);card.appendChild(actions);root.appendChild(card)})}
 function renderReminders(){var root=document.getElementById("reminder-list");root.replaceChildren();if(!state.reminders.length){root.appendChild(makeEmpty("یادآور فعالی وجود ندارد."));return}state.reminders.forEach(function(item){var card=element("article","item");card.appendChild(element("div","item-main",item.content));var meta=element("div","item-meta");meta.appendChild(element("span","","زمان: "+localDate(item.due_at)));meta.appendChild(element("span","","فعال"));card.appendChild(meta);var actions=element("div","item-actions");var cancel=element("button","secondary danger","لغو یادآور");cancel.type="button";cancel.dataset.action="cancel-reminder";cancel.dataset.id=item.id;actions.appendChild(cancel);card.appendChild(actions);root.appendChild(card)})}
 function renderOverview(){var root=document.getElementById("recent-items");root.replaceChildren();var latest=[];state.tasks.slice(0,3).forEach(function(item){latest.push({kind:"کار",text:item.title,at:item.created_at})});state.memories.slice(0,2).forEach(function(item){latest.push({kind:"یادداشت",text:item.content,at:item.created_at})});state.reminders.slice(0,2).forEach(function(item){latest.push({kind:"یادآور",text:item.content,at:item.due_at})});latest.sort(function(a,b){return b.at-a.at});if(!latest.length){root.appendChild(makeEmpty("هنوز داده‌ای ثبت نشده است. از بخش‌های کارها، یادداشت‌ها یا یادآورها شروع کن."));return}latest.slice(0,6).forEach(function(item){var card=element("article","item");card.appendChild(element("div","item-main",item.text));var meta=element("div","item-meta");meta.appendChild(element("span","",item.kind));meta.appendChild(element("span","",localDate(item.at)));card.appendChild(meta);root.appendChild(card)})}
-function renderBridgeHealth(){var root=document.getElementById("bridge-health");if(!root)return;root.replaceChildren();var health=state.bridgeHealth;if(!health){root.appendChild(element("div","item-main","وضعیت Local Bridge دریافت نشد."));root.appendChild(element("div","item-meta","اتصال HUB هنوز تأیید نشده است."));return}var online=health.online===true;root.appendChild(element("div","item-main",online?"Local Bridge: فعال":"Local Bridge: غیرفعال"));var detail=health.last_seen_at? "آخرین ارتباط موفق: "+localDate(health.last_seen_at):"هنوز ارتباط موفقی ثبت نشده است.";root.appendChild(element("div","item-meta",detail));var note=element("div","command-description","این فقط زنده‌بودن Bridge محلی را نشان می‌دهد؛ جفت‌سازی و مجوزهای HUB جداگانه بررسی می‌شوند.");root.appendChild(note)}
-async function refreshBridgeHealth(){var data=await api("/mini-app/api/connection","GET");state.bridgeHealth=data.local_bridge||null;renderBridgeHealth()}
+function renderBridgeHealth(){var root=document.getElementById("bridge-health");if(root){root.replaceChildren();var health=state.bridgeHealth;if(!health){root.appendChild(element("div","item-main","وضعیت Local Bridge دریافت نشد."))}else{var online=health.online===true;root.appendChild(element("div","item-main",online?"Local Bridge: فعال":"Local Bridge: غیرفعال"));var detail=health.last_seen_at?"آخرین ارتباط موفق: "+localDate(health.last_seen_at):"هنوز ارتباط موفقی ثبت نشده است.";root.appendChild(element("div","item-meta",detail))}}var hubRoot=document.getElementById("hub-health");if(!hubRoot)return;hubRoot.replaceChildren();var hub=state.hubPairing;if(!hub){hubRoot.appendChild(element("div","item-main","وضعیت اتصال HUB دریافت نشد."));return}var labels={authenticated:"HUB: جفت‌شده و احراز هویت‌شده",not_paired:"HUB: این نصب هنوز جفت‌سازی نشده است",disabled:"HUB: اتصال در تنظیمات EL_AI غیرفعال است",unavailable:"HUB: فعلاً در دسترس نیست",scope_missing:"HUB: مجوز خواندن وضعیت در دسترس نیست",stale:"HUB: اطلاعات وضعیت قدیمی است",unknown:"HUB: هنوز گزارشی دریافت نشده است"};hubRoot.appendChild(element("div","item-main",labels[hub.status]||labels.unknown));if(hub.checked_at)hubRoot.appendChild(element("div","item-meta","آخرین بررسی HUB: "+localDate(hub.checked_at)));if(Array.isArray(hub.scopes)&&hub.scopes.length){hubRoot.appendChild(element("div","item-meta","مجوزهای ثبت‌شده: "+hub.scopes.join("، "))) }hubRoot.appendChild(element("div","command-description","این اطلاعات فقط وضعیت را نمایش می‌دهد؛ هر درخواست همچنان در خود HUB با مجوزهای همان عملیات بررسی می‌شود."))}
+async function refreshBridgeHealth(){var data=await api("/mini-app/api/connection","GET");state.bridgeHealth=data.local_bridge||null;state.hubPairing=data.hub_pairing||null;renderBridgeHealth()}
 function renderCommands(){var root=document.getElementById("command-list");var query=document.getElementById("command-search").value.trim().toLocaleLowerCase();root.replaceChildren();var filtered=state.commands.filter(function(item){return ("/"+item.command+" "+item.description).toLocaleLowerCase().includes(query)});document.getElementById("commands-count").textContent=filtered.length+" از "+state.commands.length+" فرمان";if(!filtered.length){root.appendChild(makeEmpty(query?"فرمانی با این جست‌وجو پیدا نشد.":"فهرست فرمانی در دسترس نیست."));return}filtered.forEach(function(item){var card=element("article","command-card");var top=element("div","command-top");top.appendChild(element("code","command-name","/"+item.command));top.appendChild(element("span","command-scope",item.scope==="public"?"عمومی":"مالک"));card.appendChild(top);card.appendChild(element("div","command-description",item.description));var actions=element("div","command-actions");var copy=element("button","secondary","کپی فرمان");copy.type="button";copy.dataset.action="copy-command";copy.dataset.command=item.command;actions.appendChild(copy);card.appendChild(actions);root.appendChild(card)})}
 async function refreshCommands(){var data=await api("/mini-app/api/commands","GET");state.commands=(data.publicCommands||[]).map(function(item){return Object.assign({scope:"public"},item)}).concat((data.ownerCommands||[]).map(function(item){return Object.assign({scope:"owner"},item)}));state.commandsLoaded=true;renderCommands()}
 function render(){document.getElementById("task-count").textContent=String(state.tasks.length);document.getElementById("memory-count").textContent=String(state.memories.length);document.getElementById("reminder-count").textContent=String(state.reminders.length);renderTasks();renderMemories();renderReminders();renderOverview()}
@@ -312,11 +313,24 @@ export async function handleMiniAppApi(request, env, url = new URL(request.url))
     if (path === "/mini-app/api/connection") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
       if (!env?.DB || typeof env.DB.prepare !== "function") return json({ error: "bridge_status_unavailable" }, 503);
-      const row = await env.DB.prepare(
-        "SELECT last_seen_at FROM bridge_runtime_status WHERE id = 1",
-      ).first();
+      const [row, hubRow] = await Promise.all([
+        env.DB.prepare("SELECT last_seen_at FROM bridge_runtime_status WHERE id = 1").first(),
+        env.DB.prepare("SELECT status, scopes_json, checked_at FROM bridge_hub_status WHERE id = 1").first(),
+      ]);
       const lastSeen = Number.isSafeInteger(Number(row?.last_seen_at)) ? Number(row.last_seen_at) : null;
       const age = lastSeen === null ? null : Math.max(0, Math.floor(Date.now() / 1000) - lastSeen);
+      const checkedAt = Number.isSafeInteger(Number(hubRow?.checked_at)) ? Number(hubRow.checked_at) : null;
+      const hubAge = checkedAt === null ? null : Math.max(0, Math.floor(Date.now() / 1000) - checkedAt);
+      let scopes = [];
+      try {
+        const parsedScopes = JSON.parse(hubRow?.scopes_json || "[]");
+        if (Array.isArray(parsedScopes) && parsedScopes.length <= 16 && parsedScopes.every(scope => typeof scope === "string" && /^[a-z]+:[a-z]+$/.test(scope))) {
+          scopes = [...new Set(parsedScopes)].sort();
+        }
+      } catch { /* malformed status metadata is displayed without scopes */ }
+      let hubStatus = typeof hubRow?.status === "string" ? hubRow.status : "unknown";
+      if (!["authenticated", "not_paired", "disabled", "unavailable", "scope_missing"].includes(hubStatus)) hubStatus = "unknown";
+      if (hubAge !== null && hubAge > 90 && hubStatus !== "disabled") hubStatus = "stale";
       return json({
         ok: true,
         local_bridge: {
@@ -324,7 +338,12 @@ export async function handleMiniAppApi(request, env, url = new URL(request.url))
           last_seen_at: lastSeen,
           age_seconds: age,
         },
-        hub_pairing: "not_verified",
+        hub_pairing: {
+          status: hubStatus,
+          scopes: hubStatus === "authenticated" || hubStatus === "stale" ? scopes : [],
+          checked_at: checkedAt,
+          age_seconds: hubAge,
+        },
       });
     }
     requireNativeDatabase(env);

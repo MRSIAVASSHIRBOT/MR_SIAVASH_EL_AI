@@ -1,4 +1,4 @@
-import { assertBridgeRuntimeStatusSchema, assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
+import { assertBridgeHubStatusSchema, assertBridgeRuntimeStatusSchema, assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
 import { getUploadedVersionWithRetry } from "./deploy-retry.mjs";
 import { assertNativeBusinessTable, assertNativeCoreSchema, findNativeDatabaseBinding } from "./native-business-schema.mjs";
 import { spawnSync } from "node:child_process";
@@ -122,6 +122,32 @@ const bridgeRuntimeSchema = await api(
 );
 assertBridgeRuntimeStatusSchema(bridgeRuntimeSchema);
 console.log("Local Bridge runtime heartbeat migration applied and verified on DB.");
+
+const hubStatusMigrationSql = readFileSync(
+  resolve("migrations/0007_bridge_hub_status.sql"),
+  "utf8",
+);
+if (!hubStatusMigrationSql.trim()) {
+  throw new Error("Hub pairing status migration is empty; deployment stopped safely.");
+}
+const hubStatusMigrationResult = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${queueDatabaseId}/query`,
+  { sql: hubStatusMigrationSql },
+);
+if (
+  !Array.isArray(hubStatusMigrationResult) ||
+  hubStatusMigrationResult.some((statement) => statement?.success !== true)
+) {
+  throw new Error("Hub pairing status migration did not complete successfully; Worker deployment stopped safely.");
+}
+const hubStatusSchema = await api(
+  "POST",
+  `/accounts/${accountId}/d1/database/${queueDatabaseId}/query`,
+  { sql: "PRAGMA table_info(bridge_hub_status)" },
+);
+assertBridgeHubStatusSchema(hubStatusSchema);
+console.log("Non-secret Hub pairing status migration applied and verified on DB.");
 
 // Native Business schema belongs only to NATIVE_DB. Never run this additive
 // migration against DB, which remains the independent legacy file-bridge store.

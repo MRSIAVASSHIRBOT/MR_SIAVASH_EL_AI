@@ -141,3 +141,12 @@ The versioned Worker now requires the non-secret `TELEGRAM_WEBHOOK_URL` environm
 The Cloudflare live Worker settings read on 2026-11-22 did not contain a `TELEGRAM_WEBHOOK_URL` binding. The currently deployed version still uses its existing source and remains unchanged. Before a future production release of this branch, add the plain-text variable to the production Worker configuration with its current production endpoint (`https://mr-siavash-el-ir-bot.mrsiavashirbot.workers.dev/telegram/webhook`) and verify the configuration read-back. Do not put this URL in a secret binding; do not deploy before this compatibility step.
 
 The development sample sets a separate `mr-siavash-el-ai-edge-dev` URL, uses its own D1 database name, and intentionally omits Cron Triggers. No development Worker or D1 database has been created by this source/configuration change.
+
+
+## Hub pairing status projection — 2026-12-11
+
+The Mini App connection view now separates Local Bridge transport liveness from the local EL_AI installation's Hub pairing state. On each signed `/bridge/pull`, the local Python consumer sends a cached (30-second refresh interval) projection obtained from the Hub's authenticated `GET /integrations/telegram/status` endpoint. Only a fixed status enum, the allowlisted scope names, and a Unix check timestamp are transmitted. Cloudflare D1 stores this projection in `bridge_hub_status`; the access and refresh credentials remain in the EL_AI OS credential vault.
+
+The Worker validates the exact metadata shape and scope allowlist, and the Mini App marks the projection stale after 90 seconds. This is display-only telemetry, not an authorization assertion: every Hub API operation still performs Hub-side scope and owner checks. The Worker does not call the local Hub, open a tunnel, or receive Hub credentials.
+
+Production acceptance still requires the owner to run the local EL_AI Bridge consumer and verify the Mini App shows the expected Hub state. The Worker deployment alone cannot prove that the local machine is running or paired.

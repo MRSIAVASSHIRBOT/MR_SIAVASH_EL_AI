@@ -10,6 +10,7 @@ import re
 import secrets
 import struct
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -23,6 +24,33 @@ _MAX_BRIDGE_FILE_BYTES = 20_000_000
 _MAX_BRIDGE_FRAME_HEADER_BYTES = 16 * 1024
 _NONCE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{20,80}$")
 _LEASE_PATTERN = re.compile(r"^[a-f0-9]{64}$")
+_HUB_STATUS_VALUES = frozenset({"authenticated", "not_paired", "disabled", "unavailable", "scope_missing"})
+_HUB_SCOPES = frozenset({
+    "status:read", "tools:read", "models:read", "tasks:read", "tasks:result",
+    "tasks:create", "tasks:cancel", "tasks:manage", "memory:search", "memory:write",
+    "context:assemble", "video:read", "video:write", "video:analyze", "video:render", "video:cancel",
+})
+
+
+def _validated_hub_status(value: object) -> dict[str, object]:
+    if not isinstance(value, dict) or set(value) != {"status", "scopes", "checked_at"}:
+        raise TelegramBridgeError("Hub status metadata is invalid")
+    status = value.get("status")
+    scopes = value.get("scopes")
+    checked_at = value.get("checked_at")
+    if not isinstance(status, str) or status not in _HUB_STATUS_VALUES:
+        raise TelegramBridgeError("Hub status metadata is invalid")
+    if (
+        not isinstance(scopes, list) or len(scopes) > len(_HUB_SCOPES)
+        or any(not isinstance(scope, str) or scope not in _HUB_SCOPES for scope in scopes)
+        or len(set(scopes)) != len(scopes)
+        or (status == "authenticated" and "status:read" not in scopes)
+        or (status != "authenticated" and scopes)
+    ):
+        raise TelegramBridgeError("Hub status metadata is invalid")
+    if type(checked_at) is not int or checked_at < 1:
+        raise TelegramBridgeError("Hub status metadata is invalid")
+    return {"status": status, "scopes": sorted(scopes), "checked_at": checked_at}
 
 
 class TelegramBridgeError(RuntimeError):
@@ -94,6 +122,7 @@ class TelegramBridgeClient:
         *,
         timeout_seconds: float = 8.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        status_provider: Callable[[], Awaitable[dict[str, object]]] | None = None,
     ) -> None:
         parsed = urlsplit(base_url)
         is_loopback = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
@@ -118,6 +147,9 @@ class TelegramBridgeClient:
         ):
             raise ValueError("Bridge timeout must be between 3 and 30 seconds")
 
+        if status_provider is not None and not callable(status_provider):
+            raise ValueError("Bridge status provider must be callable")
+        self._status_provider = status_provider
         self._secret = shared_secret.encode("utf-8")
         self._client = httpx.AsyncClient(
             base_url=base_url.rstrip("/") + "/",
@@ -273,7 +305,18 @@ class TelegramBridgeClient:
 
     async def pull(self) -> BridgeJob | None:
         """Claim one job; return None when the durable queue is empty."""
-        result = await self._post("/bridge/pull", {})
+        payload: dict[str, object] = {}
+        if self._status_provider is not None:
+            try:
+                payload["hub_status"] = _validated_hub_status(await self._status_provider())
+            except TelegramBridgeError:
+                raise
+            except Exception:
+                # Hub status must never prevent the independent Telegram queue from being consumed.
+                payload["hub_status"] = {
+                    "status": "unavailable", "scopes": [], "checked_at": int(time.time())
+                }
+        result = await self._post("/bridge/pull", payload)
         if set(result) != {"job"}:
             raise TelegramBridgeError("Telegram bridge returned an invalid pull response")
         return self._parse_job(result["job"])

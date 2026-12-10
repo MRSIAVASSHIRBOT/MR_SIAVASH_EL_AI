@@ -21,6 +21,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
         "0004_telegram_audio_choices.sql",
         "0005_telegram_audio_transcriptions.sql",
         "0006_bridge_runtime_status.sql",
+        "0007_bridge_hub_status.sql",
     ]
 
     with sqlite3.connect(":memory:") as database:
@@ -42,6 +43,7 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
             "telegram_audio_choices",
             "telegram_audio_transcriptions",
             "bridge_runtime_status",
+            "bridge_hub_status",
         }
 
         indexes = {
@@ -72,6 +74,22 @@ def test_initial_edge_migration_creates_application_schema_and_enforces_constrai
         assert database.execute(
             "SELECT last_seen_at FROM bridge_runtime_status WHERE id=1"
         ).fetchone() == (123,)
+
+        hub_status_columns = {
+            row[1] for row in database.execute("PRAGMA table_info(bridge_hub_status)")
+        }
+        assert hub_status_columns == {"id", "status", "scopes_json", "checked_at"}
+        database.execute(
+            "INSERT INTO bridge_hub_status (id, status, scopes_json, checked_at) VALUES (1, ?, ?, ?)",
+            ("authenticated", '["status:read","tasks:read"]', 456),
+        )
+        assert database.execute(
+            "SELECT status, scopes_json, checked_at FROM bridge_hub_status WHERE id=1"
+        ).fetchone() == ("authenticated", '["status:read","tasks:read"]', 456)
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute(
+                "UPDATE bridge_hub_status SET status='forged' WHERE id=1"
+            )
 
         job_columns = {
             row[1] for row in database.execute("PRAGMA table_info(telegram_jobs)")

@@ -81,11 +81,15 @@ class MiniAppD1 {
 function createEnv() {
   const DB = {
     lastSeenAt: null,
+    hubStatus: null,
     prepare(sql) {
       return {
         async first() {
           if (sql.includes("FROM bridge_runtime_status")) {
             return DB.lastSeenAt === null ? null : { last_seen_at: DB.lastSeenAt };
+          }
+          if (sql.includes("FROM bridge_hub_status")) {
+            return DB.hubStatus;
           }
           throw new Error("unexpected bridge status query: " + sql);
         },
@@ -158,14 +162,27 @@ test("reports Local Bridge liveness without claiming HUB pairing", async () => {
   let body = await response.json();
   assert.equal(body.local_bridge.online, false);
   assert.equal(body.local_bridge.last_seen_at, null);
-  assert.equal(body.hub_pairing, "not_verified");
+  assert.equal(body.hub_pairing.status, "unknown");
+  assert.deepEqual(body.hub_pairing.scopes, []);
 
   env.DB.lastSeenAt = Math.floor(Date.now() / 1000) - 5;
+  env.DB.hubStatus = {
+    status: "authenticated",
+    scopes_json: JSON.stringify(["status:read", "tasks:read"]),
+    checked_at: Math.floor(Date.now() / 1000) - 3,
+  };
   response = await call(env, "/mini-app/api/connection");
   body = await response.json();
   assert.equal(body.local_bridge.online, true);
   assert.ok(body.local_bridge.age_seconds <= 45);
-  assert.equal(body.hub_pairing, "not_verified");
+  assert.equal(body.hub_pairing.status, "authenticated");
+  assert.deepEqual(body.hub_pairing.scopes, ["status:read", "tasks:read"]);
+
+  env.DB.hubStatus.checked_at = Math.floor(Date.now() / 1000) - 120;
+  response = await call(env, "/mini-app/api/connection");
+  body = await response.json();
+  assert.equal(body.hub_pairing.status, "stale");
+  assert.deepEqual(body.hub_pairing.scopes, ["status:read", "tasks:read"]);
 
   env.DB.lastSeenAt = Math.floor(Date.now() / 1000) - 60;
   response = await call(env, "/mini-app/api/connection");
