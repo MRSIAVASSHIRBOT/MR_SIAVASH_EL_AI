@@ -843,6 +843,12 @@ test("Business emergency pause disables every automation without deleting connec
     auto_read_enabled: 1,
     updated_at: 100,
   };
+  db.autonomyPreferences = {
+    owner_scope: "owner",
+    autonomy_level: "all",
+    style_learning_enabled: 1,
+    updated_at: 100,
+  };
   db.connections.set("business-connection-1", {
     connection_id: "business-connection-1",
     business_user_id: OWNER_ID,
@@ -874,6 +880,8 @@ test("Business emergency pause disables every automation without deleting connec
   assert.equal(db.preferences.enabled, 0);
   assert.equal(db.preferences.ai_suggestions_enabled, 0);
   assert.equal(db.preferences.auto_read_enabled, 0);
+  assert.equal(db.autonomyPreferences.autonomy_level, "off");
+  assert.equal(db.autonomyPreferences.style_learning_enabled, 1);
   assert.equal(db.preferences.reply_ciphertext, "encrypted-away-message");
   assert.equal(db.connections.size, 1);
   assert.equal(db.quickReplies.size, 1);
