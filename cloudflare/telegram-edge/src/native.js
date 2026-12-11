@@ -63,6 +63,7 @@ export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "jsoncheck", description: "اعتبارسنجی ساختار JSON" },
   { command: "poll", description: "ساخت نظرسنجی خصوصی" },
   { command: "quiz", description: "ساخت آزمون کوتاه" },
+  { command: "self", description: "مرکز یکپارچه Telegram Self" },
   { command: "biz", description: "مرکز کنترل اختیاری Telegram Business" },
   { command: "bizpause", description: "توقف اضطراری خودکارسازی Business" },
   { command: "bizassist", description: "پیشنهاد پاسخ با تأیید مالک" },
@@ -4434,6 +4435,65 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
 }
 
 
+async function handleNativeSelfCenterCommand(env, message, deps = {}) {
+  if (!message.isOwner || String(message.chatId) !== String(message.userId)) {
+    await reply(env, message.chatId, "مرکز Self فقط در گفت‌وگوی خصوصی مالک در دسترس است.", deps);
+    return { status: "owner_only" };
+  }
+
+  if (!env.NATIVE_DB || typeof env.NATIVE_DB.prepare !== "function") {
+    await reply(env, message.chatId, "ذخیره‌سازی وضعیت Self در دسترس نیست؛ هیچ تنظیمی تغییر نکرد.", deps);
+    return { status: "self_storage_unavailable" };
+  }
+
+  const [connections, businessPreferences, autonomy] = await Promise.all([
+    listNativeBusinessConnections(env),
+    readNativeBusinessPreferences(env),
+    readBusinessAutonomyPreferences(env),
+  ]);
+  const activeConnections = connections.filter(row => row.is_enabled === 1).length;
+  const autonomyLevel = ["off", "draft", "allowlist", "all"].includes(autonomy.autonomy_level)
+    ? autonomy.autonomy_level
+    : "off";
+  const levelLabels = {
+    off: "خاموش",
+    draft: "پیش‌نویس با تأیید مالک",
+    allowlist: "ارسال خودکار فقط برای مخاطبان مجاز",
+    all: "ارسال خودکار برای همه به‌جز مخاطبان مسدود",
+  };
+  const aiSuggestions = businessPreferences?.ai_suggestions_enabled === 1 ? "روشن" : "خاموش";
+  const autoRead = businessPreferences?.auto_read_enabled === 1 ? "روشن" : "خاموش";
+  const awayReply = businessPreferences?.enabled === 1 ? "روشن" : "خاموش";
+
+  const lines = [
+    "مرکز یکپارچه Telegram Self",
+    "",
+    "۱) Telegram Business",
+    "اتصال‌های ثبت‌شده: " + connections.length,
+    "اتصال‌های فعال در آخرین وضعیت ثبت‌شده: " + activeConnections,
+    "سطح پاسخ‌گویی هوشمند: " + levelLabels[autonomyLevel],
+    "پیشنهاد پاسخ با تأیید مالک: " + aiSuggestions,
+    "خواندن خودکار پیام‌ها: " + autoRead,
+    "پاسخ‌گوی زمان عدم حضور: " + awayReply,
+    "",
+    "۲) حساب شخصی تلگرام (Owner Account)",
+    "وضعیت: هنوز پیاده‌سازی و جفت‌سازی نشده؛ در این نسخه هیچ نشست MTProto ذخیره یا اجرا نمی‌شود.",
+    "مسیر طراحی‌شده: اجرای محلی روی دستگاه مالک از طریق EL_AGENT؛ نه در Cloudflare و نه در D1.",
+    "",
+    "۳) فرمان‌های کنترل",
+    "/biz — پنل Business",
+    "/bizstatus — وضعیت اتصال و مجوزها",
+    "/bizautonomy off|draft|allowlist|all — سطح استقلال",
+    "/bizpause — توقف اضطراری همه خودکارسازی‌های Business",
+    "/bizreport — گزارش تجمیعی هفت‌روزه",
+    "",
+    "این صفحه فقط وضعیت را می‌خواند و هیچ تنظیم یا مجوزی را تغییر نمی‌دهد.",
+  ];
+  await reply(env, message.chatId, lines.join("\n"), deps);
+  return { status: "self_center_shown", activeConnections, autonomyLevel };
+}
+
+
 export async function handleNativeTelegramUpdate(env, update, deps = {}) {
   if (update?.widget_query) return handleNativeWidgetQuery(env, update, deps);
   const inlineQuery = authorizeNativeInlineQuery(update);
@@ -4498,6 +4558,7 @@ export async function handleNativeTelegramUpdate(env, update, deps = {}) {
     await reply(env, message.chatId, "این فرمان فقط برای مالک ربات و فضای خصوصی او فعال است؛ ابزارهای عمومی را با /menu ببین.", deps);
     return { status: "owner_only" };
   }
+  if (command === "/self") return handleNativeSelfCenterCommand(env, message, deps);
   if (command === "/biz") return handleNativeBusinessPanel(env, message, deps, nowMs);
   if (command === "/bizpause") return handleNativeBusinessPauseCommand(env, message, deps, nowMs);
   if (command === "/bizassist") return handleNativeBusinessAssistCommand(env, message, deps, nowMs);
