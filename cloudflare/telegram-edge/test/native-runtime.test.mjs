@@ -1362,13 +1362,13 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "task", "tasks", "done", "memory", "memories", "forget",
     "remind", "reminders", "cancelremind",
     "model", "session", "persona", "intent", "translate", "summarize", "research",
-    "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz", "self",
+    "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
     "bizreadmode", "bizafk", "bizbio", "bizname",
     "bizautonomy", "bizstyle", "bizcontacts", "bizreport", "bizcontact", "bizforget",
     "queue", "winstatus", "wintasks",
   ]);
-  for (const command of ["self", "biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
+  for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
     assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "Business command must not appear in public menu");
   }
