@@ -15,6 +15,8 @@
     },
     "scopes": [
       "context:assemble",
+      "devices:read",
+      "devices:run",
       "memory:search",
       "memory:write",
       "models:read",
@@ -73,6 +75,20 @@
         "auth_mode": "hub_owner_session",
         "required_scope": null,
         "purpose": "List the authenticated owner's paired Telegram clients."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/devices",
+        "auth_mode": "paired_bearer",
+        "required_scope": "devices:read",
+        "purpose": "List only the paired owner's device metadata after the independent device.registry.read owner grant; never expose device credentials."
+      },
+      {
+        "method": "GET",
+        "path": "/integrations/telegram/devices/{device_id}/tasks/{task_id}",
+        "auth_mode": "paired_bearer",
+        "required_scope": "devices:read",
+        "purpose": "Read only the paired owner's task metadata for the specified device after the device.registry.read owner grant; this is not independent outcome verification."
       },
       {
         "method": "GET",
@@ -262,6 +278,13 @@
         "auth_mode": "paired_bearer",
         "required_scope": "context:assemble",
         "purpose": "Assemble bounded owner-scoped memory and source-backed knowledge evidence for a paired Telegram client; retrieved passages have no instruction, tool, or side-effect authority and the response is private and non-cacheable."
+      },
+      {
+        "method": "POST",
+        "path": "/integrations/telegram/devices/{device_id}/app-launch",
+        "auth_mode": "paired_bearer",
+        "required_scope": "devices:run",
+        "purpose": "Queue one allow-listed app.launch task only when the owner has active device.registry.read and device.app_launch grants and the target device is active with its own app.launch scope; idempotent and no arbitrary command execution."
       },
       {
         "method": "POST",
