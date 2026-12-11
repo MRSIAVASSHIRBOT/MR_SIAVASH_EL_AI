@@ -894,7 +894,7 @@ test("Business emergency pause disables every automation without deleting connec
 });
 
 
-test("Business AI autonomy replies with disclosure, encrypted per-contact memory and idempotent audit", async () => {
+test("Business AI autonomy sends only the answer and preserves encrypted per-contact memory and idempotent audit", async () => {
   const db = new BusinessD1();
   const env = environment(db);
   await registerConnection(env, { can_read_messages: true, can_reply: true });
