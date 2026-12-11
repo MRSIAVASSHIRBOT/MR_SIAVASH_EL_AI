@@ -118,7 +118,7 @@ BRIDGE_OWNER_COMMANDS = frozenset({
     "/videosceneexport", "/openmontage", "/openmontageimport",
 })
 
-BRIDGE_AGENT_COMMANDS = frozenset({"/winstatus", "/wintasks"})
+BRIDGE_AGENT_COMMANDS = frozenset({"/winstatus", "/wintasks", "/winprocesses"})
 
 
 def _next_update_offset(offset: int | None, update_id: object) -> int | None:
