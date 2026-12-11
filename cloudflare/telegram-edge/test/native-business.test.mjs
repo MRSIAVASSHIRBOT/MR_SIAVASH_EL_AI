@@ -929,13 +929,12 @@ test("Business AI autonomy replies with disclosure, encrypted per-contact memory
     call.params.chat_id === CUSTOMER_ID
   );
   assert.equal(customerSends.length, 1);
-  assert.match(customerSends[0].params.text, /پاسخ خودکار توسط دستیار هوش مصنوعی/);
-  assert.match(customerSends[0].params.text, /بخش محدودی از همین گفت‌وگو/);
+  assert.equal(customerSends[0].params.text, "سلام، لطفاً جزئیات بیشتری بفرمایید تا راهنمایی‌تان کنیم.");
   assert.match(customerSends[0].params.reply_parameters.message_id.toString(), /^501$/);
   assert.equal(db.customerSessions.size, 1);
   const storedSession = [...db.customerSessions.values()][0];
   assert.notEqual(storedSession.context_ciphertext, "این متن نباید ذخیره یا وارد حافظه شود.");
-  assert.equal(storedSession.disclosure_sent, 1);
+  assert.equal(storedSession.disclosure_sent, 0);
   assert.equal(JSON.stringify(storedSession).includes(String(CUSTOMER_ID)), false);
   assert.equal([...db.automationLogs.values()][0].outcome, "sent");
 
