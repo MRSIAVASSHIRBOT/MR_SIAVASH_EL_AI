@@ -157,7 +157,7 @@ def test_process_inventory_calls_only_authenticated_bounded_read_endpoint():
 @pytest.mark.parametrize("record", [
     {"pid": True, "name": "notepad.exe", "memory_rss_bytes": 1},
     {"pid": 0, "name": "notepad.exe", "memory_rss_bytes": 1},
-    {"pid": 42, "name": "bad\\nname", "memory_rss_bytes": 1},
+    {"pid": 42, "name": "bad\nname", "memory_rss_bytes": 1},
     {"pid": 42, "name": "notepad.exe", "memory_rss_bytes": True},
     {"pid": 42, "name": "notepad.exe", "memory_rss_bytes": -1},
 ])
