@@ -156,6 +156,10 @@ function businessAutonomyFailureCode(error) {
   const message = typeof error?.message === "string" ? error.message : "";
   if (/workers_ai_not_configured/i.test(message)) return "workers_ai_not_configured";
   if (/rate.?limit|capacity|quota|overload/i.test(message)) return "workers_ai_capacity_or_rate_limit";
+  const httpStatus = Number(error?.status ?? error?.statusCode ?? error?.httpStatus);
+  if (/workers.?ai|inference|model|generation/i.test(message) && Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) {
+    return "workers_ai_http_" + httpStatus;
+  }
   if (/workers.?ai|inference|model|generation/i.test(message)) return "workers_ai_request_failed";
   if (/sqlite|d1|database|storage/i.test(message)) return "business_storage_failed";
   if (/encrypt|decrypt|crypto/i.test(message)) return "business_encryption_failed";
