@@ -41,6 +41,8 @@ ALLOWED_TELEGRAM_SCOPES = frozenset({
     "video:analyze",
     "video:render",
     "video:cancel",
+    "devices:read",
+    "devices:run",
 })
 
 
@@ -55,6 +57,7 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/status",
     "/integrations/telegram/tools",
     "/integrations/telegram/models",
+    "/integrations/telegram/devices",
     "/integrations/telegram/agent/plan-preview",
     "/integrations/telegram/agent/work-orders/analyze",
     "/integrations/telegram/agent/plans",
@@ -203,6 +206,27 @@ class HubClient:
                 "cancel", "events", "result"
             }:
                 return f"{task_prefix}{{task_id}}/{suffix[1]}"
+        device_prefix = "/integrations/telegram/devices/"
+        if path_only.startswith(device_prefix):
+            suffix = path_only[len(device_prefix):].split("/")
+            if len(suffix) == 2 and suffix[0] and suffix[1] == "app-launch":
+                try:
+                    UUID(suffix[0])
+                except ValueError:
+                    return "unknown"
+                return f"{device_prefix}{{device_id}}/app-launch"
+            if (
+                len(suffix) == 3
+                and suffix[0]
+                and suffix[1] == "tasks"
+                and suffix[2]
+            ):
+                try:
+                    UUID(suffix[0])
+                    UUID(suffix[2])
+                except ValueError:
+                    return "unknown"
+                return f"{device_prefix}{{device_id}}/tasks/{{task_id}}"
         return "unknown"
 
     @staticmethod
@@ -785,6 +809,50 @@ class HubClient:
         """Read configured model/provider descriptors through the models:read scope."""
         return await self._authorized(
             "GET", "/integrations/telegram/models", telegram_user_id
+        )
+
+    async def list_devices(self, telegram_user_id: int) -> dict[str, object]:
+        """Read only the owner's device metadata through the separately scoped Hub API."""
+        return await self._authorized(
+            "GET", "/integrations/telegram/devices", telegram_user_id
+        )
+
+    async def submit_device_app_launch(
+        self,
+        telegram_user_id: int,
+        device_id: str,
+        app: str,
+        idempotency_key: str,
+    ) -> dict[str, object]:
+        """Queue one supported device app launch; the device remains execution authority."""
+        try:
+            canonical_device_id = str(UUID(device_id))
+            canonical_idempotency_key = str(UUID(idempotency_key))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Device and idempotency identifiers must be canonical UUIDs") from exc
+        allowed_apps = {"notepad", "calculator", "explorer", "browser", "chatgpt"}
+        if not isinstance(app, str) or app not in allowed_apps:
+            raise ValueError("Unsupported device application alias")
+        return await self._authorized(
+            "POST",
+            f"/integrations/telegram/devices/{canonical_device_id}/app-launch",
+            telegram_user_id,
+            {"app": app, "idempotency_key": canonical_idempotency_key},
+        )
+
+    async def get_device_task(
+        self, telegram_user_id: int, device_id: str, task_id: str
+    ) -> dict[str, object]:
+        """Read metadata for one device task belonging to the paired owner."""
+        try:
+            canonical_device_id = str(UUID(device_id))
+            canonical_task_id = str(UUID(task_id))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Device and task identifiers must be UUIDs") from exc
+        return await self._authorized(
+            "GET",
+            f"/integrations/telegram/devices/{canonical_device_id}/tasks/{canonical_task_id}",
+            telegram_user_id,
         )
 
     async def get_task(self, telegram_user_id: int, task_id: str) -> dict[str, object]:
