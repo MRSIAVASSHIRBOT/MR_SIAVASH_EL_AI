@@ -1484,8 +1484,9 @@ test("unified Self center rejects owner commands sent in a group", async () => {
 
   const result = await handleNativeTelegramUpdate(env, update, deps);
 
-  assert.equal(result.status, "owner_only");
-  assert.equal(ownerReplies.length, 1);
-  assert.match(ownerReplies[0], /گفت‌وگوی خصوصی مالک/);
+  // Group messages are rejected by authorizeNativeMessage before command
+  // dispatch. Keep the private Self status page silent in group chats.
+  assert.equal(result.status, "ignored");
+  assert.equal(ownerReplies.length, 0);
 });
 
