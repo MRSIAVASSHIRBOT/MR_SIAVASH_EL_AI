@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  OWNER_ONLY_BOT_COMMANDS,
   handleNativeBusinessCallback,
   handleNativeBusinessUpdate,
   handleNativeTelegramUpdate,
@@ -434,6 +435,13 @@ async function registerConnection(env, rights = {}) {
     business_connection: connection(rights),
   }, { now: () => NOW });
 }
+
+test("Business reply and assistant commands are exposed in the owner Telegram command catalogue", () => {
+  const commands = new Set(OWNER_ONLY_BOT_COMMANDS.map((item) => item.command));
+  for (const command of ["bizread", "bizsuggest", "bizsummarize", "biztranslate", "bizsticker"]) {
+    assert.ok(commands.has(command), command + " must be discoverable from the Telegram menu");
+  }
+});
 
 test("Business connection events are owner-bound and persist only the permission snapshot", async () => {
   const db = new BusinessD1();
