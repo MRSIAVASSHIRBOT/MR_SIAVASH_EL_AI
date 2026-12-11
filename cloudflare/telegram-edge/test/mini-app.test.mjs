@@ -147,7 +147,7 @@ test("returns the current command catalogue only to the authenticated owner", as
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.publicCommands.length, 9);
-  assert.equal(body.ownerCommands.length, 46);
+  assert.equal(body.ownerCommands.length, 47);
   assert.ok(body.publicCommands.some(item => item.command === "help"));
   assert.ok(body.ownerCommands.some(item => item.command === "calc"));
   assert.ok(body.ownerCommands.some(item => item.command === "bizname"));
