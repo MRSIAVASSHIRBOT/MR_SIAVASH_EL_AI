@@ -88,7 +88,12 @@ class MessageRouter:
                 "\n/bookmark add TAG1,TAG2 | URL | [TITLE] — ذخیره نشانک"
                 "\n/bookmark list [TAG] — فهرست نشانک‌ها"
                 "\n/bookmark search TEXT — جست‌وجوی نشانک‌ها"
-                "\n/bookmark delete BOOKMARK_ID — حذف نشانک"
+                "\n/bookmark delete BOOKMARK_ID — حذف نشانک" +
+                "\n/shelf — فهرست کتابخانه فایل خصوصی و رمزگذاری‌شده" +
+                "\n/shelf save TAGS | TITLE — ذخیره صریح یک Document در کتابخانه محلی" +
+                "\n/shelf search QUERY — جست‌وجو در عنوان و برچسب فایل‌ها" +
+                "\n/shelf get FILE_ID — دریافت فایل" +
+                "\n/shelf delete FILE_ID — حذف فایل ذخیره‌شده"
                 "\n/habit add NAME — افزودن عادت"
                 "\n/habit check NAME — ثبت انجام امروز"
                 "\n/habit list — فهرست و زنجیرهٔ فعلی"
