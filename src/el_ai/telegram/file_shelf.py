@@ -26,6 +26,8 @@ MAX_TOTAL_BYTES = 500_000_000
 MAX_ITEMS = 500
 MAX_INDEX_BYTES = 2_500_000
 MAX_TAGS = 8
+INDEX_MAGIC = b"ELAI-FILE-SHELF-INDEX:v1\n"
+INDEX_AAD = b"ELAI-FILE-SHELF-INDEX:v1"
 _EXTENSIONS = {
     "pdf": ".pdf", "zip": ".zip", "png": ".png", "jpeg": ".jpg",
     "gif": ".gif", "webp": ".webp", "wav": ".wav", "flac": ".flac",
@@ -226,7 +228,16 @@ class FileShelfStore:
             info = self._index.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_INDEX_BYTES:
                 raise FileShelfError("File shelf index is not a bounded regular file")
-            raw = json.loads(self._index.read_text(encoding="utf-8"))
+            stored = self._index.read_bytes()
+            if not stored.startswith(INDEX_MAGIC) or len(stored) < len(INDEX_MAGIC) + 12 + 16:
+                raise FileShelfError("File shelf index is not encrypted or is truncated")
+            nonce_start = len(INDEX_MAGIC)
+            nonce = stored[nonce_start:nonce_start + 12]
+            try:
+                plaintext = self._aes.decrypt(nonce, stored[nonce_start + 12:], INDEX_AAD)
+            except Exception:
+                raise FileShelfError("File shelf index authentication failed") from None
+            raw = json.loads(plaintext.decode("utf-8"))
             if not isinstance(raw, dict) or set(raw) != {"version", "items"} or raw["version"] != 1 or not isinstance(raw["items"], list) or len(raw["items"]) > MAX_ITEMS:
                 raise FileShelfError("File shelf index has an invalid format")
             items = [self._parse_item(entry) for entry in raw["items"]]
@@ -250,7 +261,9 @@ class FileShelfStore:
             ]},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         ).encode("utf-8")
-        if len(payload) > MAX_INDEX_BYTES:
+        nonce = secrets.token_bytes(12)
+        encrypted_payload = INDEX_MAGIC + nonce + self._aes.encrypt(nonce, payload, INDEX_AAD)
+        if len(encrypted_payload) > MAX_INDEX_BYTES:
             raise FileShelfError("File shelf index exceeds its size limit")
         fd, temporary = -1, None
         try:
@@ -259,7 +272,7 @@ class FileShelfStore:
                 os.fchmod(fd, 0o600)
             with os.fdopen(fd, "wb") as stream:
                 fd = -1
-                stream.write(payload)
+                stream.write(encrypted_payload)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, self._index)
