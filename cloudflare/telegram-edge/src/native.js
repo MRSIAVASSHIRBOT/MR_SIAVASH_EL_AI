@@ -4436,7 +4436,7 @@ export async function handleNativeBusinessUpdate(env, update, deps = {}) {
 
 
 async function handleNativeSelfCenterCommand(env, message, deps = {}) {
-  if (!message.isOwner) {
+  if (!message.isOwner || String(message.chatId) !== String(message.userId)) {
     await reply(env, message.chatId, "مرکز Self فقط در گفت‌وگوی خصوصی مالک در دسترس است.", deps);
     return { status: "owner_only" };
   }
