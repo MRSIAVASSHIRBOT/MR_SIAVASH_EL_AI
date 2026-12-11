@@ -134,6 +134,58 @@ def test_tasks_reject_unsafe_aliases_and_invalid_ids():
     asyncio.run(client.close())
 
 
+def test_process_inventory_calls_only_authenticated_bounded_read_endpoint():
+    def handler(request):
+        assert request.method == "GET"
+        assert request.url.path == "/v1/processes"
+        assert request.url.params["limit"] == "2"
+        assert request.headers["authorization"] == f"Bearer {TOKEN}"
+        return httpx.Response(200, json={"processes": [
+            {"pid": 42, "name": "notepad.exe", "memory_rss_bytes": 1_048_576, "username": "private"},
+            {"pid": 43, "name": "python.exe", "memory_rss_bytes": 2_097_152, "command_line": "private"},
+        ]})
+
+    client = _client(handler)
+    result = asyncio.run(client.processes(limit=2))
+    assert result == [
+        {"pid": 42, "name": "notepad.exe", "memory_rss_bytes": 1_048_576},
+        {"pid": 43, "name": "python.exe", "memory_rss_bytes": 2_097_152},
+    ]
+    asyncio.run(client.close())
+
+
+@pytest.mark.parametrize("record", [
+    {"pid": True, "name": "notepad.exe", "memory_rss_bytes": 1},
+    {"pid": 0, "name": "notepad.exe", "memory_rss_bytes": 1},
+    {"pid": 42, "name": "bad\\nname", "memory_rss_bytes": 1},
+    {"pid": 42, "name": "notepad.exe", "memory_rss_bytes": True},
+    {"pid": 42, "name": "notepad.exe", "memory_rss_bytes": -1},
+])
+def test_process_inventory_rejects_malformed_records(record):
+    client = _client(lambda _request: httpx.Response(200, json={"processes": [record]}))
+    with pytest.raises(local_agent.LocalAgentError):
+        asyncio.run(client.processes(limit=1))
+    asyncio.run(client.close())
+
+
+def test_process_inventory_rejects_more_records_than_requested():
+    client = _client(lambda _request: httpx.Response(200, json={"processes": [
+        {"pid": 1, "name": "one.exe", "memory_rss_bytes": 0},
+        {"pid": 2, "name": "two.exe", "memory_rss_bytes": 0},
+    ]}))
+    with pytest.raises(local_agent.LocalAgentError):
+        asyncio.run(client.processes(limit=1))
+    asyncio.run(client.close())
+
+
+def test_process_inventory_rejects_invalid_limits():
+    client = _client(lambda _request: httpx.Response(200, json={"processes": []}))
+    for value in (True, 0, 51, 1.5):
+        with pytest.raises(local_agent.LocalAgentError):
+            asyncio.run(client.processes(limit=value))
+    asyncio.run(client.close())
+
+
 def test_client_rejects_redirects_without_following_them():
     calls = []
 
@@ -190,6 +242,27 @@ def test_telegram_wintasks_is_bounded_and_read_only():
 
     invalid = asyncio.run(local_agent.handle_owner_local_agent_command(FakeClient(), "/wintasks 16"))
     assert "۱ تا ۱۵" in invalid
+
+
+def test_telegram_winprocesses_is_bounded_and_read_only():
+    class FakeClient:
+        async def processes(self, *, limit):
+            assert limit == 2
+            return [
+                {"pid": 42, "name": "notepad.exe", "memory_rss_bytes": 1_572_864},
+                {"pid": 43, "name": "python.exe", "memory_rss_bytes": 2_097_152},
+            ]
+
+    rendered = asyncio.run(local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses 2"))
+    assert "پردازش‌های حساب ویندوز فعلی" in rendered
+    assert "notepad.exe" in rendered and "PID: 42" in rendered
+    assert "1.5 MB" in rendered
+
+    invalid = asyncio.run(local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses 16"))
+    assert "۱ تا ۱۵" in invalid
+
+    malformed = asyncio.run(local_agent.handle_owner_local_agent_command(FakeClient(), "/winprocesses nope"))
+    assert "روش استفاده" in malformed
 
 
 def test_local_agent_command_is_inert_when_not_configured():
