@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  OWNER_ONLY_BOT_COMMANDS,
   handleNativeBusinessCallback,
   handleNativeBusinessUpdate,
   handleNativeTelegramUpdate,
@@ -434,6 +435,19 @@ async function registerConnection(env, rights = {}) {
     business_connection: connection(rights),
   }, { now: () => NOW });
 }
+
+test("Business reply and assistant commands are exposed in the owner Telegram command catalogue", () => {
+  const names = OWNER_ONLY_BOT_COMMANDS.map((item) => item.command);
+  const commands = new Set(names);
+  for (const command of ["bizread", "bizsuggest", "bizsummarize", "biztranslate", "bizsticker"]) {
+    assert.ok(commands.has(command), command + " must be discoverable from the Telegram menu");
+  }
+  assert.equal(commands.size, names.length, "owner command names must be unique");
+  for (const item of OWNER_ONLY_BOT_COMMANDS) {
+    assert.match(item.command, /^[a-z0-9_]{1,32}$/);
+    assert.ok(item.description.length > 0 && item.description.length <= 256);
+  }
+});
 
 test("Business connection events are owner-bound and persist only the permission snapshot", async () => {
   const db = new BusinessD1();
@@ -1420,3 +1434,59 @@ test("Business AI autonomy records a safe HTTP status code when inference fails"
     call.params.chat_id === CUSTOMER_ID
   ), false);
 });
+
+test("unified Self center is owner-only, read-only, and clearly separates Business from the future local account adapter", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const ownerReplies = [];
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    [],
+    ownerReplies,
+  );
+
+  const result = await handleNativeTelegramUpdate(env, ownerUpdate("/self", 880), deps);
+
+  assert.equal(result.status, "self_center_shown");
+  assert.equal(result.activeConnections, 1);
+  assert.equal(result.autonomyLevel, "off");
+  assert.match(ownerReplies[0], /مرکز یکپارچه Telegram Self/);
+  assert.match(ownerReplies[0], /اتصال‌های فعال در آخرین وضعیت ثبت‌شده: 1/);
+  assert.match(ownerReplies[0], /هیچ نشست MTProto ذخیره یا اجرا نمی‌شود/);
+  assert.match(ownerReplies[0], /فقط وضعیت را می‌خواند/);
+  assert.equal(db.autonomyPreferences, null);
+  assert.equal(db.preferences, null);
+});
+
+test("unified Self center rejects non-owner commands", async () => {
+  const env = environment(new BusinessD1());
+  const ownerReplies = [];
+  const deps = dependencies(connection(), [], ownerReplies);
+
+  const result = await handleNativeTelegramUpdate(
+    env,
+    ownerUpdate("/self", 881, CUSTOMER_ID),
+    deps,
+  );
+
+  assert.equal(result.status, "owner_only");
+  assert.equal(ownerReplies.length, 1);
+  assert.match(ownerReplies[0], /فقط برای مالک ربات/);
+});
+
+test("unified Self center rejects owner commands sent in a group", async () => {
+  const env = environment(new BusinessD1());
+  const ownerReplies = [];
+  const deps = dependencies(connection(), [], ownerReplies);
+  const update = ownerUpdate("/self", 882);
+  update.message.chat = { id: -1001234567890, type: "supergroup" };
+
+  const result = await handleNativeTelegramUpdate(env, update, deps);
+
+  // Group messages are rejected by authorizeNativeMessage before command
+  // dispatch. Keep the private Self status page silent in group chats.
+  assert.equal(result.status, "ignored");
+  assert.equal(ownerReplies.length, 0);
+});
+
