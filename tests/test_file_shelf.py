@@ -130,3 +130,30 @@ def test_parse_explicit_save_caption_and_command_grammar():
     assert parse_shelf_command("/shelf get abc123") == ("get", "abc123")
     assert parse_shelf_command("/shelf delete abc123") == ("delete", "abc123")
     assert parse_shelf_command("/shelf nonsense") == ("help", "")
+
+
+def test_index_encrypts_metadata_and_authenticates_integrity(tmp_path):
+    store = store_at(tmp_path)
+    item, _ = store.save(123, PNG, filename="private-photo.png", title="عنوان محرمانه", tags=("private",), now=100)
+    index = tmp_path / "private-vault" / "index.json"
+    stored = index.read_bytes()
+
+    assert stored.startswith(b"ELAI-FILE-SHELF-INDEX:v1\\n")
+    assert b"عنوان محرمانه" not in stored
+    assert b"private-photo.png" not in stored
+    assert b"123" not in stored
+    assert store_at(tmp_path).list_for_owner(123) == (item,)
+
+    tampered = bytearray(stored)
+    tampered[-1] ^= 0x01
+    index.write_bytes(tampered)
+    with pytest.raises(FileShelfError, match="authentication failed"):
+        store_at(tmp_path)
+
+
+def test_rejects_legacy_plaintext_index(tmp_path):
+    root = tmp_path / "private-vault"
+    root.mkdir()
+    (root / "index.json").write_text('{"version":1,"items":[]}', encoding="utf-8")
+    with pytest.raises(FileShelfError, match="not encrypted"):
+        FileShelfStore(root, key_provider=lambda: KEY)
