@@ -2366,3 +2366,75 @@ async def test_openmontage_media_upload_rejects_invalid_uuid_size_and_signature(
             idempotency_key="test-oversized-mp4",
         )
     await client.close()
+
+
+
+@pytest.mark.asyncio
+async def test_device_bridge_client_uses_independent_scopes_and_canonical_routes():
+    store = MemoryStore()
+    requests = []
+    device_id = "99999999-9999-4999-8999-999999999999"
+    task_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    idempotency_key = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(200, json={
+                "access_token": "device-access",
+                "refresh_token": "device-refresh",
+                "client_id": "client-device",
+                "expires_in": 900,
+                "refresh_expires_in": 86400,
+                "scopes": ["devices:read", "devices:run"],
+            })
+        if request.method == "GET" and request.url.path == "/integrations/telegram/devices":
+            return httpx.Response(200, json={
+                "contract_version": "telegram_device_registry.v1",
+                "devices": [],
+                "count": 0,
+            })
+        if request.method == "POST" and request.url.path.endswith("/app-launch"):
+            return httpx.Response(201, json={
+                "contract_version": "telegram_device_task.v1",
+                "task": {
+                    "task_id": task_id, "device_id": device_id, "action": "app.launch",
+                    "app": "notepad", "status": "queued",
+                },
+                "idempotent_replay": False,
+            })
+        return httpx.Response(200, json={
+            "contract_version": "telegram_device_task.v1",
+            "task_id": task_id,
+            "device_id": device_id,
+            "action": "app.launch",
+            "app": "notepad",
+            "status": "queued",
+            "outcome_verified": None,
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000", "client-device", store,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.pair("one-time-pairing-code", 123456)
+    devices = await client.list_devices(123456)
+    queued = await client.submit_device_app_launch(
+        123456, device_id, "notepad", idempotency_key
+    )
+    status = await client.get_device_task(123456, device_id, task_id)
+
+    assert devices["contract_version"] == "telegram_device_registry.v1"
+    assert queued["task"]["task_id"] == task_id
+    assert status["task_id"] == task_id
+    assert HubClient._route_template(requests[1].url.path) == "/integrations/telegram/devices"
+    assert HubClient._route_template(requests[2].url.path) == "/integrations/telegram/devices/{device_id}/app-launch"
+    assert HubClient._route_template(requests[3].url.path) == "/integrations/telegram/devices/{device_id}/tasks/{task_id}"
+    assert json.loads(requests[2].content) == {
+        "app": "notepad", "idempotency_key": idempotency_key
+    }
+    with pytest.raises(ValueError, match="Unsupported device application"):
+        await client.submit_device_app_launch(
+            123456, device_id, "powershell", idempotency_key
+        )
+    await client.close()
