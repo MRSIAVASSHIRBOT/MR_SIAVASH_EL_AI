@@ -2,7 +2,7 @@
 
 ## Current source checkpoint — 2026-12-12
 
-The current EL_AI source mainline is `7ac15a108d4d470aef9121738b9e4e33b356ba88`. The optional Telegram-to-device commands are being developed in PR #318 and depend on HUB API PR #734. Neither PR is merged in this checkpoint; the new commands must not be described as available in the deployed Worker until both code paths are merged, the Worker is deployed, and owner-side round-trip acceptance succeeds. The historical Worker version/deployment notes below are retained as dated evidence, not as a claim about the latest deployment.
+The current EL_AI source mainline is `a6226652a4722268527df82de6890ba573af7161`. The optional Telegram-to-device commands are being developed in PR #322 and depend on HUB API PR #736. Neither PR is merged in this checkpoint; the new commands must not be described as available in the deployed Worker until both code paths are merged, the Worker is deployed, and owner-side round-trip acceptance succeeds. The historical Worker version/deployment notes below are retained as dated evidence, not as a claim about the latest deployment.
 
 
 The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native`. Cloudflare's live deployment API read-back on 2026-12-09 confirms Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) serving 100% of traffic from EL_AI main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`, in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`. The owner-focused Main Mini App remains served at `/app`. The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
