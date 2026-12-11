@@ -1420,3 +1420,58 @@ test("Business AI autonomy records a safe HTTP status code when inference fails"
     call.params.chat_id === CUSTOMER_ID
   ), false);
 });
+
+test("unified Self center is owner-only, read-only, and clearly separates Business from the future local account adapter", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const ownerReplies = [];
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    [],
+    ownerReplies,
+  );
+
+  const result = await handleNativeTelegramUpdate(env, ownerUpdate("/self", 880), deps);
+
+  assert.equal(result.status, "self_center_shown");
+  assert.equal(result.activeConnections, 1);
+  assert.equal(result.autonomyLevel, "off");
+  assert.match(ownerReplies[0], /مرکز یکپارچه Telegram Self/);
+  assert.match(ownerReplies[0], /اتصال‌های فعال در آخرین وضعیت ثبت‌شده: 1/);
+  assert.match(ownerReplies[0], /هیچ نشست MTProto ذخیره یا اجرا نمی‌شود/);
+  assert.match(ownerReplies[0], /فقط وضعیت را می‌خواند/);
+  assert.equal(db.autonomyPreferences, null);
+  assert.equal(db.preferences, null);
+});
+
+test("unified Self center rejects non-owner commands", async () => {
+  const env = environment(new BusinessD1());
+  const ownerReplies = [];
+  const deps = dependencies(connection(), [], ownerReplies);
+
+  const result = await handleNativeTelegramUpdate(
+    env,
+    ownerUpdate("/self", 881, CUSTOMER_ID),
+    deps,
+  );
+
+  assert.equal(result.status, "owner_only");
+  assert.equal(ownerReplies.length, 1);
+  assert.match(ownerReplies[0], /فقط برای مالک ربات/);
+});
+
+test("unified Self center rejects owner commands sent in a group", async () => {
+  const env = environment(new BusinessD1());
+  const ownerReplies = [];
+  const deps = dependencies(connection(), [], ownerReplies);
+  const update = ownerUpdate("/self", 882);
+  update.message.chat = { id: -1001234567890, type: "supergroup" };
+
+  const result = await handleNativeTelegramUpdate(env, update, deps);
+
+  assert.equal(result.status, "owner_only");
+  assert.equal(ownerReplies.length, 1);
+  assert.match(ownerReplies[0], /گفت‌وگوی خصوصی مالک/);
+});
+
