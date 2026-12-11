@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  OWNER_ONLY_BOT_COMMANDS,
   handleNativeBusinessCallback,
   handleNativeBusinessUpdate,
   handleNativeTelegramUpdate,
@@ -434,6 +435,19 @@ async function registerConnection(env, rights = {}) {
     business_connection: connection(rights),
   }, { now: () => NOW });
 }
+
+test("Business reply and assistant commands are exposed in the owner Telegram command catalogue", () => {
+  const names = OWNER_ONLY_BOT_COMMANDS.map((item) => item.command);
+  const commands = new Set(names);
+  for (const command of ["bizread", "bizsuggest", "bizsummarize", "biztranslate", "bizsticker"]) {
+    assert.ok(commands.has(command), command + " must be discoverable from the Telegram menu");
+  }
+  assert.equal(commands.size, names.length, "owner command names must be unique");
+  for (const item of OWNER_ONLY_BOT_COMMANDS) {
+    assert.match(item.command, /^[a-z0-9_]{1,32}$/);
+    assert.ok(item.description.length > 0 && item.description.length <= 256);
+  }
+});
 
 test("Business connection events are owner-bound and persist only the permission snapshot", async () => {
   const db = new BusinessD1();
