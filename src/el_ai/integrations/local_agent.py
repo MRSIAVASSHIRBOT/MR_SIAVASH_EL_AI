@@ -312,6 +312,25 @@ async def handle_owner_local_agent_command(
                     f"  شناسه: {item['task_id']}"
                 )
             return "\n".join(lines)
+        if command == "/winprocesses":
+            limit = 10
+            if argument:
+                try:
+                    limit = int(argument)
+                except ValueError:
+                    return "روش استفاده: /winprocesses [1 تا 15]"
+                if not 1 <= limit <= 15:
+                    return "تعداد باید بین ۱ تا ۱۵ باشد."
+            processes = await client.processes(limit=limit)
+            if not processes:
+                return "در حساب ویندوز فعلی پردازش قابل‌نمایشی پیدا نشد."
+            lines = [f"پردازش‌های حساب ویندوز فعلی ({len(processes)} مورد):"]
+            for item in processes:
+                memory_mb = int(item["memory_rss_bytes"]) / (1024 * 1024)
+                lines.append(
+                    f"• {item['name']} | PID: {item['pid']} | RAM: {memory_mb:.1f} MB"
+                )
+            return "\n".join(lines)
     except LocalAgentError:
         return "اتصال EL_AGENT در دسترس نیست یا پاسخ آن معتبر نیست؛ ربات تلگرام همچنان فعال است."
     return "دستور EL_AGENT شناخته‌شده نیست."
