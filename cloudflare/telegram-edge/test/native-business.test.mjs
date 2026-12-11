@@ -1387,3 +1387,43 @@ test("Business AI binding probe reports provider status without exposing raw pro
   assert.match(ownerReplies[0], /کد تشخیصی: workers_ai_provider_error/);
   assert.doesNotMatch(ownerReplies[0], /provider internal detail/);
 });
+
+
+test("unified Self center is owner-only, read-only, and clearly separates Business from the future local account adapter", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const ownerReplies = [];
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    [],
+    ownerReplies,
+  );
+
+  const result = await handleNativeTelegramUpdate(env, ownerUpdate("/self", 880), deps);
+
+  assert.equal(result.status, "self_center_shown");
+  assert.equal(result.activeConnections, 1);
+  assert.equal(result.autonomyLevel, "off");
+  assert.match(ownerReplies[0], /مرکز یکپارچه Telegram Self/);
+  assert.match(ownerReplies[0], /اتصال‌های فعال در آخرین وضعیت ثبت‌شده: 1/);
+  assert.match(ownerReplies[0], /هیچ نشست MTProto ذخیره یا اجرا نمی‌شود/);
+  assert.match(ownerReplies[0], /فقط وضعیت را می‌خواند/);
+  assert.equal(db.autonomyPreferences, null);
+  assert.equal(db.preferences, null);
+});
+
+test("unified Self center rejects non-owner commands", async () => {
+  const env = environment(new BusinessD1());
+  const ownerReplies = [];
+  const deps = dependencies(connection(), [], ownerReplies);
+
+  const result = await handleNativeTelegramUpdate(
+    env,
+    ownerUpdate("/self", 881, CUSTOMER_ID),
+    deps,
+  );
+
+  assert.equal(result.status, "ignored");
+  assert.equal(ownerReplies.length, 0);
+});
