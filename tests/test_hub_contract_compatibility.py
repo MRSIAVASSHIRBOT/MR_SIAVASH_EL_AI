@@ -20,6 +20,7 @@ _PATH_PARAMETERS = {
     "job_id": "66666666-6666-4666-8666-666666666666",
     "todo_id": "77777777-7777-4777-8777-777777777777",
     "plan_id": "88888888-8888-4888-8888-888888888888",
+    "device_id": "99999999-9999-4999-8999-999999999999",
 }
 
 
@@ -200,8 +201,8 @@ def test_owner_web_toolregistry_and_unpublished_device_routes_are_not_telegram_c
     endpoints = _contract()["hub_telegram"]["endpoints"]
     endpoint_keys = {(item["method"], item["path"]) for item in endpoints}
 
-    # The Telegram contract exposes a metadata-only catalog. It does not expose
-    # generic owner-session grant/approval/invocation routes or direct device APIs.
+    # The Telegram contract exposes a metadata-only tool catalog and a separate,
+    # narrowly scoped device adapter. Generic owner-session grant/invocation routes stay private.
     tools_catalog = [
         item for item in endpoints
         if item["path"] == "/integrations/telegram/tools"
@@ -220,24 +221,28 @@ def test_owner_web_toolregistry_and_unpublished_device_routes_are_not_telegram_c
         ("POST", "/tools/device.registry.list/invoke"),
         ("POST", "/tools/device.app_launch.submit/invoke"),
     }
-    forbidden_device_routes = {
-        ("GET", "/integrations/telegram/devices"),
-        ("POST", "/integrations/telegram/devices/{device_id}/app-launch"),
-        ("GET", "/integrations/telegram/devices/{device_id}/tasks/{task_id}"),
-    }
     assert endpoint_keys.isdisjoint(forbidden_owner_routes)
-    assert endpoint_keys.isdisjoint(forbidden_device_routes)
 
-    # These are also deliberately excluded from the bounded route-template
-    # inventory so future accidental calls cannot leak owner/device paths.
+    device_routes = {
+        (item["method"], item["path"]): item
+        for item in endpoints
+        if "/integrations/telegram/devices" in item["path"]
+    }
+    assert device_routes[("GET", "/integrations/telegram/devices")]["required_scope"] == "devices:read"
+    assert device_routes[("POST", "/integrations/telegram/devices/{device_id}/app-launch")]["required_scope"] == "devices:run"
+    assert device_routes[("GET", "/integrations/telegram/devices/{device_id}/tasks/{task_id}")]["required_scope"] == "devices:read"
+    assert "device.app_launch" in device_routes[("POST", "/integrations/telegram/devices/{device_id}/app-launch")]["purpose"]
+
+    # Generic owner grant/invocation routes remain absent; the three device routes
+    # use stable, identifier-free templates.
     for path in (
         "/tools",
         "/tools/grants",
         "/tools/device.registry.list/invoke",
         "/tools/device.app_launch.submit/invoke",
-        "/integrations/telegram/devices",
-        "/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/app-launch",
-        "/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/tasks/11111111-1111-4111-8111-111111111111",
     ):
         assert HubClient._route_template(path) == "unknown"
+    assert HubClient._route_template("/integrations/telegram/devices") == "/integrations/telegram/devices"
+    assert HubClient._route_template("/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/app-launch") == "/integrations/telegram/devices/{device_id}/app-launch"
+    assert HubClient._route_template("/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/tasks/11111111-1111-4111-8111-111111111111") == "/integrations/telegram/devices/{device_id}/tasks/{task_id}"
 
