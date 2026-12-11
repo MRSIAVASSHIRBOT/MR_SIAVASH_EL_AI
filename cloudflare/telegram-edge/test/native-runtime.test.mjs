@@ -1366,11 +1366,14 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
     "bizreadmode", "bizafk", "bizbio", "bizname",
     "bizautonomy", "bizstyle", "bizcontacts", "bizreport", "bizcontact", "bizforget",
-    "queue", "winstatus", "wintasks",
+    "queue", "winstatus", "wintasks", "winprocesses",
   ]);
   for (const command of ["biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
     assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "Business command must not appear in public menu");
+  }
+  for (const command of ["winstatus", "wintasks", "winprocesses"]) {
+    assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "EL_AGENT command must remain owner-only: /" + command);
   }
   for (const command of ["number", "sticker", "gpinfo", "uchk", "namechk", "botsettings", "botinvite", "bizread", "bizsticker", "biztranslate"]) {
     assert.equal(ownerRegistrations[1].params.commands.some((item) => item.command === command), false, "low-priority command must not crowd the main menu: /" + command);
