@@ -3301,10 +3301,10 @@ async def run(settings: Settings) -> None:
                                         )
                                         response = (
                                             ("فایل رمزگذاری و ذخیره شد." if created else "این فایل قبلاً ذخیره شده بود؛ نسخه تکراری ساخته نشد.")
-                                            + "\\nعنوان: " + item.title
-                                            + "\\nشناسه: " + item.file_id
-                                            + "\\nنوع: " + item.kind
-                                            + f"\\nحجم: {item.size_bytes / 1_000_000:.2f} MB"
+                                            + "\nعنوان: " + item.title
+                                            + "\nشناسه: " + item.file_id
+                                            + "\nنوع: " + item.kind
+                                            + f"\nحجم: {item.size_bytes / 1_000_000:.2f} MB"
                                         )
                                     except FileShelfError:
                                         response = "ذخیره فایل انجام نشد؛ نوع فایل پشتیبانی نمی‌شود، محدودیت ظرفیت رد شده یا کلید رمزگذاری در دسترس نیست."
@@ -3505,11 +3505,11 @@ async def run(settings: Settings) -> None:
                                             continue
                                     else:
                                         response = (
-                                            "کتابخانه فایل خصوصی و رمزگذاری‌شده\\n"
-                                            "/shelf — فهرست فایل‌ها\\n"
-                                            "/shelf search QUERY — جست‌وجو در عنوان، نام و برچسب\\n"
-                                            "/shelf get FILE_ID — دریافت فایل\\n"
-                                            "/shelf delete FILE_ID — حذف فایل\\n"
+                                            "کتابخانه فایل خصوصی و رمزگذاری‌شده\n"
+                                            "/shelf — فهرست فایل‌ها\n"
+                                            "/shelf search QUERY — جست‌وجو در عنوان، نام و برچسب\n"
+                                            "/shelf get FILE_ID — دریافت فایل\n"
+                                            "/shelf delete FILE_ID — حذف فایل\n"
                                             "برای ذخیره، یک Document را با کپشن /shelf save tag1,tag2 | title ارسال کن."
                                         )
                                 except (FileShelfError, ValueError):
