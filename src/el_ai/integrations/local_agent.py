@@ -1,8 +1,9 @@
 """Least-privilege client for the loopback-only Windows companion.
 
-Only authenticated device status and bounded scheduled-task listing are exposed.
-No shell, arbitrary file, screenshot, webcam, microphone, keyboard, mouse, or
-process-control routes are available through this integration.
+Only authenticated device status, bounded scheduled-task listing, and a
+current-account-only read-only process inventory are exposed. No shell, arbitrary
+file, screenshot, webcam, microphone, keyboard, mouse, or process-control routes
+are available through this integration.
 """
 from __future__ import annotations
 
