@@ -24,10 +24,13 @@ The bridge has a bounded lease/attempt policy. Jobs that cannot be safely comple
 | /wintasks [1..15] | EL_AGENT GET /v1/tasks | Private owner chat; read-only |
 | Audio/voice upload | local EL_AI spatial-audio processor -> signed WAV delivery | Private owner chat; 20 MB, 90 seconds |
 | /pair CODE, /hub, /tools, task-plan, memory and video metadata commands | EL_AI consumer -> optional HUB | Private owner chat; only when Hub integration is enabled |
+| /devices | EL_AI consumer -> owner-scoped HUB device registry | Private owner chat; Telegram `devices:read` plus owner grant `device.registry.read`; metadata only |
+| /deviceopen DEVICE_UUID APP | EL_AI consumer -> HUB policy/grants -> paired device task queue | Private owner chat; Telegram `devices:run`, owner grants `device.registry.read` + `device.app_launch`, device scope `app.launch`; fixed aliases only; idempotent |
+| /devicestatus DEVICE_UUID TASK_UUID | EL_AI consumer -> owner-scoped HUB task metadata | Private owner chat; Telegram `devices:read` plus owner grant `device.registry.read`; not independent outcome verification |
 | /openmontage CONTENT_DRAFT_ID | EL_AI consumer -> HUB ZIP handoff -> signed Bridge document delivery | Private owner chat; explicit `video:read`; 20 MB Bridge transfer ceiling |
 | MP4 Document captioned /openmontageimport CONTENT_DRAFT_ID | encrypted owner-private attachment queue -> signed Bridge download -> HUB Media Library | Private owner chat; explicit `video:write`; 20 MB maximum; creates a Draft revision only |
 
-The Windows bridge has no arbitrary filesystem access, shell/Python execution, process termination, webcam/microphone capture, keystroke logging, or unrestricted mouse/keyboard control. The only binary path is the bounded, owner-private OpenMontage ZIP/MP4 handoff described above; it does not expose EL_AGENT filesystem or mutation endpoints. These commands are source-merged but production-active only after the updated Worker is deployed and an owner Telegram round-trip is verified; production Worker v64 does not yet include this code.
+The Windows bridge has no arbitrary filesystem access, shell/Python execution, process termination, webcam/microphone capture, keystroke logging, or unrestricted mouse/keyboard control. The optional Telegram device adapter adds only the three read/queue/status routes above; it does not add shell, screenshot, file, process or input-control operations. A task queue acknowledgement is not proof of device execution. The only binary path is the bounded, owner-private OpenMontage ZIP/MP4 handoff described above; it does not expose EL_AGENT filesystem or mutation endpoints. These commands are source-merged but production-active only after the updated Worker is deployed and an owner Telegram round-trip is verified; production Worker v64 does not yet include this code.
 
 ## Audio-only bridge profile
 
