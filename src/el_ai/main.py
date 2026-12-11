@@ -55,6 +55,13 @@ from el_ai.telegram.delivery import (
     send_update_response,
 )
 from el_ai.telegram.file_processing import process_attachment_bytes, process_telegram_attachment
+from el_ai.telegram.file_shelf import (
+    FileShelfError,
+    FileShelfStore,
+    format_file_shelf_entries,
+    parse_shelf_command,
+    parse_shelf_save_caption,
+)
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfileStore, handle_preferences_command
@@ -2431,6 +2438,7 @@ PUBLIC_BOT_COMMANDS = (
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
     {"command": "analyze", "description": "استخراج و تحلیل امن متن فایل PDF، تصویر، ZIP و UTF-8"},
+    {"command": "shelf", "description": "کتابخانه محلی رمزگذاری‌شده فایل‌ها"},
     {"command": "owner", "description": "بررسی دسترسی مالک"},
     {"command": "doctor", "description": "بررسی امن تنظیمات و آمادگی اجرا"},
     {"command": "pairinfo", "description": "شناسه اتصال امن Hub"},
@@ -2933,6 +2941,12 @@ async def run(settings: Settings) -> None:
         pomodoro_store.load()
     except PomodoroError as exc:
         raise SystemExit("Stored Pomodoro state is invalid or inaccessible") from exc
+
+    try:
+        file_shelf = FileShelfStore(settings.state_dir / "telegram-file-shelf")
+    except FileShelfError:
+        LOGGER.warning("Encrypted Telegram file shelf unavailable; owner file-library commands are disabled")
+        file_shelf = None
 
     bookmark_store = BookmarkStore(settings.state_dir / "bookmarks.json")
     try:
