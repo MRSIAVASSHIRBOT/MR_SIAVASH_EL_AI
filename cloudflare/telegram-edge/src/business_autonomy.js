@@ -275,7 +275,6 @@ export async function rememberBusinessOwnerReply(env, connectionId, chatId, upda
   const nowSeconds = Math.floor(nowMs / 1000);
   const customerHash = await hashBusinessCustomer(env, connectionId, chatId);
   const current = await loadCustomerContext(env, connectionId, customerHash, nowSeconds, helpers);
-  if (!current.disclosureSent) return false;
   current.messages.push({ role: "owner", text: normalized, at: nowSeconds });
   await saveCustomerContext(
     env,
@@ -721,11 +720,9 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_contact_policy_changed" };
     }
 
-    const firstContactNotice = context.disclosureSent
-      ? ""
-      : "این پاسخ با هوش مصنوعی تولید شده است. برای پیوستگی مکالمه، بخش محدودی از همین گفت‌وگو به‌صورت رمزگذاری‌شده نگهداری می‌شود.\n\n";
-    const outgoing = "🤖 پاسخ خودکار توسط دستیار هوش مصنوعی این حساب:\n" +
-      firstContactNotice + replyText;
+    // Send only the generated reply text. AI/privacy disclosure belongs in
+    // the Business profile or a separate policy notice, not every reply.
+    const outgoing = replyText;
     try {
       await helpers.sendBusiness(current.id, message.chat.id, message.message_id, outgoing);
     } catch {
@@ -745,7 +742,7 @@ export async function handleBusinessAutonomyMessage({
         customerHash,
         contextMessages,
         updateId,
-        true,
+        false,
         nowSeconds,
         helpers,
       );
