@@ -223,6 +223,36 @@ class LocalAgentClient:
             })
         return tasks
 
+    async def processes(self, limit: int = 15) -> list[dict[str, object]]:
+        """Read a bounded process inventory from the authenticated local Agent."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise LocalAgentError("Requested process inventory limit is invalid")
+        data = await self._request("GET", f"/v1/processes?limit={limit}")
+        raw_processes = data.get("processes")
+        if not isinstance(raw_processes, list) or len(raw_processes) > limit:
+            raise LocalAgentError("EL_AGENT returned an invalid process inventory")
+        processes: list[dict[str, object]] = []
+        for item in raw_processes:
+            if not isinstance(item, dict):
+                raise LocalAgentError("EL_AGENT returned an invalid process record")
+            pid = item.get("pid")
+            name = item.get("name")
+            memory = item.get("memory_rss_bytes")
+            if (
+                isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+                or not isinstance(name, str) or not 1 <= len(name) <= 100
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)
+                or isinstance(memory, bool) or not isinstance(memory, int)
+                or not 0 <= memory <= 2**63 - 1
+            ):
+                raise LocalAgentError("EL_AGENT returned an invalid process record")
+            processes.append({
+                "pid": pid,
+                "name": name,
+                "memory_rss_bytes": memory,
+            })
+        return processes
+
 
 async def handle_owner_local_agent_command(
     client: LocalAgentClient | None,
