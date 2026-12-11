@@ -142,6 +142,13 @@ export async function setBusinessContactPolicy(env, connectionId, chatId, policy
 
 function businessAutonomyFailureCode(error) {
   const explicitCode = typeof error?.code === "string" ? error.code : "";
+  const explicitHttpStatus = Number(error?.status ?? error?.statusCode ?? error?.httpStatus);
+  if (
+    explicitCode === "workers_ai_provider_error" &&
+    Number.isInteger(explicitHttpStatus) &&
+    explicitHttpStatus >= 400 &&
+    explicitHttpStatus <= 599
+  ) return "workers_ai_http_" + explicitHttpStatus;
   const safeCodes = new Set([
     "workers_ai_not_configured",
     "workers_ai_request_failed",
