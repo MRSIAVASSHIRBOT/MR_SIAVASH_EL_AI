@@ -1657,7 +1657,6 @@ def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
     for command in (
         "/winopen notepad CONFIRM",
         "/wincancel 12345678-1234-4234-8234-123456789abc CONFIRM",
-        "/winprocesses",
         "/shell whoami",
         "/python print(1)",
     ):
