@@ -3727,3 +3727,90 @@ def test_cloudflare_bridge_routes_openmontage_export_and_mp4_import_through_sign
         import_mp4,
         f"el-ai:123:{_bridge_update_id(jobs[1])}:openmontage-import",
     )]
+
+
+
+def test_owner_device_commands_validate_contracts_and_remain_owner_only():
+    from el_ai.main import OWNER_BOT_COMMANDS
+
+    device_id = "99999999-9999-4999-8999-999999999999"
+    task_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+    class FakeHub:
+        async def list_devices(self, telegram_user_id):
+            assert telegram_user_id == 123
+            return {
+                "contract_version": "telegram_device_registry.v1",
+                "count": 1,
+                "devices": [{
+                    "device_id": device_id,
+                    "platform": "windows",
+                    "label": "Owner workstation",
+                    "status": "active",
+                    "runtime_state": "ready",
+                    "granted_scopes": ["device.heartbeat", "app.launch"],
+                }],
+            }
+
+        async def submit_device_app_launch(self, telegram_user_id, received_device_id, app, idempotency_key):
+            assert telegram_user_id == 123
+            assert received_device_id == device_id
+            assert app == "notepad"
+            assert len(idempotency_key) == 36
+            return {
+                "contract_version": "telegram_device_task.v1",
+                "idempotent_replay": False,
+                "task": {
+                    "task_id": task_id, "device_id": device_id,
+                    "action": "app.launch", "app": app, "status": "queued",
+                },
+            }
+
+        async def get_device_task(self, telegram_user_id, received_device_id, received_task_id):
+            assert telegram_user_id == 123
+            assert received_device_id == device_id
+            assert received_task_id == task_id
+            return {
+                "contract_version": "telegram_device_task.v1",
+                "task_id": task_id, "device_id": device_id,
+                "action": "app.launch", "app": "notepad",
+                "status": "reported_succeeded", "outcome_verified": False,
+            }
+
+    hub = FakeHub()
+    listed = asyncio.run(_owner_hub_command(
+        "/devices", telegram_user_id=123, update_id=901,
+        hub=hub, settings=_settings(enabled=True),
+    ))
+    queued = asyncio.run(_owner_hub_command(
+        f"/deviceopen {device_id} notepad", telegram_user_id=123, update_id=902,
+        hub=hub, settings=_settings(enabled=True),
+    ))
+    status = asyncio.run(_owner_hub_command(
+        f"/devicestatus {device_id} {task_id}", telegram_user_id=123, update_id=903,
+        hub=hub, settings=_settings(enabled=True),
+    ))
+
+    assert "Owner workstation" in listed
+    assert "Device ID: " + device_id in listed
+    assert "در صف HUB ثبت شد" in queued
+    assert task_id in queued
+    assert "تأیید مستقل" in status
+    assert {"/devices", "/deviceopen", "/devicestatus"} <= OWNER_HUB_COMMANDS
+    assert {"/devices", "/deviceopen", "/devicestatus"} <= BRIDGE_OWNER_COMMANDS
+    assert {"devices", "deviceopen", "devicestatus"} <= {
+        item["command"] for item in OWNER_BOT_COMMANDS
+    }
+
+
+def test_deviceopen_rejects_unlisted_app_without_calling_hub():
+    class FakeHub:
+        async def submit_device_app_launch(self, *_args):
+            raise AssertionError("Unlisted applications must never reach HUB")
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/deviceopen 99999999-9999-4999-8999-999999999999 powershell",
+        telegram_user_id=123, update_id=904,
+        hub=FakeHub(), settings=_settings(enabled=True),
+    ))
+    assert "نام برنامه مجاز نیست" in rendered
