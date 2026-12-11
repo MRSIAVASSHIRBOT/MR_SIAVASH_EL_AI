@@ -742,7 +742,7 @@ export async function handleBusinessAutonomyMessage({
         customerHash,
         contextMessages,
         updateId,
-        true,
+        false,
         nowSeconds,
         helpers,
       );
