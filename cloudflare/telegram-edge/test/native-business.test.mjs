@@ -1427,3 +1427,17 @@ test("unified Self center rejects non-owner commands", async () => {
   assert.match(ownerReplies[0], /فقط برای مالک ربات/);
 });
 
+test("unified Self center rejects owner commands sent in a group", async () => {
+  const env = environment(new BusinessD1());
+  const ownerReplies = [];
+  const deps = dependencies(connection(), [], ownerReplies);
+  const update = ownerUpdate("/self", 882);
+  update.message.chat = { id: -1001234567890, type: "supergroup" };
+
+  const result = await handleNativeTelegramUpdate(env, update, deps);
+
+  assert.equal(result.status, "owner_only");
+  assert.equal(ownerReplies.length, 1);
+  assert.match(ownerReplies[0], /گفت‌وگوی خصوصی مالک/);
+});
+
