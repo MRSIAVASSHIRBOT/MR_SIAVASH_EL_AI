@@ -1424,6 +1424,7 @@ test("unified Self center rejects non-owner commands", async () => {
     deps,
   );
 
-  assert.equal(result.status, "ignored");
-  assert.equal(ownerReplies.length, 0);
+  assert.equal(result.status, "owner_only");
+  assert.equal(ownerReplies.length, 1);
+  assert.match(ownerReplies[0], /فقط برای مالک ربات/);
 });
