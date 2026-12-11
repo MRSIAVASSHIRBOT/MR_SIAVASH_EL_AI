@@ -1,5 +1,5 @@
 import { assertBridgeHubStatusSchema, assertBridgeRuntimeStatusSchema, assertTelegramJobFileSchema, findQueueDatabaseBinding } from "./d1-schema.mjs";
-import { getUploadedVersionWithRetry } from "./deploy-retry.mjs";
+import { getPromotedDeploymentWithRetry, getUploadedVersionWithRetry } from "./deploy-retry.mjs";
 import { assertNativeBusinessTable, assertNativeCoreSchema, findNativeDatabaseBinding } from "./native-business-schema.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -285,7 +285,7 @@ try {
 
   try {
     const [deploymentsAfter, settingsAfter, schedulesAfter] = await Promise.all([
-      api("GET", `${basePath}/deployments`),
+      getPromotedDeploymentWithRetry(api, basePath, versionId, previousVersionId),
       api("GET", `${basePath}/settings`),
       api("GET", `${basePath}/schedules`),
     ]);
