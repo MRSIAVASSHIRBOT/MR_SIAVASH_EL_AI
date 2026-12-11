@@ -55,6 +55,14 @@ from el_ai.telegram.delivery import (
     send_update_response,
 )
 from el_ai.telegram.file_processing import process_attachment_bytes, process_telegram_attachment
+from el_ai.telegram.file_shelf import (
+    FileShelfError,
+    FileShelfStore,
+    MAX_FILE_BYTES,
+    format_file_shelf_entries,
+    parse_shelf_command,
+    parse_shelf_save_caption,
+)
 from el_ai.telegram.media import generate_and_send_image
 from el_ai.telegram.polls import parse_poll_command, send_update_poll
 from el_ai.telegram.personal_profile import PersonalProfileError, PersonalProfileStore, handle_preferences_command
@@ -2431,6 +2439,7 @@ PUBLIC_BOT_COMMANDS = (
 OWNER_BOT_COMMANDS = (
     *PUBLIC_BOT_COMMANDS,
     {"command": "analyze", "description": "استخراج و تحلیل امن متن فایل PDF، تصویر، ZIP و UTF-8"},
+    {"command": "shelf", "description": "کتابخانه محلی رمزگذاری‌شده فایل‌ها"},
     {"command": "owner", "description": "بررسی دسترسی مالک"},
     {"command": "doctor", "description": "بررسی امن تنظیمات و آمادگی اجرا"},
     {"command": "pairinfo", "description": "شناسه اتصال امن Hub"},
@@ -2934,6 +2943,12 @@ async def run(settings: Settings) -> None:
     except PomodoroError as exc:
         raise SystemExit("Stored Pomodoro state is invalid or inaccessible") from exc
 
+    try:
+        file_shelf = FileShelfStore(settings.state_dir / "telegram-file-shelf")
+    except FileShelfError:
+        LOGGER.warning("Encrypted Telegram file shelf unavailable; owner file-library commands are disabled")
+        file_shelf = None
+
     bookmark_store = BookmarkStore(settings.state_dir / "bookmarks.json")
     try:
         bookmark_store.load()
@@ -3226,6 +3241,81 @@ async def run(settings: Settings) -> None:
                         continue
 
                     if any(field in message for field in ("document", "photo", "audio", "voice")):
+                        if isinstance(caption, str) and caption.strip().lower().startswith("/shelf"):
+                            try:
+                                parsed_shelf_save = parse_shelf_save_caption(caption)
+                            except ValueError as exc:
+                                await _send_response(api, chat_id, str(exc))
+                                metrics.record_reply()
+                                offset = _advance_update_cursor(cursor, offset, update_id)
+                                continue
+
+                            sender = message.get("from") or {}
+                            sender_id = sender.get("id") if isinstance(sender, dict) else None
+                            if (
+                                parsed_shelf_save is None
+                                or chat.get("type") != "private"
+                                or isinstance(sender_id, bool)
+                                or not isinstance(sender_id, int)
+                                or sender_id != chat_id
+                                or not access.is_owner(sender_id)
+                            ):
+                                metrics.record_ignored_update()
+                                offset = _advance_update_cursor(cursor, offset, update_id)
+                                continue
+                            if file_shelf is None:
+                                await _send_response(api, chat_id, "کتابخانه فایل به‌دلیل در دسترس نبودن کلید امن سیستم‌عامل غیرفعال است.")
+                                metrics.record_reply()
+                                offset = _advance_update_cursor(cursor, offset, update_id)
+                                continue
+
+                            document = message.get("document")
+                            if not isinstance(document, dict):
+                                response = "برای ذخیره، فایل را به‌صورت Document بفرست؛ Photo یا Voice پذیرفته نمی‌شود."
+                            else:
+                                file_id = document.get("file_id")
+                                file_size = document.get("file_size")
+                                if (
+                                    not isinstance(file_id, str)
+                                    or not file_id
+                                    or file_id != file_id.strip()
+                                    or any(ch.isspace() for ch in file_id)
+                                    or (file_size is not None and (
+                                        isinstance(file_size, bool)
+                                        or not isinstance(file_size, int)
+                                        or file_size < 0
+                                        or file_size > MAX_FILE_BYTES
+                                    ))
+                                ):
+                                    response = "شناسه یا اندازه فایل معتبر نیست؛ سقف هر فایل ۲۰ مگابایت است."
+                                else:
+                                    try:
+                                        payload = await api.download_file(file_id, max_bytes=MAX_FILE_BYTES)
+                                        tags, title = parsed_shelf_save
+                                        item, created = file_shelf.save(
+                                            sender_id,
+                                            payload,
+                                            filename=document.get("file_name") or "file",
+                                            title=title,
+                                            tags=tags,
+                                        )
+                                        response = (
+                                            ("فایل رمزگذاری و ذخیره شد." if created else "این فایل قبلاً ذخیره شده بود؛ نسخه تکراری ساخته نشد.")
+                                            + "\nعنوان: " + item.title
+                                            + "\nشناسه: " + item.file_id
+                                            + "\nنوع: " + item.kind
+                                            + f"\nحجم: {item.size_bytes / 1_000_000:.2f} MB"
+                                        )
+                                    except FileShelfError:
+                                        response = "ذخیره فایل انجام نشد؛ نوع فایل پشتیبانی نمی‌شود، محدودیت ظرفیت رد شده یا کلید رمزگذاری در دسترس نیست."
+                                    except TelegramAPIError:
+                                        response = "دریافت فایل از تلگرام ناموفق بود؛ فایل ذخیره نشد."
+                            await _send_response(api, chat_id, response)
+                            metrics.record_reply()
+                            offset = _advance_update_cursor(cursor, offset, update_id)
+                            continue
+
+                    if any(field in message for field in ("document", "photo", "audio", "voice")):
                         if not router.allow_media(message):
                             metrics.record_ignored_update()
                             offset = _advance_update_cursor(cursor, offset, update_id)
@@ -3378,7 +3468,53 @@ async def run(settings: Settings) -> None:
                         else:
                             response = "قالب یا رقم کنترلی کد ملی نامعتبر است."
                     elif user_id is not None and access.is_owner(user_id):
-                        if command_name == "/health":
+                        if command_name == "/shelf":
+                            if chat_id != user_id or chat.get("type") != "private":
+                                response = "کتابخانه فایل فقط در گفت‌وگوی خصوصی مالک قابل استفاده است."
+                            elif file_shelf is None:
+                                response = "کتابخانه فایل به‌دلیل در دسترس نبودن کلید امن سیستم‌عامل غیرفعال است."
+                            else:
+                                action, argument = parse_shelf_command(normalized_text)
+                                try:
+                                    if action == "list":
+                                        response = format_file_shelf_entries(file_shelf.list_for_owner(user_id))
+                                    elif action == "search":
+                                        response = format_file_shelf_entries(file_shelf.search_for_owner(user_id, argument))
+                                    elif action == "delete":
+                                        response = "فایل از کتابخانه حذف شد." if file_shelf.delete_for_owner(user_id, argument) else "فایل پیدا نشد یا متعلق به این حساب نیست."
+                                    elif action == "get":
+                                        stored = file_shelf.read_for_owner(user_id, argument)
+                                        if stored is None:
+                                            response = "فایل پیدا نشد یا متعلق به این حساب نیست."
+                                        else:
+                                            payload, item = stored
+                                            delivery = await send_update_document(
+                                                api,
+                                                delivery_store,
+                                                update_id=update_id,
+                                                chat_id=chat_id,
+                                                document=payload,
+                                                filename=item.output_filename,
+                                                caption="دریافت از کتابخانه خصوصی فایل · " + item.title,
+                                            )
+                                            if delivery == "quarantined":
+                                                LOGGER.warning("File shelf delivery was quarantined; no automatic resend; update=%s", update_id)
+                                            else:
+                                                metrics.record_reply()
+                                            offset = _advance_update_cursor(cursor, offset, update_id)
+                                            continue
+                                    else:
+                                        response = (
+                                            "کتابخانه فایل خصوصی و رمزگذاری‌شده\n"
+                                            "/shelf — فهرست فایل‌ها\n"
+                                            "/shelf search QUERY — جست‌وجو در عنوان، نام و برچسب\n"
+                                            "/shelf get FILE_ID — دریافت فایل\n"
+                                            "/shelf delete FILE_ID — حذف فایل\n"
+                                            "برای ذخیره، یک Document را با کپشن /shelf save tag1,tag2 | title ارسال کن."
+                                        )
+                                except (FileShelfError, ValueError):
+                                    response = "عملیات کتابخانه فایل کامل نشد؛ شناسه، جست‌وجو یا وضعیت ذخیره‌سازی را بررسی کن."
+                        elif command_name == "/health":
                             response = _runtime_health_response(metrics)
                         elif command_name == "/analytics":
                             response = analytics_store.format_summary(days=30)
