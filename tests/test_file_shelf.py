@@ -139,7 +139,7 @@ def test_index_encrypts_metadata_and_authenticates_integrity(tmp_path):
     stored = index.read_bytes()
 
     assert stored.startswith(b"ELAI-FILE-SHELF-INDEX:v1\\n")
-    assert b"عنوان محرمانه" not in stored
+    assert "عنوان محرمانه".encode("utf-8") not in stored
     assert b"private-photo.png" not in stored
     assert b"123" not in stored
     assert store_at(tmp_path).list_for_owner(123) == (item,)
