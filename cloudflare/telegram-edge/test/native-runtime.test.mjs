@@ -1364,7 +1364,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "pairinfo", "pair", "hub", "tools", "note", "notes",
     "task", "tasks", "done", "memory", "memories", "forget",
     "remind", "reminders", "cancelremind",
-    "model", "session", "persona", "intent", "translate", "summarize", "research",
+    "model", "devices", "deviceopen", "devicestatus", "session", "persona", "intent", "translate", "summarize", "research",
     "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz", "self",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
     "bizreadmode", "bizafk", "bizbio", "bizname",
