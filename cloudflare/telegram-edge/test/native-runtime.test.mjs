@@ -521,6 +521,9 @@ test("Persian guide pages explain public and owner commands without exposing pri
   assert.match(privacy, /\/search عبارت/);
   assert.match(ownerWork, /\/cancelremind REMINDER_ID/);
   assert.match(ownerWork, /\/forget MEMORY_ID/);
+  assert.match(ownerWork, /\/devices/);
+  assert.match(ownerWork, /\/deviceopen DEVICE_UUID APP/);
+  assert.match(ownerWork, /\/devicestatus DEVICE_UUID TASK_UUID/);
   assert.match(ownerTools, /\/tools_local/);
   assert.match(ownerTools, /\/quiz/);
   assert.match(ownerBusiness, /\/bizassist on/);
@@ -1349,7 +1352,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "public chats must not receive the owner-only Mini App entry");
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "task"));
   assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === "persona"));
-  for (const command of ["done", "forget", "cancelremind", "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz", "bizreadmode", "bizafk", "bizbio", "bizname", "bizautonomy", "bizstyle", "bizcontacts", "bizreport", "bizcontact", "bizforget"]) {
+  for (const command of ["devices", "deviceopen", "devicestatus", "done", "forget", "cancelremind", "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz", "bizreadmode", "bizafk", "bizbio", "bizname", "bizautonomy", "bizstyle", "bizcontacts", "bizreport", "bizcontact", "bizforget"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
     assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "owner command must not appear in public menu");
   }
@@ -1361,7 +1364,7 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "pairinfo", "pair", "hub", "tools", "note", "notes",
     "task", "tasks", "done", "memory", "memories", "forget",
     "remind", "reminders", "cancelremind",
-    "model", "session", "persona", "intent", "translate", "summarize", "research",
+    "model", "devices", "deviceopen", "devicestatus", "session", "persona", "intent", "translate", "summarize", "research",
     "tools_local", "calc", "textstats", "jsoncheck", "poll", "quiz", "self",
     "biz", "bizpause", "bizassist", "bizquick", "bizstatus",
     "bizreadmode", "bizafk", "bizbio", "bizname",
