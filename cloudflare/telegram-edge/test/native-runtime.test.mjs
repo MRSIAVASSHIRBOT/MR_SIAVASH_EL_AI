@@ -522,6 +522,8 @@ test("Persian guide pages explain public and owner commands without exposing pri
   assert.match(ownerWork, /\/cancelremind REMINDER_ID/);
   assert.match(ownerWork, /\/forget MEMORY_ID/);
   assert.match(ownerWork, /\/devices/);
+  assert.match(ownerWork, /\/agents/);
+  assert.match(ownerWork, /\/agent هدف/);
   assert.match(ownerWork, /\/deviceopen DEVICE_UUID APP/);
   assert.match(ownerWork, /\/devicestatus DEVICE_UUID TASK_UUID/);
   assert.match(ownerTools, /\/tools_local/);
