@@ -32,6 +32,7 @@ hrtf = [
   "sofar>=1.2,<2",
   "av>=18.1.1,<19",
 ]
+video-manim = ["manim==0.22.1"]
 keyring = ["keyring>=25,<26"]
 dev = [
   "pytest>=8,<10",
