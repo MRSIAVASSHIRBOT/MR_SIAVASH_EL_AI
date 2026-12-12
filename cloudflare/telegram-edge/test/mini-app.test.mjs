@@ -147,7 +147,7 @@ test("returns the current command catalogue only to the authenticated owner", as
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.publicCommands.length, 9);
-  assert.equal(body.ownerCommands.length, 55);
+  assert.equal(body.ownerCommands.length, 57);
   for (const command of ["agents", "agent", "devices", "deviceopen", "devicestatus", "bizread", "bizsuggest", "bizsummarize", "biztranslate", "bizsticker"]) {
     assert.ok(body.ownerCommands.some(item => item.command === command));
   }
