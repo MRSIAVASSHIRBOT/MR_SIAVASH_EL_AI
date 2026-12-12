@@ -1648,7 +1648,7 @@ def test_bridge_job_maps_only_the_documented_owner_commands():
 
 def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
     owners = frozenset({123})
-    for command in ("/winstatus", "/wintasks", "/wintasks 5"):
+    for command in ("/winstatus", "/wintasks", "/wintasks 5", "/winprocesses", "/winprocesses 5"):
         assert _bridge_job_command(
             _bridge_job({"command": "dispatch", "text": command}),
             owners,
@@ -1657,7 +1657,6 @@ def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
     for command in (
         "/winopen notepad CONFIRM",
         "/wincancel 12345678-1234-4234-8234-123456789abc CONFIRM",
-        "/winprocesses",
         "/shell whoami",
         "/python print(1)",
     ):
@@ -1666,7 +1665,7 @@ def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
             owners,
         ) is None
 
-    assert BRIDGE_AGENT_COMMANDS == frozenset({"/winstatus", "/wintasks"})
+    assert BRIDGE_AGENT_COMMANDS == frozenset({"/winstatus", "/wintasks", "/winprocesses"})
 
 
 def test_bridge_job_maps_only_allowlisted_owner_dispatch_text():
