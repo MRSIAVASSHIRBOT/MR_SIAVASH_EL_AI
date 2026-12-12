@@ -89,23 +89,23 @@ class DeploymentPipelineScene(Scene):
             fill_color=PANEL,
             fill_opacity=1,
         )
-        card_header = _fa("وظیفهٔ فعلی", 27, MUTED).move_to(UP * 1.05)
+        card_header = _fa("وظیفهٔ فعلی", 31, MUTED).move_to(RIGHT * 0.55 + UP * 1.35)
         task = _fa("نوشتن کد", 43).move_to(DOWN * 0.05 + LEFT * 0.25)
         status = _fa("در حال انجام", 25, BLUE).move_to(DOWN * 1.05 + LEFT * 0.35)
 
         code_window = RoundedRectangle(
-            width=1.45,
-            height=0.92,
+            width=1.15,
+            height=0.78,
             corner_radius=0.12,
             stroke_color=BLUE,
             stroke_width=3,
             fill_color=PANEL_LIGHT,
             fill_opacity=1,
-        ).move_to(UP * 1.58)
+        ).move_to(LEFT * 2.35 + UP * 1.35)
         code_lines = VGroup(
-            Line(LEFT * 0.42, RIGHT * 0.42, color=BLUE, stroke_width=3).shift(UP * 1.75),
-            Line(LEFT * 0.28, RIGHT * 0.28, color=MUTED, stroke_width=3).shift(UP * 1.52),
-            Line(LEFT * 0.34, RIGHT * 0.34, color=MUTED, stroke_width=3).shift(UP * 1.29),
+            Line(LEFT * 0.34, RIGHT * 0.34, color=BLUE, stroke_width=3).move_to(LEFT * 2.35 + UP * 1.49),
+            Line(LEFT * 0.24, RIGHT * 0.24, color=MUTED, stroke_width=3).move_to(LEFT * 2.35 + UP * 1.34),
+            Line(LEFT * 0.28, RIGHT * 0.28, color=MUTED, stroke_width=3).move_to(LEFT * 2.35 + UP * 1.19),
         )
 
         self.play(
@@ -158,8 +158,8 @@ class DeploymentPipelineScene(Scene):
 
         # 2. Make the merge concept explicit: two named branches join one main line.
         merge_title = _fa("ادغام تغییرات", 38).move_to(UP * 2.15)
-        main_label = Text("main", font="DejaVu Sans", font_size=22, color=BLUE)
-        feature_label = Text("feature", font="DejaVu Sans", font_size=22, color=EMERALD)
+        main_label = Text("main", font="DejaVu Sans", font_size=27, color=BLUE, weight=BOLD)
+        feature_label = Text("feature", font="DejaVu Sans", font_size=27, color=EMERALD, weight=BOLD)
         main_label.move_to(LEFT * 2.15 + UP * 1.05)
         feature_label.move_to(LEFT * 2.0 + DOWN * 1.72)
 
