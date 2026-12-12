@@ -22,6 +22,7 @@ The bridge has a bounded lease/attempt policy. Jobs that cannot be safely comple
 | /queue | Cloudflare D1 aggregate counters | Private owner chat |
 | /winstatus | EL_AGENT GET /v1/device | Private owner chat; read-only |
 | /wintasks [1..15] | EL_AGENT GET /v1/tasks | Private owner chat; read-only |
+| /winprocesses [1..15] | EL_AGENT GET /v1/processes?limit=N | Private owner chat; read-only; current Windows account; process name, PID and memory only |
 | Audio/voice upload | local EL_AI spatial-audio processor -> signed WAV delivery | Private owner chat; 20 MB, 90 seconds |
 | /pair CODE, /hub, /tools, task-plan, memory and video metadata commands | EL_AI consumer -> optional HUB | Private owner chat; only when Hub integration is enabled |
 | /agents | EL_AI consumer -> HUB frozen Agent registry | Private owner chat; separate Telegram `agents:read` scope; metadata only |
