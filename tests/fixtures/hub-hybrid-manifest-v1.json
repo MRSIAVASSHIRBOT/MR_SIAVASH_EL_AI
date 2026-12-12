@@ -434,7 +434,7 @@
         "path": "/integrations/telegram/devices/{device_id}/app-launch",
         "auth_mode": "paired_bearer",
         "required_scope": "devices:run",
-        "purpose": "Queue one fixed application alias for the paired owner's active device only when separate current owner grants and the device app.launch scope are present; uses idempotency and does not accept commands, executable paths, scripts, URLs, or arbitrary arguments."
+        "purpose": "Queue one fixed application alias for the paired owner's active device only when current owner grants device.registry.read and device.app_launch plus the device app.launch scope are present; uses idempotency and does not accept commands, executable paths, scripts, URLs, or arbitrary arguments."
       },
       {
         "method": "GET",
