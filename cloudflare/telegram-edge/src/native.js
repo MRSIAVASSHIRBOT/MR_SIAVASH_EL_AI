@@ -39,6 +39,8 @@ export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "pair", description: "اتصال امن EL_AI به HUB محلی" },
   { command: "hub", description: "وضعیت اتصال و مجوزهای HUB" },
   { command: "tools", description: "کاتالوگ ابزارهای مجاز HUB" },
+  { command: "agents", description: "فهرست متخصصان محدود HUB" },
+  { command: "agent", description: "اجرای Agent محلی با محدودیت و مجوز جداگانه" },
   { command: "note", description: "ذخیره یادداشت در حافظه خصوصی HUB" },
   { command: "notes", description: "فهرست یادداشت‌های خصوصی HUB" },
   { command: "task", description: "ثبت وظیفه شخصی تلگرام" },
