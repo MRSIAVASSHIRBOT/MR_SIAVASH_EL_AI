@@ -839,7 +839,11 @@ async def _owner_hub_command(
                     or not isinstance(description, str) or not 1 <= len(description) <= 200
                     or type(version) is not int or version < 1
                     or not isinstance(allowed_tools, list) or len(allowed_tools) > 10
-                    or not all(isinstance(tool, str) and re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", tool) for tool in allowed_tools)
+                    or not all(
+                        isinstance(tool, str)
+                        and re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", tool)
+                        for tool in allowed_tools
+                    )
                     or "instructions" in item
                     or type(max_turns) is not int or not 1 <= max_turns <= 3
                     or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
@@ -891,8 +895,15 @@ async def _owner_hub_command(
                 return "پاسخ اجرای Agent از HUB با قرارداد امنیتی سازگار نیست؛ خروجی نمایش داده نشد."
             if result.get("status") != "completed":
                 error_code = result.get("error_code")
-                safe_code = error_code if isinstance(error_code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code) else "unknown"
-                return f"اجرای Agent کامل نشد. وضعیت: {str(result.get('status', 'unknown'))[:40]} · کد: {safe_code}"
+                safe_code = (
+                    error_code
+                    if isinstance(error_code, str)
+                    and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code)
+                    else "unknown"
+                )
+                status = result.get("status")
+                safe_status = status[:40] if isinstance(status, str) else "unknown"
+                return f"اجرای Agent کامل نشد. وضعیت: {safe_status} · کد: {safe_code}"
             answer = result.get("answer")
             if not isinstance(answer, str) or not answer.strip() or len(answer) > 4_000:
                 return "HUB پاسخ نهایی معتبری از Agent برنگرداند."
@@ -900,11 +911,16 @@ async def _owner_hub_command(
             model = result.get("model")
             model_label = (
                 f"\nمدل محلی: {provider}/{model}"
-                if isinstance(provider, str) and len(provider) <= 64
-                and isinstance(model, str) and len(model) <= 128
+                if (
+                    isinstance(provider, str) and len(provider) <= 64
+                    and isinstance(model, str) and len(model) <= 128
+                )
                 else ""
             )
-            return f"پاسخ Agent محلی:\n\n{answer.strip()}{model_label}\n\nمصرف: {turns} گام · {tool_calls} فراخوانی ابزار · {delegations} واگذاری"
+            return (
+                f"پاسخ Agent محلی:\n\n{answer.strip()}{model_label}\n\n"
+                f"مصرف: {turns} گام · {tool_calls} فراخوانی ابزار · {delegations} واگذاری"
+            )
 
         if command == "/tools":
             if argument:
