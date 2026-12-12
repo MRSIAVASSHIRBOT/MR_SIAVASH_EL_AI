@@ -167,7 +167,7 @@ function businessAutonomyFailureCode(error) {
   if (/workers.?ai|inference|model|generation/i.test(message) && Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) {
     return "workers_ai_http_" + httpStatus;
   }
-  const embeddedStatus = message.match(/(?:http(?: status)?\\s*|status\\s*[:=]?\\s*)(4\\d\\d|5\\d\\d)\\b/i);
+  const embeddedStatus = message.match(/(?:http(?: status)?\s*|status\s*[:=]?\s*)(4\d\d|5\d\d)\b/i);
   if (/workers.?ai|inference|model|generation/i.test(message) && embeddedStatus) {
     return "workers_ai_http_" + embeddedStatus[1];
   }
