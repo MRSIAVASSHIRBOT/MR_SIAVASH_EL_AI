@@ -24,6 +24,8 @@ The bridge has a bounded lease/attempt policy. Jobs that cannot be safely comple
 | /wintasks [1..15] | EL_AGENT GET /v1/tasks | Private owner chat; read-only |
 | Audio/voice upload | local EL_AI spatial-audio processor -> signed WAV delivery | Private owner chat; 20 MB, 90 seconds |
 | /pair CODE, /hub, /tools, task-plan, memory and video metadata commands | EL_AI consumer -> optional HUB | Private owner chat; only when Hub integration is enabled |
+| /agents | EL_AI consumer -> HUB frozen Agent registry | Private owner chat; separate Telegram `agents:read` scope; metadata only |
+| /agent GOAL | EL_AI consumer -> HUB bounded local Agent runner | Private owner chat; separate Telegram `agents:run` scope; local model only, no private context or external side effects |
 | /devices | EL_AI consumer -> owner-scoped HUB device registry | Private owner chat; Telegram `devices:read` plus owner grant `device.registry.read`; metadata only |
 | /deviceopen DEVICE_UUID APP | EL_AI consumer -> HUB policy/grants -> paired device task queue | Private owner chat; Telegram `devices:run`, owner grants `device.registry.read` + `device.app_launch`, device scope `app.launch`; fixed aliases only; idempotent |
 | /devicestatus DEVICE_UUID TASK_UUID | EL_AI consumer -> owner-scoped HUB task metadata | Private owner chat; Telegram `devices:read` plus owner grant `device.registry.read`; not independent outcome verification |
