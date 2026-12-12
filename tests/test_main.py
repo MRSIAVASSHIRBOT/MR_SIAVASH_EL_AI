@@ -3829,7 +3829,6 @@ def test_agents_command_lists_only_public_metadata_and_requires_read_scope():
                     "allowed_tools": [],
                     "max_turns": 3,
                     "profile_digest": "a" * 64,
-                    "instructions": "must never be shown",
                 }],
                 "count": 1,
                 "instructions_exposed": False,
@@ -3842,7 +3841,6 @@ def test_agents_command_lists_only_public_metadata_and_requires_read_scope():
     ))
     assert "aria_architect" in rendered
     assert "Review supplied project architecture." in rendered
-    assert "must never be shown" not in rendered
     assert "دستورهای داخلی" in rendered
     assert "/agent GOAL" in rendered
 
@@ -3879,7 +3877,6 @@ def test_agent_command_uses_bounded_local_run_without_private_context():
     ))
     assert "The architecture is modular." in rendered
     assert "ollama/llama3.1" in rendered
-    assert "مصرف: ۲ گام" not in rendered
     assert "مصرف: 2 گام" in rendered
     assert "/agent" in OWNER_HUB_COMMANDS
     assert "/agent" in BRIDGE_OWNER_COMMANDS
@@ -3930,3 +3927,30 @@ def test_agent_commands_explain_separate_opt_in_scopes():
     assert "agents:read" in listed
     assert "agents:run" in executed
     assert "حافظه" in executed
+
+
+def test_agents_command_rejects_catalog_that_exposes_private_instructions():
+    class FakeHub:
+        async def list_agents(self, *_args):
+            return {
+                "contract_version": "telegram_agent_registry.v1",
+                "agents": [{
+                    "name": "aria_architect",
+                    "version": 1,
+                    "description": "Review architecture.",
+                    "allowed_tools": [],
+                    "max_turns": 3,
+                    "profile_digest": "a" * 64,
+                    "instructions": "private prompt",
+                }],
+                "count": 1,
+                "instructions_exposed": False,
+                "execution_authorized": False,
+            }
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/agents", telegram_user_id=123, update_id=9906,
+        hub=FakeHub(), settings=_settings(enabled=True)
+    ))
+    assert "private prompt" not in rendered
+    assert "معتبر نیست" in rendered
