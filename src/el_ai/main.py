@@ -12,7 +12,7 @@ import re
 import signal
 import time
 from pathlib import Path
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from dotenv import load_dotenv
 
@@ -102,7 +102,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pairinfo", "/pair", "/doctor", "/hub", "/tools", "/models", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
+    "/pairinfo", "/pair", "/doctor", "/hub", "/tools", "/models", "/devices", "/deviceopen", "/devicestatus", "/agents", "/agent", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -114,7 +114,7 @@ OWNER_HUB_COMMANDS = frozenset({
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
 BRIDGE_OWNER_COMMANDS = frozenset({
-    "/pairinfo", "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+    "/pairinfo", "/doctor", "/hub", "/tools", "/devices", "/deviceopen", "/devicestatus", "/agents", "/agent", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
     "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -126,7 +126,7 @@ BRIDGE_OWNER_COMMANDS = frozenset({
     "/videosceneexport", "/openmontage", "/openmontageimport",
 })
 
-BRIDGE_AGENT_COMMANDS = frozenset({"/winstatus", "/wintasks"})
+BRIDGE_AGENT_COMMANDS = frozenset({"/winstatus", "/wintasks", "/winprocesses"})
 
 
 def _next_update_offset(offset: int | None, update_id: object) -> int | None:
@@ -678,7 +678,7 @@ async def _owner_hub_command(
             return "اتصال انجام نشد؛ کد ممکن است نامعتبر یا منقضی شده باشد. هیچ اطلاعات محرمانه‌ای ثبت نشده است."
 
     if command not in {
-        "/hub", "/tools", "/models", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject", "/taskresult", "/taskcancel",
+        "/hub", "/tools", "/models", "/devices", "/deviceopen", "/devicestatus", "/agents", "/agent", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject", "/taskresult", "/taskcancel",
         "/taskhistory", "/taskwatch", "/taskunwatch", "/taskwatches",
         "/videoproviders", "/videoroute", "/videohistory", "/videostatus", "/videocancel",
         "/videodrafts", "/videorenders", "/videorendercheck", "/videorender", "/videorenderstatus",
@@ -800,6 +800,128 @@ async def _owner_hub_command(
             if len(validated_models) > shown:
                 lines.append(f"نمایش {shown} مدل از {len(validated_models)} مدل.")
             return "\n".join(lines)
+        if command == "/agents":
+            if argument:
+                return "این دستور بدون آرگومان اجرا می‌شود: /agents"
+            try:
+                catalog = await hub.list_agents(telegram_user_id)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز agents:read برای این اتصال فعال نیست؛ مالک باید آن را جداگانه در پنل HUB اعطا کند."
+                raise
+            agents = catalog.get("agents")
+            count = catalog.get("count")
+            if (
+                catalog.get("contract_version") != "telegram_agent_registry.v1"
+                or catalog.get("instructions_exposed") is not False
+                or catalog.get("execution_authorized") is not False
+                or not isinstance(agents, list)
+                or len(agents) > 20
+                or type(count) is not int
+                or count != len(agents)
+            ):
+                return "پاسخ فهرست Agentها از HUB معتبر نیست."
+            lines = [
+                "متخصصان ثبت‌شده در HUB",
+                "فقط نام و توضیح عمومی نمایش داده می‌شود؛ دستورهای داخلی و مجوز اجرا افشا نمی‌شوند.",
+            ]
+            for item in agents[:8]:
+                if not isinstance(item, dict):
+                    return "پاسخ فهرست Agentها از HUB معتبر نیست."
+                name = item.get("name")
+                description = item.get("description")
+                version = item.get("version")
+                allowed_tools = item.get("allowed_tools")
+                max_turns = item.get("max_turns")
+                digest = item.get("profile_digest")
+                if (
+                    not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", name)
+                    or not isinstance(description, str) or not 1 <= len(description) <= 200
+                    or type(version) is not int or version < 1
+                    or not isinstance(allowed_tools, list) or len(allowed_tools) > 10
+                    or not all(
+                        isinstance(tool, str)
+                        and re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", tool)
+                        for tool in allowed_tools
+                    )
+                    or "instructions" in item
+                    or type(max_turns) is not int or not 1 <= max_turns <= 3
+                    or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                ):
+                    return "پاسخ فهرست Agentها از HUB معتبر نیست."
+                lines.append(
+                    f"\n{name} · نسخه {version} · حداکثر {max_turns} گام\n"
+                    f"{description}\n"
+                    f"ابزارهای تعریف‌شده: {', '.join(allowed_tools) if allowed_tools else 'بدون ابزار'}"
+                )
+            if not agents:
+                lines.append("\nهیچ متخصصی در رجیستری HUB ثبت نشده است.")
+            elif len(agents) > 8:
+                lines.append(f"\nنمایش ۸ متخصص از {count} متخصص.")
+            lines.append("\nبرای اجرای محدود و محلی از /agent GOAL استفاده کن؛ مجوز agents:run جداگانه لازم است.")
+            return "\n".join(lines)
+
+        if command == "/agent":
+            if not argument:
+                return "روش استفاده: /agent هدف موردنظر — اجرای Agent فقط محلی، محدود و بدون دسترسی به حافظه خصوصی است."
+            if len(argument) > 1_000:
+                return "هدف Agent حداکثر باید ۱۰۰۰ نویسه باشد."
+            try:
+                result = await hub.run_agent(telegram_user_id, argument)
+            except ValueError:
+                return "درخواست Agent از محدوده‌های مجاز خارج است؛ هیچ اجرا یا اثر خارجی انجام نشد."
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز agents:run فعال نیست؛ مالک باید آن را جداگانه در HUB اعطا کند. این مجوز به‌تنهایی دسترسی حافظه نمی‌دهد."
+                if exc.status_code == 503:
+                    return "استنتاج محلی HUB در دسترس نیست؛ اجرای راه‌دور یا جایگزین ابری انجام نشد."
+                raise
+            permitted_tools = result.get("permitted_tools")
+            context_sources = result.get("context_sources")
+            context_count = result.get("context_passage_count")
+            turns = result.get("turns")
+            tool_calls = result.get("tool_calls")
+            delegations = result.get("delegations")
+            if (
+                result.get("contract_version") != "telegram_agent_run.v1"
+                or result.get("external_side_effects_performed") is not False
+                or permitted_tools != ["text.echo"]
+                or not isinstance(context_sources, list) or context_sources
+                or type(context_count) is not int or context_count != 0
+                or type(turns) is not int or not 0 <= turns <= 3
+                or type(tool_calls) is not int or not 0 <= tool_calls <= 1
+                or type(delegations) is not int or not 0 <= delegations <= 2
+            ):
+                return "پاسخ اجرای Agent از HUB با قرارداد امنیتی سازگار نیست؛ خروجی نمایش داده نشد."
+            if result.get("status") != "completed":
+                error_code = result.get("error_code")
+                safe_code = (
+                    error_code
+                    if isinstance(error_code, str)
+                    and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code)
+                    else "unknown"
+                )
+                status = result.get("status")
+                safe_status = status[:40] if isinstance(status, str) else "unknown"
+                return f"اجرای Agent کامل نشد. وضعیت: {safe_status} · کد: {safe_code}"
+            answer = result.get("answer")
+            if not isinstance(answer, str) or not answer.strip() or len(answer) > 4_000:
+                return "HUB پاسخ نهایی معتبری از Agent برنگرداند."
+            provider = result.get("provider")
+            model = result.get("model")
+            model_label = (
+                f"\nمدل محلی: {provider}/{model}"
+                if (
+                    isinstance(provider, str) and len(provider) <= 64
+                    and isinstance(model, str) and len(model) <= 128
+                )
+                else ""
+            )
+            return (
+                f"پاسخ Agent محلی:\n\n{answer.strip()}{model_label}\n\n"
+                f"مصرف: {turns} گام · {tool_calls} فراخوانی ابزار · {delegations} واگذاری"
+            )
+
         if command == "/tools":
             if argument:
                 return "این دستور بدون آرگومان اجرا می‌شود: /tools"
@@ -849,6 +971,167 @@ async def _owner_hub_command(
                 lines.append(f"\nنمایش {shown} ابزار از {len(tools)} ابزار.")
             lines.append("\nاجرای ابزار، مجوزها و تأییدهای لازم مسیر جداگانه دارند.")
             return "".join(lines)
+        if command == "/devices":
+            if argument:
+                return "این دستور بدون آرگومان است: /devices"
+            try:
+                result = await hub.list_devices(telegram_user_id)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return (
+                        "مجوز devices:read برای ربات فعال نیست یا مالک هنوز device.registry.read را در HUB صادر نکرده است. "
+                        "این دو مجوز مستقل‌اند و باید جداگانه فعال شوند."
+                    )
+                raise
+            devices = result.get("devices")
+            count = result.get("count")
+            if (
+                result.get("contract_version") != "telegram_device_registry.v1"
+                or not isinstance(devices, list)
+                or len(devices) > 100
+                or type(count) is not int
+                or count != len(devices)
+            ):
+                return "پاسخ فهرست دستگاه‌ها از HUB معتبر نیست."
+            lines = [
+                "دستگاه‌های جفت‌شده با HUB",
+                "فقط فراداده نمایش داده می‌شود؛ هیچ فرمانی روی دستگاه اجرا نشده است.",
+            ]
+            for item in devices[:10]:
+                if not isinstance(item, dict):
+                    return "پاسخ فهرست دستگاه‌ها از HUB معتبر نیست."
+                device_id = item.get("device_id")
+                platform = item.get("platform")
+                label = item.get("label")
+                status = item.get("status")
+                runtime = item.get("runtime_state")
+                scopes = item.get("granted_scopes")
+                if (
+                    not isinstance(device_id, str)
+                    or len(device_id) != 36
+                    or not isinstance(platform, str)
+                    or platform not in {"windows", "android", "browser"}
+                    or not isinstance(label, str)
+                    or not 1 <= len(label) <= 64
+                    or not isinstance(status, str)
+                    or status not in {"active", "revoked"}
+                    or not isinstance(runtime, str)
+                    or runtime not in {"unknown", "ready", "busy", "degraded"}
+                    or not isinstance(scopes, list)
+                    or len(scopes) > 8
+                    or not all(isinstance(scope, str) and len(scope) <= 80 for scope in scopes)
+                ):
+                    return "پاسخ فهرست دستگاه‌ها از HUB معتبر نیست."
+                lines.append(
+                    f"\n{label} · {platform} · {status} · runtime: {runtime}"
+                    f"\nDevice ID: {device_id}"
+                    f"\nScope: {', '.join(scopes) if scopes else 'بدون Scope'}"
+                )
+            if not devices:
+                lines.append("\nهیچ دستگاهی با این حساب جفت نشده است.")
+            elif len(devices) > 10:
+                lines.append(f"\nنمایش ۱۰ دستگاه از {count} دستگاه.")
+            return "\n".join(lines)
+
+        if command == "/deviceopen":
+            parts = argument.split()
+            if len(parts) != 2:
+                return (
+                    "روش استفاده: /deviceopen DEVICE_UUID APP\n"
+                    "برنامه‌های مجاز: notepad، calculator، explorer، browser، chatgpt\n"
+                    "ابتدا /devices را اجرا کن تا شناسه دستگاه را ببینی."
+                )
+            raw_device_id, app = parts[0], parts[1].lower()
+            try:
+                canonical_device_id = str(UUID(raw_device_id))
+            except (ValueError, TypeError, AttributeError):
+                return "شناسه دستگاه معتبر نیست؛ شناسه را از خروجی /devices کپی کن."
+            allowed_apps = {"notepad", "calculator", "explorer", "browser", "chatgpt"}
+            if app not in allowed_apps:
+                return "نام برنامه مجاز نیست. گزینه‌ها: notepad، calculator، explorer، browser، chatgpt"
+            idempotency_key = str(uuid5(
+                NAMESPACE_URL,
+                f"mr-siavash-el-ai-device-open:{telegram_user_id}:{update_id}:{canonical_device_id}:{app}",
+            ))
+            try:
+                result = await hub.submit_device_app_launch(
+                    telegram_user_id, canonical_device_id, app, idempotency_key
+                )
+            except ValueError:
+                return "درخواست اجرای برنامه معتبر نیست؛ هیچ کاری به دستگاه ارسال نشد."
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return (
+                        "مجوز کافی برای این درخواست وجود ندارد. اتصال تلگرام باید devices:run داشته باشد و مالک در HUB "
+                        "مجوزهای device.registry.read و device.app_launch را صادر کند؛ دستگاه هم باید app.launch داشته باشد."
+                    )
+                if exc.status_code == 404:
+                    return "دستگاه فعال پیدا نشد؛ وضعیت جفت‌سازی را با /devices بررسی کن."
+                if exc.status_code == 409:
+                    return "صف دستگاه با درخواست دیگری تعارض دارد؛ وضعیت را بررسی کن و درخواست را بی‌دلیل تکرار نکن."
+                if exc.status_code == 422:
+                    return "HUB درخواست اجرای برنامه را نپذیرفت؛ محدودیت‌های دستگاه یا زمان‌بندی را بررسی کن."
+                raise
+            task = result.get("task")
+            if (
+                result.get("contract_version") != "telegram_device_task.v1"
+                or not isinstance(task, dict)
+                or result.get("idempotent_replay") not in {True, False}
+                or task.get("action") != "app.launch"
+                or task.get("app") != app
+                or task.get("status") not in {
+                    "queued", "claimed", "reported_succeeded", "reported_failed",
+                    "cancelled", "expired", "unknown_outcome",
+                }
+                or not isinstance(task.get("task_id"), str)
+                or not isinstance(task.get("device_id"), str)
+            ):
+                return "پاسخ ثبت وظیفه دستگاه از HUB معتبر نیست."
+            return (
+                f"درخواست اجرای {app} در صف HUB ثبت شد.\n"
+                f"Task ID: {task['task_id']}\n"
+                f"وضعیت فعلی: {task['status']}\n"
+                f"تکرار idempotent: {'بله' if result['idempotent_replay'] else 'خیر'}\n"
+                "ثبت در صف به معنی اجرای برنامه نیست؛ برای نتیجه از /devicestatus DEVICE_UUID TASK_UUID استفاده کن."
+            )
+
+        if command == "/devicestatus":
+            parts = argument.split()
+            if len(parts) != 2:
+                return "روش استفاده: /devicestatus DEVICE_UUID TASK_UUID"
+            try:
+                device_id, task_id = str(UUID(parts[0])), str(UUID(parts[1]))
+                result = await hub.get_device_task(telegram_user_id, device_id, task_id)
+            except ValueError:
+                return "شناسه دستگاه یا وظیفه معتبر نیست؛ هر دو باید UUID باشند."
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز devices:read یا مجوز مالک device.registry.read فعال نیست."
+                if exc.status_code == 404:
+                    return "وظیفه دستگاه پیدا نشد یا متعلق به دستگاه/مالک دیگری است."
+                raise
+            if (
+                result.get("task_id") != task_id
+                or result.get("device_id") != device_id
+                or result.get("action") != "app.launch"
+                or result.get("status") not in {
+                    "queued", "claimed", "reported_succeeded", "reported_failed",
+                    "cancelled", "expired", "unknown_outcome",
+                }
+                or result.get("app") not in {"notepad", "calculator", "explorer", "browser", "chatgpt"}
+            ):
+                return "پاسخ وضعیت وظیفه دستگاه از HUB معتبر نیست."
+            verified = result.get("outcome_verified")
+            verification_text = (
+                "HUB هنوز تأیید مستقل نتیجه را گزارش نکرده است."
+                if verified is not True
+                else "نتیجه از دستگاه گزارش شده است؛ این پرچم به معنی راستی‌آزمایی مستقل نیست."
+            )
+            return (
+                f"وضعیت وظیفه دستگاه\nبرنامه: {result['app']}\n"
+                f"وضعیت: {result['status']}\n{verification_text}"
+            )
+
         if command == "/tasks":
             parts = argument.split(maxsplit=1)
             status_filter = parts[0] if parts and parts[0] in TASK_STATUSES else None
@@ -2447,6 +2730,9 @@ OWNER_BOT_COMMANDS = (
     {"command": "hub", "description": "وضعیت اتصال Hub"},
     {"command": "tools", "description": "کاتالوگ فقط‌خواندنی ابزارهای Hub"},
     {"command": "models", "description": "فهرست فقط‌خواندنی مدل‌ها و ارائه‌دهندگان Hub"},
+    {"command": "devices", "description": "مشاهدهٔ دستگاه‌های جفت‌شده با HUB"},
+    {"command": "deviceopen", "description": "ثبت درخواست اجرای برنامهٔ ازپیش‌مجاز روی دستگاه"},
+    {"command": "devicestatus", "description": "مشاهدهٔ وضعیت درخواست دستگاه"},
     {"command": "capabilities", "description": "وضعیت رجیستری قابلیت‌های درخواستی EL_AI"},
     {"command": "tasks", "description": "فهرست وظایف"},
     {"command": "todo", "description": "مدیریت فهرست کارهای شخصی"},

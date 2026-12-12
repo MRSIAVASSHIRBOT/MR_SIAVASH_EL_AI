@@ -39,6 +39,8 @@ export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "pair", description: "اتصال امن EL_AI به HUB محلی" },
   { command: "hub", description: "وضعیت اتصال و مجوزهای HUB" },
   { command: "tools", description: "کاتالوگ ابزارهای مجاز HUB" },
+  { command: "agents", description: "فهرست متخصصان محدود HUB" },
+  { command: "agent", description: "اجرای Agent محلی با محدودیت و مجوز جداگانه" },
   { command: "note", description: "ذخیره یادداشت در حافظه خصوصی HUB" },
   { command: "notes", description: "فهرست یادداشت‌های خصوصی HUB" },
   { command: "task", description: "ثبت وظیفه شخصی تلگرام" },
@@ -51,6 +53,9 @@ export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "reminders", description: "دیدن یادآوری‌های فعال" },
   { command: "cancelremind", description: "لغو یک یادآوری با شناسه" },
   { command: "model", description: "انتخاب مدل مجاز دستیار" },
+  { command: "devices", description: "دستگاه‌های جفت‌شده با HUB" },
+  { command: "deviceopen", description: "ثبت درخواست اجرای برنامه روی دستگاه" },
+  { command: "devicestatus", description: "وضعیت درخواست دستگاه" },
   { command: "session", description: "مدیریت نشست‌های گفت‌وگو" },
   { command: "persona", description: "تنظیم سبک پاسخ‌گویی" },
   { command: "intent", description: "تحلیل هدف و پیش‌نمایش برنامه" },
@@ -87,6 +92,7 @@ export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "queue", description: "وضعیت صف اتصال محلی" },
   { command: "winstatus", description: "وضعیت فقط‌خواندنی EL_AGENT روی Windows" },
   { command: "wintasks", description: "فهرست فقط‌خواندنی وظایف زمان‌بندی‌شده Windows" },
+  { command: "winprocesses", description: "فهرست فقط‌خواندنی پردازش‌های حساب فعلی Windows" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({

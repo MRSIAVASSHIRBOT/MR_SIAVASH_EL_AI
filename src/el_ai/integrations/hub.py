@@ -41,6 +41,10 @@ ALLOWED_TELEGRAM_SCOPES = frozenset({
     "video:analyze",
     "video:render",
     "video:cancel",
+    "devices:read",
+    "devices:run",
+    "agents:read",
+    "agents:run",
 })
 
 
@@ -55,6 +59,9 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/status",
     "/integrations/telegram/tools",
     "/integrations/telegram/models",
+    "/integrations/telegram/devices",
+    "/integrations/telegram/agents",
+    "/integrations/telegram/agents/run",
     "/integrations/telegram/agent/plan-preview",
     "/integrations/telegram/agent/work-orders/analyze",
     "/integrations/telegram/agent/plans",
@@ -203,6 +210,27 @@ class HubClient:
                 "cancel", "events", "result"
             }:
                 return f"{task_prefix}{{task_id}}/{suffix[1]}"
+        device_prefix = "/integrations/telegram/devices/"
+        if path_only.startswith(device_prefix):
+            suffix = path_only[len(device_prefix):].split("/")
+            if len(suffix) == 2 and suffix[0] and suffix[1] == "app-launch":
+                try:
+                    UUID(suffix[0])
+                except ValueError:
+                    return "unknown"
+                return f"{device_prefix}{{device_id}}/app-launch"
+            if (
+                len(suffix) == 3
+                and suffix[0]
+                and suffix[1] == "tasks"
+                and suffix[2]
+            ):
+                try:
+                    UUID(suffix[0])
+                    UUID(suffix[2])
+                except ValueError:
+                    return "unknown"
+                return f"{device_prefix}{{device_id}}/tasks/{{task_id}}"
         return "unknown"
 
     @staticmethod
@@ -785,6 +813,108 @@ class HubClient:
         """Read configured model/provider descriptors through the models:read scope."""
         return await self._authorized(
             "GET", "/integrations/telegram/models", telegram_user_id
+        )
+
+    async def list_devices(self, telegram_user_id: int) -> dict[str, object]:
+        """Read only the owner's device metadata through the separately scoped Hub API."""
+        return await self._authorized(
+            "GET", "/integrations/telegram/devices", telegram_user_id
+        )
+
+    async def list_agents(self, telegram_user_id: int) -> dict[str, object]:
+        """Read frozen specialist metadata; this does not authorize an Agent run."""
+        return await self._authorized(
+            "GET", "/integrations/telegram/agents", telegram_user_id
+        )
+
+    async def run_agent(
+        self,
+        telegram_user_id: int,
+        goal: str,
+        *,
+        context_query: str | None = None,
+        include_memory: bool = False,
+        include_knowledge: bool = False,
+        knowledge_freshness_policy: str = "include_all",
+        max_turns: int = 3,
+        max_output_tokens: int = 384,
+        max_runtime_seconds: int = 20,
+        max_total_output_tokens: int = 1_024,
+    ) -> dict[str, object]:
+        """Run the separately scoped, bounded local-only Agent API."""
+        if not isinstance(goal, str) or not goal.strip() or len(goal) > 1_000:
+            raise ValueError("Agent goal must contain 1 to 1000 characters")
+        if context_query is not None and (
+            not isinstance(context_query, str) or not context_query.strip()
+            or len(context_query) > 200
+        ):
+            raise ValueError("Agent context query must contain 1 to 200 characters")
+        if type(include_memory) is not bool or type(include_knowledge) is not bool:
+            raise ValueError("Agent context flags must be booleans")
+        if (
+            not isinstance(knowledge_freshness_policy, str)
+            or knowledge_freshness_policy not in {"include_all", "owner_reviewed_current_only"}
+        ):
+            raise ValueError("Unsupported knowledge freshness policy")
+        if type(max_turns) is not int or not 1 <= max_turns <= 3:
+            raise ValueError("Agent turn limit must be between 1 and 3")
+        if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 512:
+            raise ValueError("Agent output token limit must be between 1 and 512")
+        if type(max_runtime_seconds) is not int or not 1 <= max_runtime_seconds <= 30:
+            raise ValueError("Agent runtime limit must be between 1 and 30 seconds")
+        if type(max_total_output_tokens) is not int or not 1 <= max_total_output_tokens <= 1_536:
+            raise ValueError("Agent total output token limit must be between 1 and 1536")
+        payload = {
+            "goal": goal.strip(),
+            "context_query": context_query.strip() if context_query is not None else None,
+            "include_memory": include_memory,
+            "include_knowledge": include_knowledge,
+            "knowledge_freshness_policy": knowledge_freshness_policy,
+            "max_turns": max_turns,
+            "max_output_tokens": max_output_tokens,
+            "max_runtime_seconds": max_runtime_seconds,
+            "max_total_output_tokens": max_total_output_tokens,
+        }
+        return await self._authorized(
+            "POST", "/integrations/telegram/agents/run", telegram_user_id, payload
+        )
+
+    async def submit_device_app_launch(
+        self,
+        telegram_user_id: int,
+        device_id: str,
+        app: str,
+        idempotency_key: str,
+    ) -> dict[str, object]:
+        """Queue one supported device app launch; the device remains execution authority."""
+        try:
+            canonical_device_id = str(UUID(device_id))
+            canonical_idempotency_key = str(UUID(idempotency_key))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Device and idempotency identifiers must be canonical UUIDs") from exc
+        allowed_apps = {"notepad", "calculator", "explorer", "browser", "chatgpt"}
+        if not isinstance(app, str) or app not in allowed_apps:
+            raise ValueError("Unsupported device application alias")
+        return await self._authorized(
+            "POST",
+            f"/integrations/telegram/devices/{canonical_device_id}/app-launch",
+            telegram_user_id,
+            {"app": app, "idempotency_key": canonical_idempotency_key},
+        )
+
+    async def get_device_task(
+        self, telegram_user_id: int, device_id: str, task_id: str
+    ) -> dict[str, object]:
+        """Read metadata for one device task belonging to the paired owner."""
+        try:
+            canonical_device_id = str(UUID(device_id))
+            canonical_task_id = str(UUID(task_id))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Device and task identifiers must be UUIDs") from exc
+        return await self._authorized(
+            "GET",
+            f"/integrations/telegram/devices/{canonical_device_id}/tasks/{canonical_task_id}",
+            telegram_user_id,
         )
 
     async def get_task(self, telegram_user_id: int, task_id: str) -> dict[str, object]:

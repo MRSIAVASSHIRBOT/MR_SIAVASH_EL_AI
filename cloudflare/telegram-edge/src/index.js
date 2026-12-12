@@ -29,7 +29,7 @@ const TELEGRAM_WEBHOOK_PATH = "/telegram/webhook";
 const CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const BRIDGE_OWNER_COMMANDS = new Set([
-  "/pairinfo", "/doctor", "/hub", "/tools", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+  "/pairinfo", "/doctor", "/hub", "/tools", "/agents", "/agent", "/devices", "/deviceopen", "/devicestatus", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
   "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
   "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
   "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -43,7 +43,7 @@ const BRIDGE_OWNER_COMMANDS = new Set([
 
 const NATIVE_BRIDGE_COMMANDS = new Set([
   ...[...BRIDGE_OWNER_COMMANDS].filter(command => !["/task", "/tasks", "/memory"].includes(command)),
-  "/pair", "/winstatus", "/wintasks",
+  "/pair", "/winstatus", "/wintasks", "/winprocesses",
 ]);
 
 

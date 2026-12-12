@@ -1,5 +1,10 @@
 # Native Cloudflare runtime
 
+## Current source checkpoint — 2026-12-12
+
+The current EL_AI source mainline is `5a51741e7d171a4a12eea686a1207b44142e71ea`. Combined PR #325 supersedes PR #318 and adds the owner-scoped HUB device bridge, bounded read-only `/winprocesses`, and the scoped `/agents` and `/agent` commands. It depends on HUB PR #737 for the v1.3 Agent registry/run API. These changes remain unmerged in this checkpoint and are not available in the deployed Worker; they require successful exact-head CI, source merge, a production Worker deployment and owner-side Telegram round-trip acceptance. Historical Worker version/deployment notes below are dated evidence, not a claim about the latest deployment.
+
+
 The production Telegram Worker is currently running `TELEGRAM_RUNTIME_MODE=native`. Cloudflare's live deployment API read-back on 2026-12-09 confirms Worker version 62 (`5b9fa7b9-8975-4607-bf42-f9b1e4d5ebdd`) serving 100% of traffic from EL_AI main commit `23b9fb5057814f897f7da7e0402fd618ee1eb129`, in deployment `77b32ef1-a673-4055-994f-c0a0467a887e`. The owner-focused Main Mini App remains served at `/app`. The legacy `DB` file/command bridge remains a separate optional adapter; it is not the production Native conversation store and must not be used as a second Telegram update poller.
 
 ## Required bindings
@@ -26,7 +31,7 @@ The production Native Worker accepts Telegram **private-chat** messages. Every p
 - `/start` and `/menu` send the self-contained Telegram Widget dashboard. If Widget delivery or the client is unavailable, the Worker falls back to a Rich Message with inline navigation.
 - `/guide` and `/help` render the Persian command guide. Pages are `start`, `public`, `privacy`, `ai`, `work` and `tools`; owner pages are redirected to the public guide for non-owners.
 - On dashboard launch, the Worker calls Telegram `setMyCommands` with `all_private_chats` scope for the curated public shortcuts. In the configured owner's private chat, it applies a narrower `chat` scope with the curated owner shortcuts as well.
-- The refreshed menu exposes 9 public and 40 owner-only primary shortcuts. The owner catalogue now includes task completion, note deletion, reminder cancellation, local tools, deterministic calculator/text/JSON tools, polls/quizzes and Business profile/availability controls. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler or grant/revoke its authorization.
+- The proposed PR #325 menu exposes 9 public and 58 owner-only primary shortcuts; this count describes the unmerged source branch, not the deployed Worker. The owner catalogue now includes task completion, note deletion, reminder cancellation, local tools, deterministic calculator/text/JSON tools, polls/quizzes and Business profile/availability controls. Other implemented commands remain available through the Persian topic guide or direct invocation; hiding a command from the menu does not remove its handler or grant/revoke its authorization.
 - Telegram command names follow Bot API constraints (lowercase English letters, digits and underscore, up to 32 characters). `/tools_local` is the menu-compatible name; `/tools-local` remains accepted as a backward-compatible text alias.
 - The Worker uses `setMySettings` only for inline-query support and a Persian inline placeholder. It does not silently alter privacy mode, group access, callback-query mode or private-topic settings.
 - Widget actions are a strict allowlist. The page has no external network requests; viewer identity is derived from Telegram's authenticated update.

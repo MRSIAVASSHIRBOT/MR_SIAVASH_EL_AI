@@ -2366,3 +2366,157 @@ async def test_openmontage_media_upload_rejects_invalid_uuid_size_and_signature(
             idempotency_key="test-oversized-mp4",
         )
     await client.close()
+
+
+
+@pytest.mark.asyncio
+async def test_device_bridge_client_uses_independent_scopes_and_canonical_routes():
+    store = MemoryStore()
+    requests = []
+    device_id = "99999999-9999-4999-8999-999999999999"
+    task_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    idempotency_key = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(200, json={
+                "access_token": "device-access",
+                "refresh_token": "device-refresh",
+                "client_id": "client-device",
+                "expires_in": 900,
+                "refresh_expires_in": 86400,
+                "scopes": ["devices:read", "devices:run"],
+            })
+        if request.method == "GET" and request.url.path == "/integrations/telegram/devices":
+            return httpx.Response(200, json={
+                "contract_version": "telegram_device_registry.v1",
+                "devices": [],
+                "count": 0,
+            })
+        if request.method == "POST" and request.url.path.endswith("/app-launch"):
+            return httpx.Response(201, json={
+                "contract_version": "telegram_device_task.v1",
+                "task": {
+                    "task_id": task_id, "device_id": device_id, "action": "app.launch",
+                    "app": "notepad", "status": "queued",
+                },
+                "idempotent_replay": False,
+            })
+        return httpx.Response(200, json={
+            "contract_version": "telegram_device_task.v1",
+            "task_id": task_id,
+            "device_id": device_id,
+            "action": "app.launch",
+            "app": "notepad",
+            "status": "queued",
+            "outcome_verified": None,
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000", "client-device", store,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.pair("one-time-pairing-code", 123456)
+    devices = await client.list_devices(123456)
+    queued = await client.submit_device_app_launch(
+        123456, device_id, "notepad", idempotency_key
+    )
+    status = await client.get_device_task(123456, device_id, task_id)
+
+    assert devices["contract_version"] == "telegram_device_registry.v1"
+    assert queued["task"]["task_id"] == task_id
+    assert status["task_id"] == task_id
+    assert HubClient._route_template(requests[1].url.path) == "/integrations/telegram/devices"
+    assert HubClient._route_template(requests[2].url.path) == "/integrations/telegram/devices/{device_id}/app-launch"
+    assert HubClient._route_template(requests[3].url.path) == "/integrations/telegram/devices/{device_id}/tasks/{task_id}"
+    assert json.loads(requests[2].content) == {
+        "app": "notepad", "idempotency_key": idempotency_key
+    }
+    with pytest.raises(ValueError, match="Unsupported device application"):
+        await client.submit_device_app_launch(
+            123456, device_id, "powershell", idempotency_key
+        )
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_agent_registry_and_run_client_use_separate_scopes_and_bounded_payloads():
+    store = MemoryStore()
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(200, json={
+                "access_token": "agent-access",
+                "refresh_token": "agent-refresh",
+                "client_id": "client-agent",
+                "expires_in": 900,
+                "refresh_expires_in": 86400,
+                "scopes": ["agents:read", "agents:run"],
+            })
+        if request.method == "GET":
+            return httpx.Response(200, json={
+                "contract_version": "telegram_agent_registry.v1",
+                "agents": [{
+                    "name": "aria_architect",
+                    "version": 1,
+                    "description": "Review supplied architecture.",
+                    "allowed_tools": [],
+                    "max_turns": 3,
+                    "profile_digest": "a" * 64,
+                }],
+                "count": 1,
+                "instructions_exposed": False,
+                "execution_authorized": False,
+            })
+        return httpx.Response(200, json={
+            "contract_version": "telegram_agent_run.v1",
+            "run_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "status": "completed",
+            "answer": "Bounded local answer.",
+            "error_code": None,
+            "provider": "ollama",
+            "model": "llama3.1",
+            "turns": 1,
+            "tool_calls": 0,
+            "delegations": 0,
+            "context_passage_count": 0,
+            "context_sources": [],
+            "permitted_tools": ["text.echo"],
+            "external_side_effects_performed": False,
+        })
+
+    client = HubClient(
+        "http://127.0.0.1:8000", "client-agent", store,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.pair("one-time-pairing-code", 123456)
+    catalog = await client.list_agents(123456)
+    result = await client.run_agent(123456, "  Review the project architecture  ")
+
+    assert catalog["contract_version"] == "telegram_agent_registry.v1"
+    assert catalog["instructions_exposed"] is False
+    assert catalog["execution_authorized"] is False
+    assert result["status"] == "completed"
+    assert result["external_side_effects_performed"] is False
+    assert HubClient._route_template(requests[1].url.path) == "/integrations/telegram/agents"
+    assert HubClient._route_template(requests[2].url.path) == "/integrations/telegram/agents/run"
+    payload = json.loads(requests[2].content)
+    assert payload["goal"] == "Review the project architecture"
+    assert payload["include_memory"] is False
+    assert payload["include_knowledge"] is False
+    assert payload["max_turns"] == 3
+    assert payload["max_runtime_seconds"] == 20
+    assert payload["max_total_output_tokens"] == 1024
+
+    with pytest.raises(ValueError, match="goal"):
+        await client.run_agent(123456, "   ")
+    with pytest.raises(ValueError, match="booleans"):
+        await client.run_agent(123456, "review", include_memory=1)
+    with pytest.raises(ValueError, match="turn limit"):
+        await client.run_agent(123456, "review", max_turns=4)
+    with pytest.raises(ValueError, match="runtime limit"):
+        await client.run_agent(123456, "review", max_runtime_seconds=31)
+    await client.close()

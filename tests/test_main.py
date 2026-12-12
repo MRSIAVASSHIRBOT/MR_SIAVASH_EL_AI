@@ -1648,7 +1648,7 @@ def test_bridge_job_maps_only_the_documented_owner_commands():
 
 def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
     owners = frozenset({123})
-    for command in ("/winstatus", "/wintasks", "/wintasks 5"):
+    for command in ("/winstatus", "/wintasks", "/wintasks 5", "/winprocesses", "/winprocesses 5"):
         assert _bridge_job_command(
             _bridge_job({"command": "dispatch", "text": command}),
             owners,
@@ -1657,7 +1657,6 @@ def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
     for command in (
         "/winopen notepad CONFIRM",
         "/wincancel 12345678-1234-4234-8234-123456789abc CONFIRM",
-        "/winprocesses",
         "/shell whoami",
         "/python print(1)",
     ):
@@ -1666,7 +1665,7 @@ def test_bridge_job_maps_only_read_only_local_agent_dispatch_text():
             owners,
         ) is None
 
-    assert BRIDGE_AGENT_COMMANDS == frozenset({"/winstatus", "/wintasks"})
+    assert BRIDGE_AGENT_COMMANDS == frozenset({"/winstatus", "/wintasks", "/winprocesses"})
 
 
 def test_bridge_job_maps_only_allowlisted_owner_dispatch_text():
@@ -3727,3 +3726,228 @@ def test_cloudflare_bridge_routes_openmontage_export_and_mp4_import_through_sign
         import_mp4,
         f"el-ai:123:{_bridge_update_id(jobs[1])}:openmontage-import",
     )]
+
+
+
+def test_owner_device_commands_validate_contracts_and_remain_owner_only():
+    from el_ai.main import OWNER_BOT_COMMANDS
+
+    device_id = "99999999-9999-4999-8999-999999999999"
+    task_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+    class FakeHub:
+        async def list_devices(self, telegram_user_id):
+            assert telegram_user_id == 123
+            return {
+                "contract_version": "telegram_device_registry.v1",
+                "count": 1,
+                "devices": [{
+                    "device_id": device_id,
+                    "platform": "windows",
+                    "label": "Owner workstation",
+                    "status": "active",
+                    "runtime_state": "ready",
+                    "granted_scopes": ["device.heartbeat", "app.launch"],
+                }],
+            }
+
+        async def submit_device_app_launch(self, telegram_user_id, received_device_id, app, idempotency_key):
+            assert telegram_user_id == 123
+            assert received_device_id == device_id
+            assert app == "notepad"
+            assert len(idempotency_key) == 36
+            return {
+                "contract_version": "telegram_device_task.v1",
+                "idempotent_replay": False,
+                "task": {
+                    "task_id": task_id, "device_id": device_id,
+                    "action": "app.launch", "app": app, "status": "queued",
+                },
+            }
+
+        async def get_device_task(self, telegram_user_id, received_device_id, received_task_id):
+            assert telegram_user_id == 123
+            assert received_device_id == device_id
+            assert received_task_id == task_id
+            return {
+                "contract_version": "telegram_device_task.v1",
+                "task_id": task_id, "device_id": device_id,
+                "action": "app.launch", "app": "notepad",
+                "status": "reported_succeeded", "outcome_verified": False,
+            }
+
+    hub = FakeHub()
+    listed = asyncio.run(_owner_hub_command(
+        "/devices", telegram_user_id=123, update_id=901,
+        hub=hub, settings=_settings(enabled=True),
+    ))
+    queued = asyncio.run(_owner_hub_command(
+        f"/deviceopen {device_id} notepad", telegram_user_id=123, update_id=902,
+        hub=hub, settings=_settings(enabled=True),
+    ))
+    status = asyncio.run(_owner_hub_command(
+        f"/devicestatus {device_id} {task_id}", telegram_user_id=123, update_id=903,
+        hub=hub, settings=_settings(enabled=True),
+    ))
+
+    assert "Owner workstation" in listed
+    assert "Device ID: " + device_id in listed
+    assert "در صف HUB ثبت شد" in queued
+    assert task_id in queued
+    assert "تأیید مستقل" in status
+    assert {"/devices", "/deviceopen", "/devicestatus"} <= OWNER_HUB_COMMANDS
+    assert {"/devices", "/deviceopen", "/devicestatus"} <= BRIDGE_OWNER_COMMANDS
+    assert {"devices", "deviceopen", "devicestatus"} <= {
+        item["command"] for item in OWNER_BOT_COMMANDS
+    }
+
+
+def test_deviceopen_rejects_unlisted_app_without_calling_hub():
+    class FakeHub:
+        async def submit_device_app_launch(self, *_args):
+            raise AssertionError("Unlisted applications must never reach HUB")
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/deviceopen 99999999-9999-4999-8999-999999999999 powershell",
+        telegram_user_id=123, update_id=904,
+        hub=FakeHub(), settings=_settings(enabled=True),
+    ))
+    assert "نام برنامه مجاز نیست" in rendered
+
+
+def test_agents_command_lists_only_public_metadata_and_requires_read_scope():
+    class FakeHub:
+        async def list_agents(self, telegram_user_id):
+            assert telegram_user_id == 123
+            return {
+                "contract_version": "telegram_agent_registry.v1",
+                "agents": [{
+                    "name": "aria_architect",
+                    "version": 1,
+                    "description": "Review supplied project architecture.",
+                    "allowed_tools": [],
+                    "max_turns": 3,
+                    "profile_digest": "a" * 64,
+                }],
+                "count": 1,
+                "instructions_exposed": False,
+                "execution_authorized": False,
+            }
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/agents", telegram_user_id=123, update_id=9901,
+        hub=FakeHub(), settings=_settings(enabled=True)
+    ))
+    assert "aria_architect" in rendered
+    assert "Review supplied project architecture." in rendered
+    assert "دستورهای داخلی" in rendered
+    assert "/agent GOAL" in rendered
+
+    assert "/agents" in OWNER_HUB_COMMANDS
+    assert "/agents" in BRIDGE_OWNER_COMMANDS
+
+
+def test_agent_command_uses_bounded_local_run_without_private_context():
+    class FakeHub:
+        async def run_agent(self, telegram_user_id, goal):
+            assert telegram_user_id == 123
+            assert goal == "Review this project's architecture"
+            return {
+                "contract_version": "telegram_agent_run.v1",
+                "status": "completed",
+                "answer": "The architecture is modular.",
+                "error_code": None,
+                "provider": "ollama",
+                "model": "llama3.1",
+                "turns": 2,
+                "tool_calls": 0,
+                "delegations": 1,
+                "context_passage_count": 0,
+                "context_sources": [],
+                "permitted_tools": ["text.echo"],
+                "external_side_effects_performed": False,
+            }
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/agent Review this project's architecture",
+        telegram_user_id=123, update_id=9902,
+        hub=FakeHub(), settings=_settings(enabled=True)
+    ))
+    assert "The architecture is modular." in rendered
+    assert "ollama/llama3.1" in rendered
+    assert "مصرف: 2 گام" in rendered
+    assert "/agent" in OWNER_HUB_COMMANDS
+    assert "/agent" in BRIDGE_OWNER_COMMANDS
+
+
+def test_agent_command_fails_closed_on_context_or_side_effect_contract_drift():
+    class FakeHub:
+        async def run_agent(self, *_args):
+            return {
+                "contract_version": "telegram_agent_run.v1",
+                "status": "completed",
+                "answer": "must not be shown",
+                "turns": 1,
+                "tool_calls": 0,
+                "delegations": 0,
+                "context_passage_count": 1,
+                "context_sources": [{"reference": "memory://private"}],
+                "permitted_tools": ["text.echo"],
+                "external_side_effects_performed": False,
+            }
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/agent review private notes",
+        telegram_user_id=123, update_id=9903,
+        hub=FakeHub(), settings=_settings(enabled=True)
+    ))
+    assert "must not be shown" not in rendered
+    assert "قرارداد امنیتی" in rendered
+
+
+def test_agent_commands_explain_separate_opt_in_scopes():
+    class FakeHub:
+        async def list_agents(self, *_args):
+            raise HubClientError("scope denied", status_code=403)
+
+        async def run_agent(self, *_args):
+            raise HubClientError("scope denied", status_code=403)
+
+    listed = asyncio.run(_owner_hub_command(
+        "/agents", telegram_user_id=123, update_id=9904,
+        hub=FakeHub(), settings=_settings(enabled=True)
+    ))
+    executed = asyncio.run(_owner_hub_command(
+        "/agent review", telegram_user_id=123, update_id=9905,
+        hub=FakeHub(), settings=_settings(enabled=True)
+    ))
+    assert "agents:read" in listed
+    assert "agents:run" in executed
+    assert "حافظه" in executed
+
+
+def test_agents_command_rejects_catalog_that_exposes_private_instructions():
+    class FakeHub:
+        async def list_agents(self, *_args):
+            return {
+                "contract_version": "telegram_agent_registry.v1",
+                "agents": [{
+                    "name": "aria_architect",
+                    "version": 1,
+                    "description": "Review architecture.",
+                    "allowed_tools": [],
+                    "max_turns": 3,
+                    "profile_digest": "a" * 64,
+                    "instructions": "private prompt",
+                }],
+                "count": 1,
+                "instructions_exposed": False,
+                "execution_authorized": False,
+            }
+
+    rendered = asyncio.run(_owner_hub_command(
+        "/agents", telegram_user_id=123, update_id=9906,
+        hub=FakeHub(), settings=_settings(enabled=True)
+    ))
+    assert "private prompt" not in rendered
+    assert "معتبر نیست" in rendered
