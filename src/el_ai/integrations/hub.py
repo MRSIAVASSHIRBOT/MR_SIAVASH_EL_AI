@@ -851,7 +851,10 @@ class HubClient:
             raise ValueError("Agent context query must contain 1 to 200 characters")
         if type(include_memory) is not bool or type(include_knowledge) is not bool:
             raise ValueError("Agent context flags must be booleans")
-        if not isinstance(knowledge_freshness_policy, str) or knowledge_freshness_policy not in {"include_all", "owner_reviewed_current_only"}:
+        if (
+            not isinstance(knowledge_freshness_policy, str)
+            or knowledge_freshness_policy not in {"include_all", "owner_reviewed_current_only"}
+        ):
             raise ValueError("Unsupported knowledge freshness policy")
         if type(max_turns) is not int or not 1 <= max_turns <= 3:
             raise ValueError("Agent turn limit must be between 1 and 3")
