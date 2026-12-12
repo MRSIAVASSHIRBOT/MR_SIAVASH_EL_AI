@@ -43,6 +43,8 @@ ALLOWED_TELEGRAM_SCOPES = frozenset({
     "video:cancel",
     "devices:read",
     "devices:run",
+    "agents:read",
+    "agents:run",
 })
 
 
@@ -58,6 +60,8 @@ _STATIC_HUB_ROUTES = frozenset({
     "/integrations/telegram/tools",
     "/integrations/telegram/models",
     "/integrations/telegram/devices",
+    "/integrations/telegram/agents",
+    "/integrations/telegram/agents/run",
     "/integrations/telegram/agent/plan-preview",
     "/integrations/telegram/agent/work-orders/analyze",
     "/integrations/telegram/agent/plans",
@@ -815,6 +819,61 @@ class HubClient:
         """Read only the owner's device metadata through the separately scoped Hub API."""
         return await self._authorized(
             "GET", "/integrations/telegram/devices", telegram_user_id
+        )
+
+    async def list_agents(self, telegram_user_id: int) -> dict[str, object]:
+        """Read frozen specialist metadata; this does not authorize an Agent run."""
+        return await self._authorized(
+            "GET", "/integrations/telegram/agents", telegram_user_id
+        )
+
+    async def run_agent(
+        self,
+        telegram_user_id: int,
+        goal: str,
+        *,
+        context_query: str | None = None,
+        include_memory: bool = False,
+        include_knowledge: bool = False,
+        knowledge_freshness_policy: str = "include_all",
+        max_turns: int = 3,
+        max_output_tokens: int = 384,
+        max_runtime_seconds: int = 20,
+        max_total_output_tokens: int = 1_024,
+    ) -> dict[str, object]:
+        """Run the separately scoped, bounded local-only Agent API."""
+        if not isinstance(goal, str) or not goal.strip() or len(goal) > 1_000:
+            raise ValueError("Agent goal must contain 1 to 1000 characters")
+        if context_query is not None and (
+            not isinstance(context_query, str) or not context_query.strip()
+            or len(context_query) > 200
+        ):
+            raise ValueError("Agent context query must contain 1 to 200 characters")
+        if type(include_memory) is not bool or type(include_knowledge) is not bool:
+            raise ValueError("Agent context flags must be booleans")
+        if knowledge_freshness_policy not in {"include_all", "owner_reviewed_current_only"}:
+            raise ValueError("Unsupported knowledge freshness policy")
+        if type(max_turns) is not int or not 1 <= max_turns <= 3:
+            raise ValueError("Agent turn limit must be between 1 and 3")
+        if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 512:
+            raise ValueError("Agent output token limit must be between 1 and 512")
+        if type(max_runtime_seconds) is not int or not 1 <= max_runtime_seconds <= 30:
+            raise ValueError("Agent runtime limit must be between 1 and 30 seconds")
+        if type(max_total_output_tokens) is not int or not 1 <= max_total_output_tokens <= 1_536:
+            raise ValueError("Agent total output token limit must be between 1 and 1536")
+        payload = {
+            "goal": goal.strip(),
+            "context_query": context_query.strip() if context_query is not None else None,
+            "include_memory": include_memory,
+            "include_knowledge": include_knowledge,
+            "knowledge_freshness_policy": knowledge_freshness_policy,
+            "max_turns": max_turns,
+            "max_output_tokens": max_output_tokens,
+            "max_runtime_seconds": max_runtime_seconds,
+            "max_total_output_tokens": max_total_output_tokens,
+        }
+        return await self._authorized(
+            "POST", "/integrations/telegram/agents/run", telegram_user_id, payload
         )
 
     async def submit_device_app_launch(
