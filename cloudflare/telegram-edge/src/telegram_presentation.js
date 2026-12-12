@@ -155,6 +155,7 @@ export function buildGuideRichHtml(page = "start", isOwner = false) {
       "<p><code>/agents</code> — فهرست متخصصان HUB بدون نمایش دستورهای داخلی؛ نیازمند Scope مستقل <code>agents:read</code>.</p>",
       "<p><code>/agent هدف</code> — اجرای محدود روی مدل محلی HUB؛ نیازمند Scope مستقل <code>agents:run</code> و بدون دسترسی پیش‌فرض به حافظه خصوصی.</p>",
       "<p><code>/devices</code> — نمایش فرادادهٔ دستگاه‌های جفت‌شده با HUB، بدون نمایش اعتبارنامه‌ها.</p>",
+      "<p><code>/winprocesses [1..15]</code> — فهرست فقط‌خواندنی پردازش‌های حساب فعلی Windows (نام، PID و حافظهٔ مصرفی)؛ بدون command line، مسیر اجرایی یا امکان توقف پردازش.</p>",
       "<p><code>/deviceopen DEVICE_UUID APP</code> — ثبت درخواست محدود برای بازکردن <code>notepad</code>، <code>calculator</code>، <code>explorer</code>، <code>browser</code> یا <code>chatgpt</code>.</p>",
       "<p><code>/devicestatus DEVICE_UUID TASK_UUID</code> — بررسی وضعیت همان درخواست در HUB.</p>",
       "<p>این سه فرمان به اتصال HUB، مصرف‌کنندهٔ محلی EL_AI، Scopeهای جداگانهٔ ربات، مجوزهای مستقل مالک HUB و جفت‌سازی دستگاه نیاز دارند. اگر هر بخش خاموش یا بدون مجوز باشد، درخواست رد می‌شود.</p>",
