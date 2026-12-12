@@ -38,11 +38,11 @@ def _concrete_path(template: str) -> str:
     return path
 
 
-def test_pinned_hub_contract_is_a_proposed_additive_v1_2_manifest() -> None:
+def test_pinned_hub_contract_is_a_proposed_additive_v1_3_manifest() -> None:
     manifest = _contract()
 
     assert manifest["contract_id"] == "mr-siavash-hybrid-integration"
-    assert manifest["contract_version"] == "1.2.0"
+    assert manifest["contract_version"] == "1.3.0"
     assert manifest["status"] == "proposed"
 
 
@@ -245,4 +245,23 @@ def test_owner_web_toolregistry_and_unpublished_device_routes_are_not_telegram_c
     assert HubClient._route_template("/integrations/telegram/devices") == "/integrations/telegram/devices"
     assert HubClient._route_template("/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/app-launch") == "/integrations/telegram/devices/{device_id}/app-launch"
     assert HubClient._route_template("/integrations/telegram/devices/99999999-9999-4999-8999-999999999999/tasks/11111111-1111-4111-8111-111111111111") == "/integrations/telegram/devices/{device_id}/tasks/{task_id}"
+
+def test_agent_registry_contract_uses_separate_read_and_run_scopes() -> None:
+    telegram = _contract()["hub_telegram"]
+    endpoints = {
+        (item["method"], item["path"]): item
+        for item in telegram["endpoints"]
+    }
+    catalog = endpoints[("GET", "/integrations/telegram/agents")]
+    run = endpoints[("POST", "/integrations/telegram/agents/run")]
+
+    assert catalog["required_scope"] == "agents:read"
+    assert run["required_scope"] == "agents:run"
+    assert "agents:read" not in telegram["default_scopes"]
+    assert "agents:run" not in telegram["default_scopes"]
+    assert "/integrations/telegram/agents" in _STATIC_HUB_ROUTES
+    assert "/integrations/telegram/agents/run" in _STATIC_HUB_ROUTES
+    assert HubClient._route_template("/integrations/telegram/agents") == "/integrations/telegram/agents"
+    assert HubClient._route_template("/integrations/telegram/agents/run") == "/integrations/telegram/agents/run"
+
 
