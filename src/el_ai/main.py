@@ -102,7 +102,7 @@ TASK_STATUSES = frozenset({
     "failed", "cancelled", "rejected",
 })
 OWNER_HUB_COMMANDS = frozenset({
-    "/pairinfo", "/pair", "/doctor", "/hub", "/tools", "/models", "/devices", "/deviceopen", "/devicestatus", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
+    "/pairinfo", "/pair", "/doctor", "/hub", "/tools", "/models", "/devices", "/deviceopen", "/devicestatus", "/agents", "/agent", "/capabilities", "/tasks", "/todo", "/memory", "/context", "/note", "/notes", "/memoryentry", "/memoryapprove", "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress", "/taskplan", "/intent", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus", "/taskplanwatch", "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskplanaccept", "/taskplanreject",
     "/taskresult", "/taskcancel", "/taskhistory", "/taskwatch", "/taskunwatch",
     "/taskwatches", "/videoproviders", "/videoroute",
     "/videohistory", "/videostatus", "/videocancel",
@@ -114,7 +114,7 @@ OWNER_HUB_COMMANDS = frozenset({
 
 # This is intentionally narrower than OWNER_HUB_COMMANDS and must match the edge Worker.
 BRIDGE_OWNER_COMMANDS = frozenset({
-    "/pairinfo", "/doctor", "/hub", "/tools", "/devices", "/deviceopen", "/devicestatus", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
+    "/pairinfo", "/doctor", "/hub", "/tools", "/devices", "/deviceopen", "/devicestatus", "/agents", "/agent", "/tasks", "/memory", "/note", "/notes", "/memoryentry", "/memoryapprove",
     "/memorydream", "/memorycheck", "/task", "/taskstatus", "/taskprogress",
     "/taskplan", "/agentplan", "/taskplanrun", "/taskplans", "/taskplanstatus",
     "/taskplancancel", "/taskplanpause", "/taskplanresume", "/taskplanspauseall", "/taskplansresumeall", "/taskplanevaluate", "/taskresult",
@@ -800,6 +800,111 @@ async def _owner_hub_command(
             if len(validated_models) > shown:
                 lines.append(f"نمایش {shown} مدل از {len(validated_models)} مدل.")
             return "\n".join(lines)
+        if command == "/agents":
+            if argument:
+                return "این دستور بدون آرگومان اجرا می‌شود: /agents"
+            try:
+                catalog = await hub.list_agents(telegram_user_id)
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز agents:read برای این اتصال فعال نیست؛ مالک باید آن را جداگانه در پنل HUB اعطا کند."
+                raise
+            agents = catalog.get("agents")
+            count = catalog.get("count")
+            if (
+                catalog.get("contract_version") != "telegram_agent_registry.v1"
+                or catalog.get("instructions_exposed") is not False
+                or catalog.get("execution_authorized") is not False
+                or not isinstance(agents, list)
+                or len(agents) > 20
+                or type(count) is not int
+                or count != len(agents)
+            ):
+                return "پاسخ فهرست Agentها از HUB معتبر نیست."
+            lines = [
+                "متخصصان ثبت‌شده در HUB",
+                "فقط نام و توضیح عمومی نمایش داده می‌شود؛ دستورهای داخلی و مجوز اجرا افشا نمی‌شوند.",
+            ]
+            for item in agents[:8]:
+                if not isinstance(item, dict):
+                    return "پاسخ فهرست Agentها از HUB معتبر نیست."
+                name = item.get("name")
+                description = item.get("description")
+                version = item.get("version")
+                allowed_tools = item.get("allowed_tools")
+                max_turns = item.get("max_turns")
+                digest = item.get("profile_digest")
+                if (
+                    not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", name)
+                    or not isinstance(description, str) or not 1 <= len(description) <= 200
+                    or type(version) is not int or version < 1
+                    or not isinstance(allowed_tools, list) or len(allowed_tools) > 10
+                    or not all(isinstance(tool, str) and len(tool) <= 64 for tool in allowed_tools)
+                    or type(max_turns) is not int or not 1 <= max_turns <= 3
+                    or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                ):
+                    return "پاسخ فهرست Agentها از HUB معتبر نیست."
+                lines.append(
+                    f"\n{name} · نسخه {version} · حداکثر {max_turns} گام\n"
+                    f"{description}\n"
+                    f"ابزارهای تعریف‌شده: {', '.join(allowed_tools) if allowed_tools else 'بدون ابزار'}"
+                )
+            if not agents:
+                lines.append("\nهیچ متخصصی در رجیستری HUB ثبت نشده است.")
+            elif len(agents) > 8:
+                lines.append(f"\nنمایش ۸ متخصص از {count} متخصص.")
+            lines.append("\nبرای اجرای محدود و محلی از /agent GOAL استفاده کن؛ مجوز agents:run جداگانه لازم است.")
+            return "\n".join(lines)
+
+        if command == "/agent":
+            if not argument:
+                return "روش استفاده: /agent هدف موردنظر — اجرای Agent فقط محلی، محدود و بدون دسترسی به حافظه خصوصی است."
+            if len(argument) > 1_000:
+                return "هدف Agent حداکثر باید ۱۰۰۰ نویسه باشد."
+            try:
+                result = await hub.run_agent(telegram_user_id, argument)
+            except ValueError:
+                return "درخواست Agent از محدوده‌های مجاز خارج است؛ هیچ اجرا یا اثر خارجی انجام نشد."
+            except HubClientError as exc:
+                if exc.status_code == 403:
+                    return "مجوز agents:run فعال نیست؛ مالک باید آن را جداگانه در HUB اعطا کند. این مجوز به‌تنهایی دسترسی حافظه نمی‌دهد."
+                if exc.status_code == 503:
+                    return "استنتاج محلی HUB در دسترس نیست؛ اجرای راه‌دور یا جایگزین ابری انجام نشد."
+                raise
+            permitted_tools = result.get("permitted_tools")
+            context_sources = result.get("context_sources")
+            context_count = result.get("context_passage_count")
+            turns = result.get("turns")
+            tool_calls = result.get("tool_calls")
+            delegations = result.get("delegations")
+            if (
+                result.get("contract_version") != "telegram_agent_run.v1"
+                or result.get("external_side_effects_performed") is not False
+                or permitted_tools != ["text.echo"]
+                or not isinstance(context_sources, list) or context_sources
+                or type(context_count) is not int or context_count != 0
+                or type(turns) is not int or not 0 <= turns <= 3
+                or type(tool_calls) is not int or not 0 <= tool_calls <= 1
+                or type(delegations) is not int or not 0 <= delegations <= 2
+            ):
+                return "پاسخ اجرای Agent از HUB با قرارداد امنیتی سازگار نیست؛ خروجی نمایش داده نشد."
+            if result.get("status") != "completed":
+                error_code = result.get("error_code")
+                safe_code = error_code if isinstance(error_code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code) else "unknown"
+                return f"اجرای Agent کامل نشد. وضعیت: {str(result.get('status', 'unknown'))[:40]} · کد: {safe_code}"
+            answer = result.get("answer")
+            if not isinstance(answer, str) or not answer.strip() or len(answer) > 4_000:
+                return "HUB پاسخ نهایی معتبری از Agent برنگرداند."
+            provider = result.get("provider")
+            model = result.get("model")
+            model_label = (
+                f"\nمدل محلی: {provider}/{model}"
+                if isinstance(provider, str) and len(provider) <= 64
+                and isinstance(model, str) and len(model) <= 128
+                else ""
+            )
+            return f"پاسخ Agent محلی:\n\n{answer.strip()}{model_label}\n\nمصرف: {turns} گام · {tool_calls} فراخوانی ابزار · {delegations} واگذاری"
+
         if command == "/tools":
             if argument:
                 return "این دستور بدون آرگومان اجرا می‌شود: /tools"
