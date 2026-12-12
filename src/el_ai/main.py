@@ -839,7 +839,8 @@ async def _owner_hub_command(
                     or not isinstance(description, str) or not 1 <= len(description) <= 200
                     or type(version) is not int or version < 1
                     or not isinstance(allowed_tools, list) or len(allowed_tools) > 10
-                    or not all(isinstance(tool, str) and len(tool) <= 64 for tool in allowed_tools)
+                    or not all(isinstance(tool, str) and re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", tool) for tool in allowed_tools)
+                    or "instructions" in item
                     or type(max_turns) is not int or not 1 <= max_turns <= 3
                     or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
                 ):
