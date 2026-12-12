@@ -5,6 +5,12 @@ from pathlib import Path
 
 import pytest
 
+import sys
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
 from tools.manim_video.render import (
     PINNED_MANIM_VERSION,
     QUALITY_PRESETS,
