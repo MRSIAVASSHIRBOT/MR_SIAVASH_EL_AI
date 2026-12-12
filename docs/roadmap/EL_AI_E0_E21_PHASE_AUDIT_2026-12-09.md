@@ -1,8 +1,16 @@
 # Audit refresh
 
-Current baseline: `6d143f4f7f8cd459933a18238327e698e7105ad5` (`main`, refreshed 2026-12-10 after PR #289 documentation-only merge). Runtime Worker source remains `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`.
+Current baseline: `7837ffda89dfd0f0d8961817cabd45129264318c` (`main`, refreshed 2026-12-12 after PR #323). Production Worker version 82 runs this exact source commit.
 
 This source-level audit supersedes the 2026-11-29 snapshot. It separates source implementation, integration, automated tests, live acceptance and production deployment.
+
+## Latest production release overlay — 2026-12-12
+
+- Main `7837ffda89dfd0f0d8961817cabd45129264318c` includes PR #323: stage-safe Business AI diagnostics, embedded provider HTTP-status classification and delivery-aware recovery.
+- Cloudflare Worker `mr-siavash-el-ir-bot` is active at version 82, ID `52462bc0-3099-48d5-81e3-6c6b10ec3b6a`, with 100% traffic from the exact current main commit. Deployment `4a7ea621-7d1d-4185-9c81-c3bc3b62620f` is confirmed by Cloudflare read-back.
+- Production deploy run [48974755481](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48974755481) passed Python 3.11/3.12 tests, Worker tests, production D1 file-bridge schema preflight and Worker upload. No D1 migration was applied.
+- The Worker settings read-back confirms Business updates are enabled and observability/query-string redaction are enabled. Secret values were not read.
+- The deployed source does not prove a live connected-account Business conversation, owner Telegram menu visibility, OpenMontage round-trip, HUB pairing or physical Windows/Android acceptance. Those remain owner-side gates.
 
 ## Phase ownership and taxonomy
 
@@ -25,18 +33,18 @@ The expanded E15–E21 statuses below are retained for traceability, but they do
 | E6 | Partial, strong | Semantic goal evaluation and shared state remain incomplete. |
 | E7 | Partial | Native-to-local signed/encrypted HUB Bridge is integrated; live pairing, delegated lifecycle and recovery acceptance remain open. |
 | E8 | Partial, contract-boundary verified | Paired Telegram can read the versioned catalog with `tools:read` only (`execution_authorized=false`). Generic `/tools/*` grants/approval/invoke endpoints require a HUB owner web session (`require_user`); no Telegram-scoped invocation/approval adapter is published. |
-| E9 | Partial; production Worker v64 verified | Worker v64 is active at 100% for runtime source commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`, which is the code-bearing ancestor of current main `6d143f4f7f8cd459933a18238327e698e7105ad5` and includes PR #283's `/website` command and PR #286's owner-only Mini App menu button. A fresh v64 HTTP health/readiness probe and owner Telegram menu-button acceptance remain separate. |
+| E9 | Partial; production Worker v82 verified | Worker v82 is active at 100% from exact current main `7837ffda89dfd0f0d8961817cabd45129264318c`, including PR #323. Production D1 file-bridge schema preflight passed. A fresh v82 HTTP health/readiness probe and owner Telegram menu-button acceptance remain separate. |
 | E10 | Partial | Mini App and polls exist; callback/topic UX and Business acceptance remain open. |
 | E11 | Partial | Generation/rendering exists; incoming multimodal understanding is incomplete. |
 | E12 | Partial | Owner-consented transcription merged; no TTS or voice conversation. |
 | E13 | Partial | Curated research/public Gateway; private knowledge workflow incomplete. |
 | E14 | Partial | Tasks/notes/reminders exist in distinct Native D1 and HUB stores. |
 | E15 | Planned / gated | Public Academy and learning content belong to MR_SIAVASH_AI; an EL_AI learning-consumer/orchestration flow is not yet accepted. Do not duplicate the Academy. |
-| E16 | Planned / gated; device adapter blocked | EL_AGENT owns local execution. PR #262 remains Draft and calls direct HUB device routes not present in HUB main; Telegram cannot invoke HUB ToolRegistry with a bot credential. Requires a published narrow HUB Telegram contract or separately approved local EL_AGENT contract, plus owner/device scopes, action confirmation and physical-device acceptance. |
+| E16 | Partial; device adapter source available, live bridge gated | HUB PR #734 is merged and adds owner-scoped Telegram device registry, fixed-alias app-launch and task-status routes. EL_AI PR #318 contains the corresponding Telegram client commands but remains unmerged until the current local-first HUB API is deployed and verified in the configured owner environment. EL_AGENT Windows/Android consumers are merged; pairing, grants, revocation, task reconciliation and physical-device acceptance remain. |
 | E17 | Partial | Memory review exists; complete edit/export/retention lifecycle missing. |
 | E18 | Partial | Explicit durable plans exist; recurring general workflows missing. |
 | E19 | Partial, strong | Isolation foundation exists; unified export/deletion controls incomplete. |
-| E20 | Partial, owner acceptance gates remain | Production Worker v64 is active at 100% from runtime source commit `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7` (current main `6d143f4f7f8cd459933a18238327e698e7105ad5` is documentation-only). Owner pairing, Telegram/Business acceptance and physical-device acceptance remain. GitHub Actions automatic deployment still lacks its Cloudflare credential configuration. |
+| E20 | Partial, production source deployed, owner acceptance gates remain | Production Worker v82 is active at 100% from exact current main `7837ffda89dfd0f0d8961817cabd45129264318c`; the GitHub Actions production deployment and D1 schema preflight passed. Owner pairing, Telegram/Business acceptance and physical-device acceptance remain. |
 | E21 | Planned / gated | No accepted Digital Twin or personal knowledge graph. Define data provenance, ownership, retention, export/deletion, consent and privacy boundaries before implementation. |
 
 ## Post-merge update — PR #283 (2026-12-10)
