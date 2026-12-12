@@ -1288,6 +1288,7 @@ test("Business AI autonomy records a safe diagnostic code and notifies the owner
 
   assert.equal(result.status, "business_autonomy_failed");
   assert.equal(result.reasonCode, "workers_ai_capacity_or_rate_limit");
+  assert.equal(result.stage, "model_generation");
   assert.equal([...db.automationLogs.values()][0].reason_code, "workers_ai_capacity_or_rate_limit");
   assert.equal([...db.automationLogs.values()][0].model_id, "@cf/meta/llama-3.1-8b-instruct-fast");
   assert.ok(calls.some((call) =>
@@ -1490,3 +1491,38 @@ test("unified Self center rejects owner commands sent in a group", async () => {
   assert.equal(ownerReplies.length, 0);
 });
 
+
+
+test("Business AI extracts an HTTP status embedded in a safe provider error message", async () => {
+  const db = new BusinessD1();
+  const env = environment(db);
+  await registerConnection(env, { can_read_messages: true, can_reply: true });
+  const calls = [];
+  const ownerReplies = [];
+  const deps = dependencies(
+    connection({ can_read_messages: true, can_reply: true }),
+    calls,
+    ownerReplies,
+    async () => {
+      throw new Error("Workers AI inference failed with HTTP status 503");
+    },
+  );
+
+  await handleNativeTelegramUpdate(env, ownerUpdate("/bizautonomy all", 890), deps);
+  const result = await handleNativeBusinessUpdate(env, customerUpdate({}, 891), deps);
+
+  assert.equal(result.status, "business_autonomy_failed");
+  assert.equal(result.reasonCode, "workers_ai_http_503");
+  assert.equal(result.stage, "model_generation");
+  assert.equal([...db.automationLogs.values()][0].reason_code, "workers_ai_http_503");
+  assert.ok(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.chat_id === OWNER_ID &&
+    /کد تشخیصی: workers_ai_http_503/.test(call.params.text)
+  ));
+  assert.equal(calls.some((call) =>
+    call.method === "sendMessage" &&
+    call.params.business_connection_id === "business-connection-1" &&
+    call.params.chat_id === CUSTOMER_ID
+  ), false);
+});

@@ -1539,8 +1539,9 @@ function nativeWorkersAiFailure(error) {
     typeof error === "string" ? error : "",
   ].filter((value) => typeof value === "string");
   const message = parts.join(" ").toLowerCase();
+  const embeddedStatus = message.match(/(?:http(?: status)?\s*|status\s*[:=]?\s*)(4\d\d|5\d\d)\b/i);
   const rawStatus = error?.status ?? error?.statusCode ?? error?.response?.status ??
-    error?.cause?.status ?? error?.cause?.statusCode;
+    error?.cause?.status ?? error?.cause?.statusCode ?? embeddedStatus?.[1];
   const status = rawStatus !== undefined && rawStatus !== null && Number.isInteger(Number(rawStatus))
     ? Number(rawStatus)
     : null;
