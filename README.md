@@ -11,6 +11,12 @@ Advanced Telegram interface for the MR_SIAVASH ecosystem.
 
 **Product scope:** hybrid public + owner experience, with private memory, task planning and policy-controlled execution delegated to MR_SIAVASH_HUB_AI.
 
+## Local vector explainer video renderer
+
+EL_AI includes an opt-in, local-only explainer renderer based on [Manim Community Edition](https://github.com/ManimCommunity/manim) (pinned to `0.22.1`, MIT). It provides a reusable Persian-first software release-pipeline scene and a bounded CLI that renders MP4 locally. It is not imported by the Telegram Worker, does not run during ordinary bot startup, and does not add Manim to the default installation.
+
+Install the optional extra with `python -m pip install -e ".[video-manim]"`. See [the Manim video tool guide](tools/manim_video/README.md) for system prerequisites, commands, output limits and the scene-authoring contract. Pango-based text rendering supports Arabic-script text; install a Persian-capable font such as Noto Sans Arabic or Vazirmatn on the render host for consistent typography.
+
 ## Trust boundaries
 
 - EL_AI owns Telegram transport, Telegram identity mapping, command routing and user-facing delivery.
