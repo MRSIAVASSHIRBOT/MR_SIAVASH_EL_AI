@@ -524,6 +524,7 @@ test("Persian guide pages explain public and owner commands without exposing pri
   assert.match(ownerWork, /\/devices/);
   assert.match(ownerWork, /\/agents/);
   assert.match(ownerWork, /\/agent هدف/);
+  assert.match(ownerWork, /\/winprocesses/);
   assert.match(ownerWork, /\/deviceopen DEVICE_UUID APP/);
   assert.match(ownerWork, /\/devicestatus DEVICE_UUID TASK_UUID/);
   assert.match(ownerTools, /\/tools_local/);
@@ -1372,8 +1373,11 @@ test("dashboard registers public Telegram commands and owner-only commands at na
     "bizreadmode", "bizafk", "bizbio", "bizname",
     "bizautonomy", "bizstyle", "bizcontacts", "bizreport", "bizcontact", "bizforget",
     "bizread", "bizsuggest", "bizsummarize", "biztranslate", "bizsticker",
-    "queue", "winstatus", "wintasks",
+    "queue", "winstatus", "wintasks", "winprocesses",
   ]);
+  for (const command of ["winstatus", "wintasks", "winprocesses"]) {
+    assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "EL_AGENT command must remain owner-only: /" + command);
+  }
   for (const command of ["self", "biz", "bizpause", "bizassist", "bizquick", "bizstatus"]) {
     assert.ok(ownerRegistrations[1].params.commands.some((item) => item.command === command), "owner menu should include /" + command);
     assert.equal(publicRegistration[0].params.commands.some((item) => item.command === command), false, "Business command must not appear in public menu");
