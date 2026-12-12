@@ -167,6 +167,10 @@ function businessAutonomyFailureCode(error) {
   if (/workers.?ai|inference|model|generation/i.test(message) && Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) {
     return "workers_ai_http_" + httpStatus;
   }
+  const embeddedStatus = message.match(/(?:http(?: status)?\\s*|status\\s*[:=]?\\s*)(4\\d\\d|5\\d\\d)\\b/i);
+  if (/workers.?ai|inference|model|generation/i.test(message) && embeddedStatus) {
+    return "workers_ai_http_" + embeddedStatus[1];
+  }
   if (/workers.?ai|inference|model|generation/i.test(message)) return "workers_ai_request_failed";
   if (/sqlite|d1|database|storage/i.test(message)) return "business_storage_failed";
   if (/encrypt|decrypt|crypto/i.test(message)) return "business_encryption_failed";
@@ -585,6 +589,9 @@ export async function handleBusinessAutonomyMessage({
     finishAutomationEvent(env, updateId, outcome, reason, model, Math.floor(
       typeof helpers.now === "function" ? helpers.now() / 1000 : Date.now() / 1000
     ));
+  let stage = "contact_policy";
+  let sendAttempted = false;
+  let sendConfirmed = false;
 
   try {
     const policy = await getBusinessContactPolicy(env, connection.id, message.chat.id);
@@ -597,6 +604,7 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_contact_not_allowlisted" };
     }
 
+    stage = "message_extract";
     const sourceText = safeText(helpers.extractText(message), 1800);
     if (!sourceText) {
       await helpers.notifyOwner(
@@ -606,6 +614,7 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_message_referred_non_text" };
     }
 
+    stage = "rate_limit";
     const ownerCount = await helpers.incrementRateLimit(nowMs, "owner");
     const globalCount = await helpers.incrementRateLimit(nowMs, "global");
     if (ownerCount > 8 || globalCount > 60) {
@@ -613,6 +622,7 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_autonomy_rate_limited" };
     }
 
+    stage = "sensitive_topic_gate";
     // Deterministic escalation gate for sensitive or consequential topics.
     // These checks run before model inference; the model cannot override them.
     const sensitiveTopicPattern = /پرداخت|واریز|بازپرداخت|مرجوع|تخفیف|قیمت|صورتحساب|شکایت|نارضایتی|قرارداد|حقوقی|قانونی|پزشک|پزشکی|سلامت|بیماری|دارو|خطر|اضطراری|تهدید|رمز(?:عبور)?|کلمه.?عبور|کد.?تأیید|کد.?تایید|رمز.?یکبار.?مصرف|اطلاعات.?بانکی|شماره.?کارت|کد.?ملی|نشانی|آدرس|اطلاعات.?شخصی|payment|refund|chargeback|discount|invoice|complaint|legal|contract|medical|health|medicine|emergency|threat|password|credential|one.?time.?code|otp|bank.?account|credit.?card|personal.?data/i;
@@ -636,6 +646,7 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_message_escalated", importance: "important" };
     }
 
+    stage = "context_load";
     const context = await loadCustomerContext(
       env,
       connection.id,
@@ -645,9 +656,11 @@ export async function handleBusinessAutonomyMessage({
     );
     const contextMessages = context.messages.slice(-MAX_CONTEXT_MESSAGES);
     contextMessages.push({ role: "customer", text: sourceText.slice(0, 420), at: nowSeconds });
+    stage = "style_samples";
     const styleSamples = settings.style_learning_enabled === 1
       ? await listBusinessStyleSamples(env, nowSeconds, helpers)
       : [];
+    stage = "model_generation";
     const generated = await helpers.generate({
       sourceText,
       contextMessages,
@@ -655,6 +668,7 @@ export async function handleBusinessAutonomyMessage({
     });
     const model = safeText(generated?.model, 120);
     let parsed;
+    stage = "model_parse";
     try {
       const raw = String(generated?.text || "").trim()
         .replace(/^\x60{3}(?:json)?\s*/i, "")
@@ -668,6 +682,7 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_autonomy_invalid_model_output" };
     }
 
+    stage = "model_validation";
     const importance = parsed?.importance;
     const escalation = parsed?.escalate === true ||
       importance === "important" ||
@@ -711,6 +726,7 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_message_escalated", importance: "important" };
     }
 
+    stage = "rights_revalidation";
     const current = await helpers.revalidate(connection.id);
     if (!helpers.hasRights(current, "can_read_messages", "can_reply")) {
       await finish("paused", "business_rights_changed_before_send", model);
@@ -719,6 +735,7 @@ export async function handleBusinessAutonomyMessage({
 
     // Re-read the owner-controlled stop switch and contact policy after the
     // external permission lookup, immediately before sending to Telegram.
+    stage = "pre_send_policy_check";
     const currentSettings = await readBusinessAutonomyPreferences(env);
     if (!["allowlist", "all"].includes(currentSettings.autonomy_level)) {
       await finish("paused", "autonomy_disabled_before_send", model);
@@ -734,8 +751,11 @@ export async function handleBusinessAutonomyMessage({
     // Send only the generated reply text. AI/privacy disclosure belongs in
     // the Business profile or a separate policy notice, not every reply.
     const outgoing = replyText;
+    stage = "telegram_send";
     try {
+      sendAttempted = true;
       await helpers.sendBusiness(current.id, message.chat.id, message.message_id, outgoing);
+      sendConfirmed = true;
     } catch {
       await helpers.notifyOwner(
         "ارسال پاسخ Business نتیجه قطعی نداشت. برای جلوگیری از پیام تکراری، ارسال خودکار دوباره انجام نمی‌شود؛ گفت‌وگو را دستی بررسی کن.",
@@ -744,9 +764,11 @@ export async function handleBusinessAutonomyMessage({
       return { status: "business_autonomy_delivery_unknown" };
     }
 
+    stage = "automation_record";
     await finish("sent", "automatic_ai_reply_sent", model);
     contextMessages.push({ role: "assistant", text: replyText, at: nowSeconds });
     try {
+      stage = "context_save";
       await saveCustomerContext(
         env,
         connection.id,
@@ -766,11 +788,35 @@ export async function handleBusinessAutonomyMessage({
   } catch (error) {
     const reasonCode = businessAutonomyFailureCode(error);
     const failedModel = typeof error?.aiModel === "string" ? error.aiModel.slice(0, 120) : null;
+    const safeStage = typeof stage === "string" && /^[a-z_]{1,40}$/.test(stage) ? stage : "unknown";
+    const errorName = error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(error.name)
+      ? error.name
+      : "UnknownError";
+    console.error("business_autonomy_processing_failed", {
+      stage: safeStage,
+      error_name: errorName,
+      reason_code: reasonCode,
+    });
+    if (sendAttempted) {
+      const outcome = sendConfirmed ? "sent" : "delivery_unknown";
+      const deliveryCode = sendConfirmed ? reasonCode : "telegram_delivery_unknown";
+      await finish(outcome, deliveryCode, failedModel).catch(() => {});
+      await helpers.notifyOwner(
+        sendConfirmed
+          ? "ارسال پاسخ Business تأیید شد، اما مرحله «" + safeStage + "» کامل نشد. برای جلوگیری از ارسال تکراری، پیام دوباره ارسال نمی‌شود؛ گفت‌وگو را دستی بررسی کن. کد: " + reasonCode
+          : "نتیجه ارسال پاسخ Business نامشخص است. برای جلوگیری از پیام تکراری، ارسال دوباره انجام نمی‌شود؛ گفت‌وگو را دستی بررسی کن. مرحله: " + safeStage,
+      ).catch(() => {});
+      return {
+        status: sendConfirmed ? "business_autonomy_post_send_failed" : "business_autonomy_delivery_unknown",
+        reasonCode,
+        stage: safeStage,
+      };
+    }
     await finish("failed", reasonCode, failedModel).catch(() => {});
     await helpers.notifyOwner(
-      "پردازش پاسخ‌گوی هوشمند Business متوقف شد و پاسخی برای مخاطب ارسال نشد.\nکد تشخیصی: " + reasonCode,
+      "پردازش پاسخ‌گوی هوشمند Business در مرحله «" + safeStage + "» متوقف شد و پاسخی برای مخاطب ارسال نشد.\nکد تشخیصی: " + reasonCode,
     ).catch(() => {});
-    return { status: "business_autonomy_failed", reasonCode };
+    return { status: "business_autonomy_failed", reasonCode, stage: safeStage };
   }
 }
 
