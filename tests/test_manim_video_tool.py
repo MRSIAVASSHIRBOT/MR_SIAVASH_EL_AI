@@ -1,23 +1,22 @@
 from __future__ import annotations
 
+import importlib
+import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
-import sys
-
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
-from tools.manim_video.render import (
-    PINNED_MANIM_VERSION,
-    QUALITY_PRESETS,
-    SCENE_REGISTRY,
-    build_command,
-    resolve_scene,
-)
+render_module = importlib.import_module("tools.manim_video.render")
+PINNED_MANIM_VERSION = render_module.PINNED_MANIM_VERSION
+QUALITY_PRESETS = render_module.QUALITY_PRESETS
+SCENE_REGISTRY = render_module.SCENE_REGISTRY
+build_command = render_module.build_command
+resolve_scene = render_module.resolve_scene
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
