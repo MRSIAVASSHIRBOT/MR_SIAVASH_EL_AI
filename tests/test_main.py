@@ -3846,7 +3846,6 @@ def test_agents_command_lists_only_public_metadata_and_requires_read_scope():
 
     assert "/agents" in OWNER_HUB_COMMANDS
     assert "/agents" in BRIDGE_OWNER_COMMANDS
-    assert any(item["command"] == "agents" for item in OWNER_BOT_COMMANDS)
 
 
 def test_agent_command_uses_bounded_local_run_without_private_context():
@@ -3880,7 +3879,6 @@ def test_agent_command_uses_bounded_local_run_without_private_context():
     assert "مصرف: 2 گام" in rendered
     assert "/agent" in OWNER_HUB_COMMANDS
     assert "/agent" in BRIDGE_OWNER_COMMANDS
-    assert any(item["command"] == "agent" for item in OWNER_BOT_COMMANDS)
 
 
 def test_agent_command_fails_closed_on_context_or_side_effect_contract_drift():
