@@ -48,15 +48,15 @@ The owner-focused Persian RTL Main Mini App was added in [PR #260](https://githu
 ### Production deployment evidence
 
 - Worker: `mr-siavash-el-ir-bot`, Native runtime mode.
-- Active version: `0a770531-42ce-46ff-9a2e-bf55904d68f8` (version 64), serving 100% of traffic.
-- Active deployment: `4a7ea621-7d1d-4185-9c81-c3bc3b62620f`, created 2026-12-10 at 01:14:42 UTC.
-- Source annotation: `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7` (runtime source commit; current `main` is a documentation-only descendant).
+- Active version: `52462bc0-3099-48d5-81e3-6c6b10ec3b6a` (version 82), serving 100% of traffic.
+- Active deployment: `4a7ea621-7d1d-4185-9c81-c3bc3b62620f`, created 2026-12-12 at 12:35:10 UTC.
+- Source annotation: `7837ffda89dfd0f0d8961817cabd45129264318c` (exact current `main` source commit).
 - The Worker settings read-back confirms all 13 expected binding names/types, compatibility date `2026-11-30`, observability enabled, and both D1 bindings. Secret values were not read.
 - The owner-only Telegram menu button is configured in source by PR #286 through `setChatMenuButton` on owner `/start` or `/menu`; public chats are explicitly excluded. The owner must still verify the visible button in Telegram.
 - D1 read-back confirms `DB.telegram_jobs.output_delivered_at` and `output_sha256` are present. The `d1_migrations` ledger does not list migration 0003 even though both columns exist; schema shape, not ledger history, is the verified fact. Do not rerun the additive ALTER statements blindly.
-- `NATIVE_DB` contains the core Native state and all five Native Business tables. Required columns were checked against the repository's schema contract. The Native database has no `d1_migrations` ledger table; deployment code uses idempotent `CREATE TABLE IF NOT EXISTS` statements for migration 0010.
-- Post-merge main CI [48446396990](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396990), Telegram Edge Worker tests [48446396569](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396569), Workflow Security Audit [48446396435](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396435), and OpenSSF Scorecard [48446396971](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48446396971) passed on current main.
-- Post-merge GitHub Actions deployment [48560825919](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48560825919) passed Python 3.11/3.12, Ruff, Worker tests and bundle validation, then failed at credential preflight because `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` were empty. D1 preflight and deployment were skipped; Worker v64 remains active from source `6bbe1a1d88daca2e48f0d42f4d967b7c4c27bcc7`, not from the newer EL_AI main commit.
+- `NATIVE_DB` read-back shows the core Native state tables and ten `native_business_*` tables. The Native database has no `d1_migrations` ledger table, so its schema state is verified by table presence rather than a migration-history record.
+- Post-merge main CI [48974755585](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48974755585), Telegram Edge Worker tests [48974755516](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48974755516), Workflow Security Audit [48974755506](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48974755506), and OpenSSF Scorecard [48974755502](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48974755502) passed on current main.
+- Post-merge GitHub Actions deployment [48974755481](https://github.com/MRSIAVASSHIRBOT/MR_SIAVASH_EL_AI/actions/runs/48974755481) passed Python 3.11/3.12, Ruff, Worker tests and bundle validation, then passed production D1 file-bridge schema preflight and deployed Worker version 82 from exact main `7837ffda89dfd0f0d8961817cabd45129264318c`. No migration was applied by this deployment; the existing D1 migration ledger was read separately and its missing 0003 entry was not rewritten.
 - Public `/health` and `/ready` were not independently re-probed after version 82 in this audit. Earlier smoke evidence applies to the prior release only. Live owner Telegram `/start`, menu-button visibility, Business message acceptance, HUB pairing/refresh/revocation, and physical Windows/Android acceptance remain separate gates.
 
 ## Future self-mode architecture
