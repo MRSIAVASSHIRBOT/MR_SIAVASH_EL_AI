@@ -1,0 +1,66 @@
+name: Manim Explainer Renderer Smoke
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+    paths:
+      - "tools/manim_video/**"
+      - "tests/test_manim_video_tool.py"
+      - "pyproject.toml"
+      - ".github/workflows/manim-video-smoke.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "tools/manim_video/**"
+      - "tests/test_manim_video_tool.py"
+      - "pyproject.toml"
+      - ".github/workflows/manim-video-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manim-video-smoke
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: Optional Manim installation and portrait MP4 render
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install native text and rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential pkg-config libcairo2-dev libpango1.0-dev fonts-noto-core
+
+      - name: Install the pinned optional renderer
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[video-manim]"
+
+      - name: Check Manim and PyAV installation
+        run: python tools/manim_video/render.py --check
+
+      - name: Render the Persian portrait smoke scene
+        run: |
+          python tools/manim_video/render.py \
+            --scene deployment_pipeline \
+            --quality preview \
+            --output /tmp/deployment_pipeline.mp4
+
+      - name: Verify the output is a nonempty MP4
+        run: test -s /tmp/deployment_pipeline.mp4
