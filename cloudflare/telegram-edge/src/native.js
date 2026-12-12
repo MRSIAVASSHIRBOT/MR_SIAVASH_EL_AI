@@ -92,6 +92,7 @@ export const OWNER_ONLY_BOT_COMMANDS = [
   { command: "queue", description: "وضعیت صف اتصال محلی" },
   { command: "winstatus", description: "وضعیت فقط‌خواندنی EL_AGENT روی Windows" },
   { command: "wintasks", description: "فهرست فقط‌خواندنی وظایف زمان‌بندی‌شده Windows" },
+  { command: "winprocesses", description: "فهرست فقط‌خواندنی پردازش‌های حساب فعلی Windows" },
 ];
 const OWNER_BOT_COMMANDS = [...PUBLIC_BOT_COMMANDS, ...OWNER_ONLY_BOT_COMMANDS];
 const DASHBOARD_INLINE_MARKUP = (isOwner) => ({
