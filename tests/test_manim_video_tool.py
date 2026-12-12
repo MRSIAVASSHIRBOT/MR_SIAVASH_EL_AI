@@ -19,9 +19,6 @@ build_command = render_module.build_command
 resolve_scene = render_module.resolve_scene
 
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-
-
 def test_manim_is_an_exact_optional_dependency() -> None:
     project = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     optional = project["project"]["optional-dependencies"]
